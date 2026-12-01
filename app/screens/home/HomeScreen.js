@@ -1,3 +1,4 @@
+import participantColors from '../../theme/participantColors';
 import { StatusBar } from 'expo-status-bar';
 import { useContext } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -26,19 +27,19 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
       {mode === 'loading' || mode === 'error' ? (
         <View style={styles.stateScreen}>
           <Brand />
-          <Card variant="elevated" style={styles.stateCard}>
+          <Card palette={participantColors} variant="elevated" style={styles.stateCard}>
             {mode === 'loading' ? (
               <>
-                <ActivityIndicator size="small" color={colors.brand.primaryLight} />
+                <ActivityIndicator size="small" color={participantColors.accent} />
                 <Text style={styles.stateTitle}>Carregando sua participação</Text>
                 <Text style={styles.stateText}>Estamos consultando o servidor do evento.</Text>
               </>
             ) : (
               <>
-                <Badge label="ATENÇÃO" variant="danger" />
+                <Badge palette={participantColors} label="ATENÇÃO" variant="danger" />
                 <Text style={styles.stateTitle}>Não foi possível atualizar</Text>
                 <Text style={styles.stateText}>{message}</Text>
-                <Button title="Tentar novamente" variant="secondary" onPress={onRetry} style={styles.stateAction} />
+                <Button palette={participantColors} title="Tentar novamente" variant="secondary" onPress={onRetry} style={styles.stateAction} />
               </>
             )}
           </Card>
@@ -62,20 +63,20 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
           </View>
 
           {returnState?.recentFinalization ? (
-            <Card variant="elevated" style={styles.noticeCard}>
-              <Badge label="PARTICIPAÇÃO ENCERRADA" variant="success" />
+            <Card palette={participantColors} variant="elevated" style={styles.noticeCard}>
+              <Badge palette={participantColors} label="PARTICIPAÇÃO ENCERRADA" variant="success" />
               <Text style={styles.noticeText}>Sua participação recente foi encerrada.</Text>
             </Card>
           ) : null}
 
           {hasPendingQuestionnaire ? (
-            <Card variant="elevated" style={styles.noticeCard} testID="home-pending-questionnaire-banner">
-              <Badge label="PERFIL INCOMPLETO" variant="warning" />
+            <Card palette={participantColors} variant="elevated" style={styles.noticeCard} testID="home-pending-questionnaire-banner">
+              <Badge palette={participantColors} label="PERFIL INCOMPLETO" variant="warning" />
               <Text style={styles.noticeTitle}>Seu questionário de perfil ainda está pendente.</Text>
               <Text style={styles.noticeText}>
                 Conclua o questionário para personalizar sua experiência na Arena.
               </Text>
-              <Button
+              <Button palette={participantColors}
                 title="Completar questionário de perfil"
                 variant="secondary"
                 onPress={() => navigation.navigate('ProfileQuestionnaire', { user: auth.user })}
@@ -84,13 +85,13 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
             </Card>
           ) : null}
 
-          <Card variant="highlight" style={styles.heroCard} testID="home-event-entry-card">
-            <Badge label="ACESSO À ARENA" variant="brand" />
+          <Card palette={participantColors} variant="highlight" style={styles.heroCard} testID="home-event-entry-card">
+            <Badge palette={participantColors} label="ACESSO À ARENA" variant="brand" />
             <Text style={styles.heroTitle}>Pronto para jogar?</Text>
             <Text style={styles.heroDescription}>
               Escaneie o QR Code ou digite o código de acesso disponibilizado pela equipe do evento para iniciar sua participação.
             </Text>
-            <Button
+            <Button palette={participantColors}
               title="Entrar em um evento"
               variant="primary"
               onPress={() => navigation.navigate('EventEntry')}
@@ -121,7 +122,7 @@ function PendingEvaluationCard({ overview, navigation }) {
   if (!pending) return null;
   const icon = (
     <View style={styles.pendingIcon}>
-      <LineIcon name="star" color={colors.brand.primaryLight} size={22} />
+      <LineIcon name="star" color={participantColors.accent} size={22} />
     </View>
   );
   if (!pending.actionable) {
@@ -135,9 +136,9 @@ function PendingEvaluationCard({ overview, navigation }) {
           <Text style={styles.pendingTitle}>Avaliação pendente</Text>
           <Text style={styles.pendingText}>{pending.text}</Text>
           {pending.kind === 'checking' ? (
-            <ActivityIndicator size="small" color={colors.brand.primaryLight} style={styles.pendingSpinner} />
+            <ActivityIndicator size="small" color={participantColors.accent} style={styles.pendingSpinner} />
           ) : (
-            <Button title="Tentar novamente" variant="secondary" size="sm" onPress={overview.retryPending}
+            <Button palette={participantColors} title="Tentar novamente" variant="secondary" size="sm" onPress={overview.retryPending}
               style={styles.pendingRetry} testID="home-pending-evaluation-retry" />
           )}
         </View>
@@ -174,8 +175,8 @@ function OverviewSection({ overview, navigation }) {
 
   if (overview.status === 'loading') {
     return (
-      <Card variant="default" style={styles.overviewStateCard} testID="home-overview-loading">
-        <ActivityIndicator size="small" color={colors.brand.primaryLight} />
+      <Card palette={participantColors} variant="default" style={styles.overviewStateCard} testID="home-overview-loading">
+        <ActivityIndicator size="small" color={participantColors.accent} />
         <Text style={styles.stateText}>Carregando suas participações...</Text>
       </Card>
     );
@@ -183,8 +184,8 @@ function OverviewSection({ overview, navigation }) {
 
   if (overview.status === 'error') {
     return (
-      <Card variant="default" style={styles.overviewStateCard} testID="home-overview-error">
-        <Badge label="HISTÓRICO INDISPONÍVEL" variant="danger" />
+      <Card palette={participantColors} variant="default" style={styles.overviewStateCard} testID="home-overview-error">
+        <Badge palette={participantColors} label="HISTÓRICO INDISPONÍVEL" variant="danger" />
         <Text style={styles.stateText}>
           {overview.error === 'network'
             ? 'Não foi possível conectar ao servidor para consultar suas participações.'
@@ -192,7 +193,7 @@ function OverviewSection({ overview, navigation }) {
               ? 'Não foi possível autorizar a consulta das suas participações.'
               : 'Não foi possível consultar suas participações agora.'}
         </Text>
-        <Button title="Tentar novamente" variant="secondary" onPress={overview.retry} style={styles.stateAction} />
+        <Button palette={participantColors} title="Tentar novamente" variant="secondary" onPress={overview.retry} style={styles.stateAction} />
       </Card>
     );
   }
@@ -202,7 +203,7 @@ function OverviewSection({ overview, navigation }) {
       <View testID="home-first-access">
         <Text style={styles.sectionTitle} accessibilityRole="header">Como funciona?</Text>
         <Text style={styles.sectionSubtitle}>Veja o passo a passo para participar de um evento:</Text>
-        <Card variant="default" style={styles.tutorialCard}>
+        <Card palette={participantColors} variant="default" style={styles.tutorialCard}>
           {TUTORIAL_STEPS.map((step, index) => (
             <View
               key={step.title}
@@ -210,7 +211,7 @@ function OverviewSection({ overview, navigation }) {
               accessible
               accessibilityLabel={`Passo ${index + 1}: ${step.title}. ${step.text}`}
             >
-              <View style={styles.stepIcon}><LineIcon name={step.icon} color={colors.brand.primaryLight} size={22} /></View>
+              <View style={styles.stepIcon}><LineIcon name={step.icon} color={participantColors.accent} size={22} /></View>
               <View style={styles.flexText}>
                 <Text style={styles.stepTitle}>{index + 1}. {step.title}</Text>
                 <Text style={styles.stepText}>{step.text}</Text>
@@ -235,7 +236,7 @@ function OverviewSection({ overview, navigation }) {
         <View style={styles.sectionTitleRow}>
           <Text style={styles.sectionTitle} accessibilityRole="header">Evento recente</Text>
           {overview.refreshing ? (
-            <ActivityIndicator size="small" color={colors.brand.primaryLight} testID="home-recent-refreshing"
+            <ActivityIndicator size="small" color={participantColors.accent} testID="home-recent-refreshing"
               accessibilityLabel="Atualizando participações" />
           ) : null}
         </View>
@@ -260,7 +261,7 @@ function OverviewSection({ overview, navigation }) {
         accessibilityHint="Abre os detalhes desta participação"
         testID="home-recent-event-card"
       >
-        <View style={styles.recentIcon}><LineIcon name="gamepad" color={colors.brand.primaryLight} size={24} /></View>
+        <View style={styles.recentIcon}><LineIcon name="gamepad" color={participantColors.accent} size={24} /></View>
         <View style={styles.flexText}>
           <Text style={styles.recentName} numberOfLines={2}>{recent.eventName}</Text>
           {recent.date ? (
@@ -272,7 +273,7 @@ function OverviewSection({ overview, navigation }) {
             </View>
           ) : null}
           <View style={styles.recentBadge}>
-            <Badge label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
+            <Badge palette={participantColors} label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
           </View>
         </View>
         <Text style={styles.chevron} importantForAccessibility="no">›</Text>
@@ -327,7 +328,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   brandGo: {
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontSize: 21,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -389,8 +390,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xl,
     borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: colors.brand.primary,
-    backgroundColor: colors.brand.primaryDim,
+    borderColor: participantColors.primary,
+    backgroundColor: participantColors.selected,
   },
   pendingCardMuted: {
     borderColor: colors.border.subtle,
@@ -402,14 +403,14 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.brand.primaryDim,
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: colors.brand.primary,
+    borderColor: participantColors.primary,
   },
   pendingDivider: {
     width: 1,
     alignSelf: 'stretch',
-    backgroundColor: colors.brand.primary,
+    backgroundColor: participantColors.primary,
     opacity: 0.5,
   },
   pendingSpinner: {
@@ -434,7 +435,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   chevron: {
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontSize: 28,
     fontWeight: '600',
   },
@@ -472,7 +473,7 @@ const styles = StyleSheet.create({
   },
   seeAllText: {
     ...typography.body,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: '700',
   },
   tutorialCard: {
@@ -494,9 +495,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.brand.primaryDim,
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: colors.brand.primary,
+    borderColor: participantColors.primary,
   },
   stepTitle: {
     ...typography.titleSmall,
@@ -543,9 +544,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.brand.primaryDim,
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: colors.brand.primary,
+    borderColor: participantColors.primary,
   },
   recentName: {
     ...typography.titleSmall,

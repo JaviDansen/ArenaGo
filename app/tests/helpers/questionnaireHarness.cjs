@@ -31,6 +31,9 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
   });
   const module = { exports: {} };
   const wrappedRequire = (id) => {
+    if (typeof id === 'string' && /(?:^|\/)theme\/participantColors(?:\.js)?$/.test(id)) {
+      return loadModule('theme/participantColors.js', require).exports;
+    }
     // Metro resolve este asset como recurso nativo; Node não deve interpretar PNG como JS.
     if (relativePath.replace(/\\/g, '/') === 'screens/arena/RealArenaScreen.js'
       && id === '../../assets/images/Logo ArenaGO render (admin-staff).png') {

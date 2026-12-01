@@ -281,6 +281,11 @@ export function createEventAdmissionStore({
       state.userId === ctx.userId && state.epoch === ctx.epoch);
   };
   const matches = (ctx) => identityMatches(ctx) && ctx.operation === operation && state.operation === operation;
+  // O mesmo predicado acompanha inclusive um eventual replay HTTP após refresh da sessão.
+  const requestOptions = (ctx) => ({ auth: true, isRequestCurrent: () => matches(ctx) });
+  const bindIntent = (ctx, intent) => ({ ...ctx, eventId: intent.eventId, intentKey: intent.key });
+  const intentMatches = (ctx, intent) => matches(ctx) && intent?.userId === ctx.userId &&
+    intent.eventId === ctx.eventId && intent.key === ctx.intentKey;
   const update = (ctx, patch) => {
     if (!matches(ctx)) return false;
     publish({ ...state, ...patch });
@@ -315,7 +320,8 @@ export function createEventAdmissionStore({
     }
     publish({ ...empty(ctx, operation), status: 'looking_up' });
     try {
-      const result = parseEventLookupResponse(await client.post('/events/lookup', { accessCode: normalized }, { auth: true }));
+      if (!matches(ctx)) return { kind: 'stale' };
+      const result = parseEventLookupResponse(await client.post('/events/lookup', { accessCode: normalized }, requestOptions(ctx)));
       if (!matches(ctx) || sequence !== lookupSequence) return { kind: 'stale' };
       const pending = await readPendingIntent(ctx);
       if (!matches(ctx) || sequence !== lookupSequence) return { kind: 'stale' };
@@ -345,7 +351,8 @@ export function createEventAdmissionStore({
       // A autorização anterior deixa de valer enquanto a consulta estiver em andamento.
       update(ctx, { eligibilityStatus: 'revalidating' });
       try {
-        const result = parseEventLookupResponse(await client.post('/events/lookup', { accessCode: code }, { auth: true }));
+        if (!matches(ctx)) return { kind: 'stale' };
+        const result = parseEventLookupResponse(await client.post('/events/lookup', { accessCode: code }, requestOptions(ctx)));
         if (!matches(ctx)) return { kind: 'stale' };
         if (result.event.id !== eventId) {
           update(ctx, { eligibilityStatus: 'error', eligibility: null, error: MESSAGES.revalidateOtherEvent });
@@ -372,10 +379,11 @@ export function createEventAdmissionStore({
     return promise.finally(() => { if (revalidateFlight === flight) revalidateFlight = null; });
   }
 
-  async function readOwnedParticipation(participationId) {
+  async function readOwnedParticipation(ctx, participationId) {
+    if (!matches(ctx)) return null;
     if (typeof client.get !== 'function') throw responseError();
     return parseOwnedParticipationResponse(
-      await client.get(`/participations/${participationId}`, { auth: true }), participationId);
+      await client.get(`/participations/${participationId}`, requestOptions(ctx)), participationId);
   }
 
   async function clearIntent(userId, intentKey, expected) {
@@ -391,24 +399,29 @@ export function createEventAdmissionStore({
 
   /**
    * Envia o POST original da intenção (mesma chave e mesmo corpo), contando antes a tentativa.
-   * Devolve `{ kind: 'confirmed', participationId }`, `{ kind: 'failed', error, attempts }` ou
-   * `{ kind: 'replaced' }` quando a intenção deixou de ser a atual antes do envio.
+   * `attempts` conta preparações de envio, inclusive as interrompidas antes do HTTP. Nunca prova
+   * recebimento pelo servidor e não é decrementado: a chave continua disponível à recuperação.
+   * Contexto obsoleto devolve `stale`; intenção substituída devolve `replaced`.
    */
-  async function sendIntent(userId, intent) {
+  async function sendIntent(ctx, intent) {
+    const { userId, eventId, key } = intent;
+    if (!intentMatches(ctx, intent)) return { kind: 'stale' };
     let counted;
     try {
-      counted = await intentStorage.update(userId, intent.key,
+      counted = await intentStorage.update(userId, key,
         (current) => ({ attempts: (Number.isSafeInteger(current.attempts) ? current.attempts : 1) + 1 }));
     } catch (error) { return { kind: 'storage_failed', error }; }
+    if (!matches(ctx)) return { kind: 'stale' };
     if (!counted) return { kind: 'replaced' };
+    if (!intentMatches(ctx, counted)) return { kind: 'replaced' };
     try {
-      const response = await client.post('/participations', { eventId: intent.eventId }, {
-        auth: true, headers: { 'Idempotency-Key': intent.key }, outcomeUnknownOnNetworkError: true,
+      const response = await client.post('/participations', { eventId }, {
+        ...requestOptions(ctx), headers: { 'Idempotency-Key': key }, outcomeUnknownOnNetworkError: true,
       });
       const participationId = parseParticipationCreationResponse(response);
       // Persistir antes de qualquer checagem de operação: a prova do servidor não pode se perder,
       // mas só é gravada se esta ainda for a intenção atual (condicionada à chave).
-      await recordConfirmation(userId, intent.key, participationId);
+      await recordConfirmation(userId, key, participationId);
       return { kind: 'confirmed', participationId };
     } catch (error) {
       return { kind: 'failed', error, attempts: counted.attempts };
@@ -421,9 +434,10 @@ export function createEventAdmissionStore({
    * Somente esses dois desfechos liberam a intenção persistida.
    */
   async function settleConfirmed(ctx, confirmedId, eventId, intentKey = null) {
+    if (!matches(ctx)) return { kind: 'stale' };
     try { await refreshParticipation(); }
     catch { /* O estado de leitura já informa a falha; o ingresso continua confirmado. */ }
-    if (!identityMatches(ctx)) return { kind: 'stale' };
+    if (!matches(ctx)) return { kind: 'stale' };
     const snapshot = getParticipationSnapshot();
     const ownSnapshot = snapshot.userId === ctx.userId && snapshot.epoch === ctx.epoch && snapshot.status === 'ready';
     let participation = null;
@@ -432,9 +446,9 @@ export function createEventAdmissionStore({
       participation = snapshot.participation;
     } else if (ownSnapshot) {
       // /current não mostra esta participação: a ausência não é prova; consultar a própria participação.
-      try { participation = await readOwnedParticipation(confirmedId); }
+      try { participation = await readOwnedParticipation(ctx, confirmedId); }
       catch { participation = null; }
-      if (!identityMatches(ctx)) return { kind: 'stale' };
+      if (!matches(ctx)) return { kind: 'stale' };
       if (participation && participation.eventId !== eventId) return { kind: 'inconsistent' };
     }
     if (!participation) return { kind: 'confirmed_unsynced' };
@@ -443,7 +457,7 @@ export function createEventAdmissionStore({
       const key = intentKey ?? (await intentStorage.get(ctx.userId))?.key;
       if (key) await intentStorage.clear(ctx.userId, key, { confirmedParticipationId: confirmedId });
     } catch { /* Uma intenção residual só permite replay; a leitura do servidor confirmou o desfecho. */ }
-    if (!identityMatches(ctx)) return { kind: 'stale' };
+    if (!matches(ctx)) return { kind: 'stale' };
     return { kind: historical ? 'historical' : 'complete', participation };
   }
 
@@ -501,6 +515,7 @@ export function createEventAdmissionStore({
         if (!matches(ctx)) return { kind: 'stale' };
         update(ctx, { status: extra.uncertain ? 'uncertain' : 'error', error: message });
         await refreshPendingIntent(ctx);
+        if (!matches(ctx)) return { kind: 'stale' };
         return { kind: extra.uncertain ? 'uncertain' : 'error', message, revalidate: Boolean(extra.revalidate) };
       };
       let intent;
@@ -524,9 +539,9 @@ export function createEventAdmissionStore({
       } catch {
         return fail(MESSAGES.recoveryStorage);
       }
-      const sent = await sendIntent(ctx.userId, intent);
+      const sent = await sendIntent(bindIntent(ctx, intent), intent);
+      if (sent.kind === 'stale' || !matches(ctx)) return { kind: 'stale' };
       if (sent.kind === 'confirmed') {
-        if (!matches(ctx)) return { kind: 'stale' };
         update(ctx, { status: 'confirmed_unsynced', confirmedParticipationId: sent.participationId, error: null });
         return synchronize(ctx, sent.participationId, eventId, intent.key);
       }
@@ -563,13 +578,14 @@ export function createEventAdmissionStore({
       const finish = async (status, message, extra = {}) => {
         if (!matches(ctx)) return { kind: 'stale' };
         await refreshPendingIntent(ctx);
+        if (!matches(ctx)) return { kind: 'stale' };
         update(ctx, { recovery: { status, message, action } });
         return { kind: status, message, ...extra };
       };
       let intent;
       try { intent = await intentStorage.get(ctx.userId); }
       catch { return finish('blocked', MESSAGES.recoveryStorage); }
-      if (!identityMatches(ctx)) return { kind: 'stale' };
+      if (!matches(ctx)) return { kind: 'stale' };
       if (!intent) return finish('resolved', null, { outcome: 'none' });
       const settle = async (confirmedId) => {
         const settled = await settleConfirmed(ctx, confirmedId, intent.eventId, intent.key);
@@ -585,7 +601,7 @@ export function createEventAdmissionStore({
         return cleared ? finish('resolved', MESSAGES.abandoned, { outcome: 'abandoned' }) : finish('blocked', MESSAGES.recoveryStorage);
       };
       if (intent.confirmedParticipationId) return settle(intent.confirmedParticipationId);
-      return run({ ctx, intent, finish, settle, abandoned });
+      return run({ ctx: bindIntent(ctx, intent), intent, finish, settle, abandoned });
     })();
     const flight = { operation, action, promise };
     recoveryFlight = flight;
@@ -600,24 +616,26 @@ export function createEventAdmissionStore({
     return finish('uncertain', MESSAGES.recoveryUncertain);
   };
 
-  const intentRequest = (path, intent) => client.post(path, { eventId: intent.eventId }, {
-    auth: true, headers: { 'Idempotency-Key': intent.key },
+  const intentRequest = (ctx, path) => client.post(path, { eventId: ctx.eventId }, {
+    ...requestOptions(ctx), headers: { 'Idempotency-Key': ctx.intentKey },
   });
 
   /** Verificar tentativa anterior: somente consulta, sem nenhum efeito de ingresso. */
   function reconcile() {
     return recover('verify', async ({ ctx, intent, finish, settle, abandoned }) => {
+      if (!intentMatches(ctx, intent)) return { kind: 'stale' };
       let result;
-      try { result = parseAdmissionIntentResponse(await intentRequest('/participations/admission-intents/lookup', intent)); }
+      try { result = parseAdmissionIntentResponse(await intentRequest(ctx, '/participations/admission-intents/lookup')); }
       catch (error) {
-        if (!identityMatches(ctx)) return { kind: 'stale' };
+        if (!matches(ctx)) return { kind: 'stale' };
         return recoveryFailure(error, finish);
       }
-      if (!identityMatches(ctx)) return { kind: 'stale' };
       if (result.state === 'completed') {
         await recordConfirmation(ctx.userId, intent.key, result.participationId);
+        if (!matches(ctx)) return { kind: 'stale' };
         return settle(result.participationId);
       }
+      if (!matches(ctx)) return { kind: 'stale' };
       if (result.state === 'abandoned') return abandoned();
       if (result.state === 'in_progress') return finish('uncertain', MESSAGES.inProgress);
       if (result.state === 'conflict') return finish('blocked', MESSAGES.recoveryConflict);
@@ -629,8 +647,8 @@ export function createEventAdmissionStore({
   /** Repetir ingresso anterior: POST original por ação explícita; pode concluir o ingresso. */
   function repeatPrevious() {
     return recover('repeat', async ({ ctx, intent, finish, settle, abandoned }) => {
-      const sent = await sendIntent(ctx.userId, intent);
-      if (!identityMatches(ctx)) return { kind: 'stale' };
+      const sent = await sendIntent(ctx, intent);
+      if (sent.kind === 'stale' || !matches(ctx)) return { kind: 'stale' };
       if (sent.kind === 'confirmed') return settle(sent.participationId);
       if (sent.kind === 'replaced' || sent.kind === 'storage_failed') return finish('blocked', MESSAGES.recoveryStorage);
       const failure = classifyJoinFailure(sent.error);
@@ -650,19 +668,21 @@ export function createEventAdmissionStore({
   /** Cancelar tentativa anterior: abandono terminal; se o ingresso venceu, recupera a participação. */
   function abandonPrevious() {
     return recover('abandon', async ({ ctx, intent, finish, settle, abandoned }) => {
+      if (!intentMatches(ctx, intent)) return { kind: 'stale' };
       let result;
       try {
-        result = parseAdmissionIntentResponse(await intentRequest('/participations/admission-intents/abandon', intent),
+        result = parseAdmissionIntentResponse(await intentRequest(ctx, '/participations/admission-intents/abandon'),
           new Set(['abandoned', 'completed']));
       } catch (error) {
-        if (!identityMatches(ctx)) return { kind: 'stale' };
+        if (!matches(ctx)) return { kind: 'stale' };
         return recoveryFailure(error, finish);
       }
-      if (!identityMatches(ctx)) return { kind: 'stale' };
       if (result.state === 'completed') {
         await recordConfirmation(ctx.userId, intent.key, result.participationId);
+        if (!matches(ctx)) return { kind: 'stale' };
         return settle(result.participationId);
       }
+      if (!matches(ctx)) return { kind: 'stale' };
       return abandoned();
     });
   }

@@ -1,3 +1,4 @@
+import participantColors from '../../theme/participantColors';
 import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -36,7 +37,7 @@ export default function WelcomeScreen({ navigation }) {
           </View>
 
           <View style={styles.actions}>
-            <Button
+            <Button palette={participantColors}
               title="Criar minha conta"
               variant="primary"
               size="lg"
@@ -46,7 +47,7 @@ export default function WelcomeScreen({ navigation }) {
               testID="welcome-register-button"
             />
 
-            <Button
+            <Button palette={participantColors}
               title="Já possuo uma conta"
               variant="secondary"
               size="lg"
@@ -101,7 +102,7 @@ const styles = StyleSheet.create({
   },
   kicker: {
     ...typography.tag,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
   },
   title: {
     ...typography.hero,

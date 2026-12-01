@@ -117,6 +117,7 @@ export function Button({
   textStyle,
   accessibilityLabel,
   testID,
+  palette,
 }) {
   const isDisabled = Boolean(disabled || loading);
   const minHeightForSize = BUTTON_MIN_HEIGHT_BY_SIZE[size] || BUTTON_MIN_HEIGHT_BY_SIZE.lg;
@@ -126,6 +127,8 @@ export function Button({
     styles.base,
     styles[`size_${size}`] || styles.size_lg,
     styles[`variant_${variant}`] || styles.variant_primary,
+    palette && variant === 'primary' && { backgroundColor: palette.primary },
+    palette && variant === 'outline' && { borderColor: palette.accent },
     fullWidth && styles.fullWidth,
     safeCustomStyle,
     isDisabled && styles.disabled,
@@ -135,12 +138,13 @@ export function Button({
     styles.textBase,
     styles[`textSize_${size}`] || styles.textSize_lg,
     styles[`textVariant_${variant}`] || styles.textVariant_primary,
+    palette && variant === 'outline' && { color: palette.accent },
     isDisabled && styles.textDisabled,
     textStyle,
   ];
 
   const spinnerColor = variant === 'outline' || variant === 'ghost'
-    ? colors.brand.primary
+    ? (palette?.accent || colors.brand.primary)
     : variant === 'dangerOutline'
     ? colors.semantic.danger
     : colors.text.primary;
@@ -174,6 +178,8 @@ export function Button({
       style={({ pressed }) => [
         buttonStyles,
         pressed && !isDisabled && (styles[`pressed_${variant}`] || styles.pressed_default),
+        pressed && !isDisabled && palette && variant === 'primary' && { backgroundColor: palette.pressed },
+        pressed && !isDisabled && palette && variant === 'outline' && { backgroundColor: palette.selected },
       ]}
       accessibilityRole="button"
       accessibilityLabel={resolvedLabel}

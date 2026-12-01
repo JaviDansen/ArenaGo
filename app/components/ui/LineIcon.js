@@ -42,12 +42,20 @@ const DRAWINGS = {
       <View style={[styles.padButton, { right: 1.5, top: 6, backgroundColor: color }]} />
     </View>
   ),
-  // Estrela de 5 pontas com três triângulos de borda (sem glifo de fonte: igual em Android e iOS).
+  // Contorno de cinco pontas em segmentos nativos na mesma grade dos demais ícones.
   star: (color) => (
-    <View style={[styles.starMain, { borderBottomColor: color }]}>
-      <View style={[styles.starTop, { borderBottomColor: color }]} />
-      <View style={[styles.starSide, { borderBottomColor: color }]} />
-    </View>
+    <>
+      {STAR_POINTS.map(([x, y], i) => {
+        const [nextX, nextY] = STAR_POINTS[(i + 1) % STAR_POINTS.length];
+        const dx = nextX - x;
+        const dy = nextY - y;
+        const length = Math.hypot(dx, dy);
+        return <View key={i} style={{ position: 'absolute', left: (x + nextX - length) / 2,
+          top: (y + nextY - STROKE) / 2, width: length, height: STROKE,
+          borderRadius: STROKE / 2, backgroundColor: color,
+          transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }] }} />;
+      })}
+    </>
   ),
   calendar: (color) => (
     <>
@@ -129,6 +137,9 @@ export function LineIcon({ name, color = '#FFFFFF', size = BASE, style, testID }
   );
 }
 
+const STAR_POINTS = [[10, 1], [12.6, 6.7], [18.8, 7.4], [14.2, 11.6], [15.5, 18],
+  [10, 14.8], [4.5, 18], [5.8, 11.6], [1.2, 7.4], [7.4, 6.7]];
+
 const styles = StyleSheet.create({
   bellHandle: { position: 'absolute', top: 1, width: 2, height: 3, borderRadius: 1 },
   bellBody: { position: 'absolute', top: 3, width: 12, height: 11, borderWidth: STROKE, borderTopLeftRadius: 7, borderTopRightRadius: 7 },
@@ -144,43 +155,6 @@ const styles = StyleSheet.create({
     height: BASE,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  starMain: {
-    width: 0,
-    height: 0,
-    marginTop: 4,
-    borderLeftWidth: 9,
-    borderRightWidth: 9,
-    borderBottomWidth: 6.3,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    transform: [{ rotate: '35deg' }],
-  },
-  starTop: {
-    position: 'absolute',
-    top: -4.05,
-    left: -5.85,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 2.7,
-    borderRightWidth: 2.7,
-    borderBottomWidth: 7.2,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    transform: [{ rotate: '-35deg' }],
-  },
-  starSide: {
-    position: 'absolute',
-    top: 0.27,
-    left: -9.45,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 9,
-    borderRightWidth: 9,
-    borderBottomWidth: 6.3,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    transform: [{ rotate: '-70deg' }],
   },
   qrFinder: {
     position: 'absolute',

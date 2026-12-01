@@ -183,6 +183,12 @@ export function createHttpClient(config = {}) {
       throw new Error('Implementação global de fetch indisponível no ambiente.');
     }
 
+    // Guarda opcional da operação chamadora, reavaliada também no replay após refresh.
+    // Não descarta uma resposta já enviada: o chamador ainda pode persistir sua evidência.
+    if (typeof options.isRequestCurrent === 'function' && !options.isRequestCurrent()) {
+      throw new ApiError({ code: 'STALE_OPERATION', detail: 'A operação pertence a um contexto encerrado.' });
+    }
+
     const method = (options.method || 'GET').toUpperCase();
     const normalizedPath = normalizePath(path);
     const url = `${baseUrl}${normalizedPath}`;

@@ -1,3 +1,4 @@
+import participantColors from '../../theme/participantColors';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useContext, useEffect, useRef, useState } from 'react';
@@ -139,14 +140,14 @@ export default function EventConfirmationScreen({ navigation, route }) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.heroSection}>
-          <Badge label="EVENTO ENCONTRADO" variant="brand" />
+          <Badge palette={participantColors} label="EVENTO ENCONTRADO" variant="brand" />
           <Text style={styles.eventName} numberOfLines={3} accessibilityRole="header">{event?.name}</Text>
           <View style={styles.statusRow}>
             <View accessible accessibilityLabel={`Situação do evento: ${availability.label}`} testID="event-confirmation-status">
-              <Badge label={availability.label} variant={availability.variant} />
+              <Badge palette={participantColors} label={availability.label} variant={availability.variant} />
             </View>
             {showRefresh ? (
-              <Button
+              <Button palette={participantColors}
                 title={revalidating ? 'Atualizando...' : 'Atualizar situação'}
                 accessibilityLabel={revalidating ? 'Atualizando a situação do evento' : 'Atualizar a situação do evento'}
                 variant="ghost"
@@ -161,12 +162,12 @@ export default function EventConfirmationScreen({ navigation, route }) {
 
         {blocked ? (
           <View style={styles.blockedCard} accessibilityRole="alert" testID="event-confirmation-blocked">
-            <Badge label="ENTRADA INDISPONÍVEL" variant="danger" />
+            <Badge palette={participantColors} label="ENTRADA INDISPONÍVEL" variant="danger" />
             {describeBlockingReasons(officialEligibility.blockingReasons).map(text => (
               <Text key={text} style={styles.blockedText}>{text}</Text>
             ))}
             {action === 'questionnaire' ? (
-              <Button
+              <Button palette={participantColors}
                 title="Completar questionário"
                 variant="secondary"
                 onPress={() => navigation.navigate('ProfileQuestionnaire', { returnTo: 'EventConfirmation' })}
@@ -174,14 +175,14 @@ export default function EventConfirmationScreen({ navigation, route }) {
               />
             ) : null}
             {action === 'home' ? (
-              <Button title="Voltar ao início" variant="secondary" onPress={goHome} style={styles.blockedAction} />
+              <Button palette={participantColors} title="Voltar ao início" variant="secondary" onPress={goHome} style={styles.blockedAction} />
             ) : null}
           </View>
         ) : null}
 
         {showRecovery ? (
           <View style={styles.recoveryCard} accessibilityRole="alert" testID="event-confirmation-recovery">
-            <Badge label="TENTATIVA ANTERIOR" variant="warning" />
+            <Badge palette={participantColors} label="TENTATIVA ANTERIOR" variant="warning" />
             <Text style={styles.recoveryText}>
               {pendingIntent.unreadable
                 ? 'Não foi possível ler uma tentativa de ingresso guardada neste aparelho.'
@@ -199,9 +200,9 @@ export default function EventConfirmationScreen({ navigation, route }) {
                 <Text style={styles.choiceText}>
                   {`Repetir a tentativa ${intentEvent} pode concluir seu ingresso nesse evento, caso ele ainda não tenha sido registrado.`}
                 </Text>
-                <Button title="Sim, repetir ingresso" variant="primary" size="md" onPress={() => runRecovery(repeatPreviousEntry)}
+                <Button palette={participantColors} title="Sim, repetir ingresso" variant="primary" size="md" onPress={() => runRecovery(repeatPreviousEntry)}
                   disabled={recovering || busy} style={styles.choiceAction} />
-                <Button title="Voltar" accessibilityLabel="Voltar sem alterar a tentativa anterior" variant="ghost" size="sm"
+                <Button palette={participantColors} title="Voltar" accessibilityLabel="Voltar sem alterar a tentativa anterior" variant="ghost" size="sm"
                   onPress={() => setPendingChoice(null)} style={styles.choiceAction} testID="event-confirmation-choice-back" />
               </View>
             ) : pendingChoice === 'abandon' ? (
@@ -209,14 +210,14 @@ export default function EventConfirmationScreen({ navigation, route }) {
                 <Text style={styles.choiceText}>
                   Cancelar a tentativa impede definitivamente que ela seja concluída. Se o ingresso já tiver sido registrado, ele será mantido.
                 </Text>
-                <Button title="Sim, cancelar tentativa" variant="secondary" size="md" onPress={() => runRecovery(abandonPreviousEntry)}
+                <Button palette={participantColors} title="Sim, cancelar tentativa" variant="secondary" size="md" onPress={() => runRecovery(abandonPreviousEntry)}
                   disabled={recovering || busy} style={styles.choiceAction} />
-                <Button title="Voltar" accessibilityLabel="Voltar sem alterar a tentativa anterior" variant="ghost" size="sm"
+                <Button palette={participantColors} title="Voltar" accessibilityLabel="Voltar sem alterar a tentativa anterior" variant="ghost" size="sm"
                   onPress={() => setPendingChoice(null)} style={styles.choiceAction} testID="event-confirmation-choice-back" />
               </View>
             ) : (
               <>
-                <Button
+                <Button palette={participantColors}
                   title={recovering && recovery.action === 'verify' ? 'Verificando...'
                     : recovery?.status === 'unconfirmed' ? 'Verificar novamente' : 'Verificar tentativa anterior'}
                   variant="secondary"
@@ -227,10 +228,10 @@ export default function EventConfirmationScreen({ navigation, route }) {
                 />
                 {canChoose ? (
                   <>
-                    <Button title={recovering && recovery.action === 'repeat' ? 'Repetindo...' : 'Repetir ingresso anterior'}
+                    <Button palette={participantColors} title={recovering && recovery.action === 'repeat' ? 'Repetindo...' : 'Repetir ingresso anterior'}
                       variant="ghost" size="md" onPress={() => setPendingChoice('repeat')} disabled={recovering || busy}
                       style={styles.choiceAction} testID="event-confirmation-repeat-button" />
-                    <Button title={recovering && recovery.action === 'abandon' ? 'Cancelando...' : 'Cancelar tentativa anterior'}
+                    <Button palette={participantColors} title={recovering && recovery.action === 'abandon' ? 'Cancelando...' : 'Cancelar tentativa anterior'}
                       variant="ghost" size="md" onPress={() => setPendingChoice('abandon')} disabled={recovering || busy}
                       style={styles.choiceAction} testID="event-confirmation-abandon-button" />
                   </>
@@ -242,7 +243,7 @@ export default function EventConfirmationScreen({ navigation, route }) {
 
         {queue ? (
           <View style={styles.queueCard} testID="event-confirmation-queue-info">
-            <LineIcon name={event.externalQueueEnabled ? 'queue' : 'door'} color={colors.brand.primaryLight} size={22} />
+            <LineIcon name={event.externalQueueEnabled ? 'queue' : 'door'} color={participantColors.accent} size={22} />
             <View style={styles.flexText}>
               <Text style={styles.queueTitle}>{queue.title}</Text>
               <Text style={styles.queueText}>{queue.text}</Text>
@@ -250,7 +251,7 @@ export default function EventConfirmationScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        <Card variant="highlight" style={styles.eventCard} testID="event-confirmation-card">
+        <Card palette={participantColors} variant="highlight" style={styles.eventCard} testID="event-confirmation-card">
           <Text style={styles.cardTitle}>Programação do evento</Text>
           {scheduleNotice ? (
             <Text style={styles.scheduleNotice} testID="event-confirmation-schedule-notice">{scheduleNotice}</Text>
@@ -269,7 +270,7 @@ export default function EventConfirmationScreen({ navigation, route }) {
           </Text>
         ) : null}
 
-        <Button
+        <Button palette={participantColors}
           title={buttonTitle}
           variant="primary"
           onPress={handleConfirmEntry}
@@ -287,7 +288,7 @@ function Detail({ icon, label, value }) {
   if (!value) return null;
   return (
     <View style={styles.detailRow} accessible accessibilityLabel={`${label}: ${value}`}>
-      <LineIcon name={icon} color={colors.brand.primaryLight} size={20} style={styles.detailIcon} />
+      <LineIcon name={icon} color={participantColors.accent} size={20} style={styles.detailIcon} />
       <View style={styles.detailTextBlock}>
         <Text style={styles.detailLabel}>{label}</Text>
         <Text style={styles.detailValue}>{value}</Text>
@@ -383,8 +384,8 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: colors.brand.primary,
-    backgroundColor: colors.brand.primaryDim,
+    borderColor: participantColors.primary,
+    backgroundColor: participantColors.selected,
   },
   queueTitle: {
     ...typography.titleSmall,

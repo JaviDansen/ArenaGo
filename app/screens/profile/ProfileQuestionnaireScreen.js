@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { AuthBackground } from '../../components/ui/AuthBackground';
 import BirthDateInput from '../../components/BirthDateInput';
+import participantColors from '../../theme/participantColors';
 import { formatBirthDate, parseBirthDate } from '../../utils/birthDate';
 import {
   validateAboutYouStep,
@@ -243,7 +244,6 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
 
   const totalSteps = QUESTIONNAIRE_STEPS.length;
   const currentStep = QUESTIONNAIRE_STEPS[currentStepIndex];
-  const progressPercent = ((currentStepIndex + 1) / totalSteps) * 100;
 
   const client = auth?.httpClient;
   const isAuthenticated = Boolean(auth?.isAuthenticated);
@@ -789,13 +789,13 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
             </View>
             <Text style={styles.title}>Editar questionário</Text>
             {canEdit && profileLoadStatus === 'loading' ? <>
-              <ActivityIndicator color="#A78BFA" />
+              <ActivityIndicator color={participantColors.accent} />
               <Text style={styles.subtitle}>Carregando suas respostas...</Text>
             </> : <>
               <Text style={styles.errorText} accessibilityRole="alert">
                 {canEdit ? profileLoadError : 'A edição exige uma sessão autenticada com questionário concluído.'}
               </Text>
-              {canEdit ? <Pressable style={styles.primaryButton}
+              {canEdit ? <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryButtonPressed]}
                 onPress={() => setProfileLoadAttempt(previous => previous + 1)}
                 accessibilityLabel="Tentar carregar questionário novamente">
                 <Text style={styles.primaryButtonText}>Tentar novamente</Text>
@@ -857,14 +857,15 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
       </View>
 
       {/* Indicador de progresso em 3 segmentos (Design System StepperIndicator) */}
-      <View style={styles.progressContainer}>
-        <View style={styles.stepsSegments}>
+      <View style={styles.progressContainer} testID="questionnaire-progress">
+        <View style={styles.stepsSegments} testID="questionnaire-step-segments">
           {QUESTIONNAIRE_STEPS.map((step, idx) => {
             const isCompleted = idx < currentStepIndex;
             const isCurrent = idx === currentStepIndex;
             return (
               <View
                 key={step.id}
+                testID={`questionnaire-segment-${idx + 1}`}
                 style={[
                   styles.segmentBar,
                   isCompleted
@@ -876,9 +877,6 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
               />
             );
           })}
-        </View>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
         </View>
       </View>
 
@@ -1047,7 +1045,7 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
 
               {/* BOTÃO DE AVANÇO */}
               <Pressable
-                style={styles.primaryButton}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryButtonPressed]}
                 onPress={handleAdvanceStep1}
               >
                 <Text style={styles.primaryButtonText}>Avançar para a próxima etapa</Text>
@@ -1124,7 +1122,7 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
                     <Text style={styles.suggestionsHeader}>SUGESTÕES DE JOGOS</Text>
                     {isSearching ? (
                       <View style={styles.catalogLoadingRow}>
-                        <ActivityIndicator size="small" color="#9d4edd" />
+                        <ActivityIndicator size="small" color={participantColors.accent} />
                         <Text style={styles.catalogLoadingText}>Buscando no catálogo...</Text>
                       </View>
                     ) : null}
@@ -1189,7 +1187,7 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
                   <View style={styles.noSuggestionsCard}>
                     {isSearching ? (
                       <View style={styles.catalogLoadingRow}>
-                        <ActivityIndicator size="small" color="#9d4edd" />
+                        <ActivityIndicator size="small" color={participantColors.accent} />
                         <Text style={styles.catalogLoadingText}>Buscando no catálogo...</Text>
                       </View>
                     ) : (
@@ -1198,7 +1196,7 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
                           Nenhum jogo correspondente encontrado no catálogo para "{searchQuery.trim()}".
                         </Text>
                         <Pressable
-                          style={styles.manualAddPrimaryButton}
+                          style={({ pressed }) => [styles.manualAddPrimaryButton, pressed && styles.primaryButtonPressed]}
                           onPress={() => handleAddGame(searchQuery)}
                           accessibilityLabel={`Adicionar ${searchQuery.trim()}`}
                         >
@@ -1215,7 +1213,7 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
                   <Text style={styles.quickSuggestionsHeader}>Sugestões populares do catálogo:</Text>
                   {isCatalogLoading ? (
                     <View style={styles.catalogLoadingRow}>
-                      <ActivityIndicator size="small" color="#9d4edd" />
+                      <ActivityIndicator size="small" color={participantColors.accent} />
                       <Text style={styles.catalogLoadingText}>Carregando catálogo...</Text>
                     </View>
                   ) : catalogError && catalogGames.length === 0 ? (
@@ -1318,7 +1316,7 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
               {/* BOTÕES DE AVANÇO E VOLTA */}
               <View style={styles.actionsContainer}>
                 <Pressable
-                  style={styles.primaryButton}
+                  style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryButtonPressed]}
                   onPress={handleAdvanceStep2}
                 >
                   <Text style={styles.primaryButtonText}>Avançar para a Etapa 3</Text>
@@ -1443,8 +1441,9 @@ export default function ProfileQuestionnaireScreen({ navigation, route }) {
               {/* BOTÕES DE CONCLUSÃO E RETORNO */}
               <View style={styles.actionsContainer}>
                 <Pressable
-                  style={[
+                  style={({ pressed }) => [
                     styles.primaryButton,
+                    pressed && !isSubmitting && styles.primaryButtonPressed,
                     isSubmitting ? styles.buttonDisabled : null,
                   ]}
                   onPress={handleFinishQuestionnaire}
@@ -1499,7 +1498,7 @@ const styles = StyleSheet.create({
     minWidth: 48,
     minHeight: 48,
     borderRadius: 12,
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#3D3466',
     justifyContent: 'center',
@@ -1522,7 +1521,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
   },
   headerStepBadge: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 12,
     fontWeight: '700',
     marginTop: 2,
@@ -1550,7 +1549,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 14,
     paddingBottom: 10,
-    gap: 8,
   },
   stepsSegments: {
     flexDirection: 'row',
@@ -1563,24 +1561,13 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
   },
   segmentBarCompleted: {
-    backgroundColor: '#5F33FA',
+    backgroundColor: participantColors.primary,
   },
   segmentBarActive: {
-    backgroundColor: '#A78BFA',
+    backgroundColor: participantColors.accent,
   },
   segmentBarInactive: {
-    backgroundColor: '#231E3D',
-  },
-  progressTrack: {
-    height: 3,
-    backgroundColor: '#131122',
-    borderRadius: 9999,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#7C4DFF',
-    borderRadius: 9999,
+    backgroundColor: participantColors.selected,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -1592,16 +1579,16 @@ const styles = StyleSheet.create({
   },
   tagBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(95, 51, 250, 0.2)',
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: '#5F33FA',
+    borderColor: participantColors.primary,
     borderRadius: 9999,
     paddingHorizontal: 12,
     paddingVertical: 4,
     marginBottom: 10,
   },
   tag: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.1,
@@ -1619,7 +1606,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   editStatusCard: {
-    backgroundColor: '#131122',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#2A2444',
     borderRadius: 16,
@@ -1627,7 +1614,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   form: {
-    backgroundColor: '#131122',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#2A2444',
     borderRadius: 16,
@@ -1660,7 +1647,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   input: {
-    backgroundColor: '#231E3D',
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
     borderColor: '#3D3466',
     borderRadius: 12,
@@ -1686,7 +1673,7 @@ const styles = StyleSheet.create({
   optionCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#2A2444',
     borderRadius: 12,
@@ -1696,8 +1683,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   optionCardSelected: {
-    backgroundColor: '#231E3D',
-    borderColor: '#5F33FA',
+    backgroundColor: participantColors.selected,
+    borderColor: participantColors.primary,
     borderWidth: 1.5,
   },
   optionCardError: {
@@ -1716,7 +1703,7 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#A78BFA',
+    backgroundColor: participantColors.accent,
   },
   optionText: {
     color: '#B5B0C8',
@@ -1732,13 +1719,13 @@ const styles = StyleSheet.create({
     marginTop: 10,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#3D3466',
     gap: 8,
   },
   primaryButton: {
-    backgroundColor: '#5F33FA',
+    backgroundColor: participantColors.primary,
     minHeight: 52,
     height: 52,
     borderRadius: 12,
@@ -1751,8 +1738,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
+  primaryButtonPressed: {
+    backgroundColor: participantColors.pressed,
+  },
   secondaryButton: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#3D3466',
     minHeight: 52,
@@ -1774,7 +1764,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    backgroundColor: '#231E3D',
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
     borderColor: '#3D3466',
     borderRadius: 12,
@@ -1785,9 +1775,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   searchAddButton: {
-    backgroundColor: 'rgba(95, 51, 250, 0.22)',
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: '#7C4DFF',
+    borderColor: participantColors.primary,
     minHeight: 52,
     height: 52,
     paddingHorizontal: 18,
@@ -1796,7 +1786,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   searchAddButtonText: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -1825,7 +1815,7 @@ const styles = StyleSheet.create({
     color: '#34D399',
   },
   suggestionsCard: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: '#3D3466',
@@ -1833,7 +1823,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   suggestionsHeader: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
@@ -1847,7 +1837,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#131122',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#2A2444',
     borderRadius: 10,
@@ -1856,7 +1846,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   suggestionItemSelected: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderColor: '#3D3466',
     opacity: 0.72,
   },
@@ -1870,19 +1860,19 @@ const styles = StyleSheet.create({
     color: '#B5B0C8',
   },
   suggestionBadge: {
-    backgroundColor: 'rgba(95, 51, 250, 0.24)',
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: '#5F33FA',
+    borderColor: participantColors.primary,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 9999,
   },
   suggestionBadgeSelected: {
-    backgroundColor: '#231E3D',
+    backgroundColor: participantColors.selected,
     borderColor: '#3D3466',
   },
   suggestionBadgeText: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1894,20 +1884,20 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    backgroundColor: '#231E3D',
+    backgroundColor: participantColors.selected,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#5F33FA',
+    borderColor: participantColors.primary,
     justifyContent: 'center',
     alignItems: 'center',
   },
   manualAddInlineText: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 13,
     fontWeight: '700',
   },
   noSuggestionsCard: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: '#2A2444',
@@ -1922,7 +1912,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   manualAddPrimaryButton: {
-    backgroundColor: '#5F33FA',
+    backgroundColor: participantColors.primary,
     minHeight: 48,
     paddingHorizontal: 20,
     paddingVertical: 12,
@@ -1950,7 +1940,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   quickChip: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#3D3466',
     minHeight: 40,
@@ -1960,8 +1950,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   quickChipSelected: {
-    backgroundColor: 'rgba(95, 51, 250, 0.2)',
-    borderColor: '#5F33FA',
+    backgroundColor: participantColors.selected,
+    borderColor: participantColors.primary,
     opacity: 0.75,
   },
   quickChipText: {
@@ -1970,7 +1960,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   quickChipTextSelected: {
-    color: '#A78BFA',
+    color: participantColors.accent,
   },
   selectedSection: {
     gap: 10,
@@ -1988,20 +1978,20 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   counterBadge: {
-    backgroundColor: 'rgba(95, 51, 250, 0.25)',
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: '#5F33FA',
+    borderColor: participantColors.primary,
     paddingHorizontal: 10,
     paddingVertical: 2,
     borderRadius: 9999,
   },
   counterBadgeText: {
-    color: '#A78BFA',
+    color: participantColors.accent,
     fontSize: 12,
     fontWeight: '800',
   },
   emptySelectedCard: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#2A2444',
     borderRadius: 14,
@@ -2031,7 +2021,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderWidth: 1,
     borderColor: '#3D3466',
     borderRadius: 12,
@@ -2137,7 +2127,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   catalogUnavailableContainer: {
-    backgroundColor: '#1B1730',
+    backgroundColor: participantColors.surface,
     borderColor: '#3D3466',
     borderWidth: 1,
     borderRadius: 10,

@@ -30,6 +30,7 @@ export function InputField({
   testID,
   onFocus,
   onBlur,
+  palette,
   ...rest
 }) {
   const [isFocused, setIsFocused] = useState(false);
@@ -49,6 +50,7 @@ export function InputField({
   const boxStyle = [
     styles.inputBox,
     isFocused && styles.inputBoxFocused,
+    isFocused && palette && { borderColor: palette.primary },
     hasError && styles.inputBoxError,
     !editable && styles.inputBoxDisabled,
   ];

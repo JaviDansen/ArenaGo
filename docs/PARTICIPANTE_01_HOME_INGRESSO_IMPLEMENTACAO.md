@@ -5,7 +5,7 @@
 **Módulo:** Participante (frontend Expo)
 **Branch:** `feature/heliom-participante-ux`
 **Origem:** `origin/develop` em `5758fe1dcda104f6bfacf3ddb922a3711b088298` (19/11/2026, "style(admin): atualizar logo exclusiva do cabecalho")
-**Estado atual:** Revisão 02 entregue para revalidação (não aprovada). Ver §11 (R02) e §10 (R01, histórico).
+**Estado atual (01/12/2026):** Auditoria final concluída: apta para publicação com observações não impeditivas (§14). Campanhas A, B e C aprovadas; exportações Android/iOS aprovadas; responsável confirmou aprovação dos ajustes visuais R04. Commit e push permanecem sob responsabilidade do usuário. Homologação física integral não declarada.
 
 ## 1. Objetivo e escopo
 
@@ -530,3 +530,287 @@ Sem alteração de schema, migration, retenção, autenticação ou contratos de
 - Push para `origin/feature/heliom-participante-ux` sem force (`970ae10..84ffb2a`), com a conta `heliom13`, a mesma das entregas anteriores. O SHA final da branch é o do commit de registro, informado no resumo da entrega.
 
 **Estado da task:** Revisão 02 entregue para revalidação — não aprovada.
+
+## 12. Revisão 03 — Isolamento de sessão e preparação para homologação integrada
+
+### 12.1 Preparação e diagnóstico inicial (histórico da implementação)
+
+- Base inspecionada: branch `feature/heliom-participante-ux`, HEAD `a91e47807a772446c34686ede8d061fe4d8fe8b7`, working tree inicialmente limpo. Merge da develop: primeiro pai `aa5110a`; segundo pai `22215f2`. Somente o `AGENTS.md` da raiz foi encontrado; não há instruções adicionais nos diretórios envolvidos.
+- R03-01 confirmado por inspeção: `sendIntent(userId, intent)` aguarda `intentStorage.update()` e depois envia o POST sem revalidar a identidade/época, geração e operação originais. O provider resolve o cliente por `authRef.current`; portanto, uma troca de sessão nessa janela pode selecionar a autenticação da conta nova. Consulta/abandono e sincronização também serão revisados quanto a operações obsoletas. Reprodução por execução ainda não realizada.
+- R03-02 confirmado por inspeção: a fixture PostgreSQL de intenções cria participante, evento, experiência e estação, mas não o Staff exigido pela prontidão operacional. A fixture HTTP já contém a referência de Staff verificado vinculado ao evento.
+- Estratégia prevista: passar o contexto capturado ao envio; validar contexto e identidade da intenção depois das esperas e imediatamente antes do HTTP; preservar respostas já enviadas apenas na chave original por armazenamento condicional, sem publicar resultados na sessão/operação nova. Manter contador conservador de tentativas, sem decrementos ou liberação baseada apenas nele.
+- Fixtures: criar Staff próprio e ativo, separado do participante, registrar IDs e remover apenas registros próprios em ordem de chaves estrangeiras; comprovar elegibilidade por HTTP antes dos seis cenários existentes. Não alterar guards ou regras de prontidão.
+- Testes previstos: promises controladas para troca A→B, logout, nova época da mesma conta, nova operação, repetição, consulta/abandono e respostas tardias; conferir requisições/ator/evento/chave, persistência e ausência de resultado navegável obsoleto. Fortalecer invariantes dos seis testes PostgreSQL sem substituir integração real por mocks.
+- Execução desta revisão: implementação, preparação de testes, documentação e inspeção estática. Testes, lint, typecheck, build e PostgreSQL não serão executados; Luna Medium ainda não foi confirmado pelo responsável. Nenhum acesso a `.env`, staging, commit, push, merge ou rebase é necessário. Resultados R01/R02 permanecem históricos e não comprovam a base integrada atual.
+
+### 12.2 Implementação e isolamento de sessão
+
+- `sendIntent(ctx, intent)` recebe uma cópia do contexto original acrescida de evento/chave. A guarda exige usuário, época, geração do store e operação correntes, além da identidade da intenção (conta/evento/chave). É conferida antes da preparação e novamente depois de `intentStorage.update()`, imediatamente antes do POST. Uma intenção substituída não é enviada. Contexto encerrado retorna `stale`.
+- `confirm()` e `repeatPrevious()` interrompem resultados obsoletos antes de iniciar sincronização ou interpretar recusas. A recuperação confere a operação completa depois da leitura da intenção; a consulta e o abandono usam o evento e a chave capturados, mesmo quando a tela exibe outro evento. A leitura final em `finish()`/`fail()` também precisa continuar atual antes de devolver um resultado utilizável pela tela.
+- `settleConfirmed()` confere o contexto antes de `refreshParticipation()`, depois dele e depois do GET da participação própria. Uma sincronização anterior não inicia um GET de recuperação ao trocar operação ou sessão. `retrySync()` continua reutilizando a confirmação, sem repetir ingresso. Lookup e revalidação de elegibilidade também carregam a guarda e descartam respostas obsoletas.
+- Integração com develop inspecionada: `httpClient.js` passou a capturar auth handlers/escopo do provider por requisição e restringe refresh/replay por época e escopo; `authService.js` protege operações pelo escopo do provider. O `ParticipationContext.js` continua delegando ao cliente atual de `authRef.current`. O refresh do store de participações inicia suas leituras juntas e invalida respostas por geração/identidade. Esses mecanismos foram preservados.
+- Para cobrir a espera do refresh HTTP, foi adicionada somente a opção facultativa `isRequestCurrent` no cliente existente. A guarda da admissão acompanha a requisição e é reavaliada ao entrar no envio inicial e no retry. Se falsa, o cliente lança `STALE_OPERATION` antes de resolver credenciais ou chamar o transporte. Não há cliente/token paralelo, alteração dos handlers de autenticação ou mudança para chamadores que não usam a opção.
+- **Já enviado não significa cancelado:** respostas válidas de ingresso, consulta ou abandono que comprovem `completed` são persistidas por `recordConfirmation(userId, key, id)` antes de descartar o contexto obsoleto. A atualização continua condicionada à chave original. Não sobrescreve intenção posterior, não inicia refresh da conta nova e não publica resultado nela. Resultado terminal de abandono recebido em contexto obsoleto deixa a intenção local recuperável por nova consulta.
+- **Semântica de `attempts`:** contador monotônico de preparações lógicas de envio, não de recebimentos nem de todos os retries HTTP internos. Uma preparação interrompida após o incremento permanece contada; não se decrementa nem se apaga a intenção por isso. O login seguinte pode consultar, abandonar ou repetir explicitamente a chave original. A liberação por recusa conhecida da primeira/única preparação continua exigindo a resposta autoritativa e o `clear` condicional com `attempts: 1`/confirmação nula; o contador sozinho não prova resolução. Intenções legadas continuam conservadoras.
+
+### 12.3 Fixtures PostgreSQL e invariantes
+
+- Cada `fixture()` cria Staff próprio com usuário ativo, e-mail verificado e papel `staff` não revogado ligado ao evento. O participante é outra conta e recebe questionário/jogo próprios; o Staff não depende de conta ou perfil preexistente.
+- A fixture agora chama `POST /events/lookup` com o participante e exige HTTP 200, evento correto e `{ eligible: true, blockingReasons: [] }` antes de devolver o cenário. Isso também vale para chave inexistente e abandono: um bloqueio de prontidão não pode fazer o teste passar por um motivo errado.
+- Usuários, sessões, eventos, papéis, experiências, estações, versões e jogos têm IDs registrados antes dos INSERTs. Filhos gerados pelo ingresso são limitados aos usuários/eventos próprios. Limpeza transacional: snapshots → participações → operações de idempotência → jogos do usuário/perfis → estações/experiências → vínculos Staff/sessões → eventos/jogos/usuários/versões. Papéis e sessões exigem tanto ID registrado quanto usuário próprio; participações exigem evento **e** usuário próprios. Falha ao obter a conexão de limpeza também é registrada e não impede a tentativa de encerrar app/pool.
+- Os seis testes reais foram preservados. As assertions adicionais conferem: pré-condição positiva; zero escritas no `not_found`; uma linha de idempotência por ator/chave; terminal persistido (`completed`, HTTP 201 e referência/payload originais, ou HTTP 409 sem participação e código de abandono); ausência de snapshots/participações extras; avanço exato da fila; replay consistente; conta/fingerprint isolados; consulta final consistente e ausência de erro interno/deadlock. O último cenário confere os quatro status esperados e os três terminais, com uma única participação em B.
+- Não houve alteração de guard, schema, migration, regra de negócio de prontidão, autenticação backend ou retenção de idempotência. Nenhum SQL foi executado durante a implementação da R03; as operações autorizadas posteriores da Campanha B estão registradas em §12.9.
+
+### 12.4 Testes preparados (histórico da implementação)
+
+Novo arquivo: `app/tests/participante01Revisao03.test.cjs`. **52 casos definidos pelas matrizes**, inicialmente preparados sem execução; posteriormente todos aprovados na Campanha A (§12.8). Usa serviço de admissão e cliente HTTP reais, transporte simulado e armazenamento real em memória, com sinais explícitos de entrada/liberação de promises. Não depende de sleeps, aleatoriedade, rede ou PostgreSQL.
+
+| Grupo | Casos preparados | Evidência a verificar na execução futura |
+|---|---:|---|
+| `confirm` e repetição durante update de tentativas | 12 | A→B, logout, nova época da mesma conta, identidade nova antes do efeito do provider, nova geração e nova operação: zero POSTs; chave/evento/contador preservados; estado novo intacto |
+| Recuperação posterior de preparação interrompida | 1 | consulta não cria, repetição explícita usa ator/época novos com evento/chave originais |
+| Consulta/abandono durante leitura da intenção | 12 | mesmas seis mudanças; zero requisições de intenção em contexto inválido, sem apagar persistência |
+| Sucesso já enviado após mudança de sessão | 3 | token/ator originais, confirmação preservada e nenhum refresh/publicação na sessão seguinte |
+| Confirmações tardias de ingresso/consulta/abandono | 6 | preserva prova original ou mantém intenção posterior intacta |
+| Mudança durante gravação da confirmação | 1 | não inicia sincronização na conta nova |
+| Mudança durante refresh de participação confirmada | 6 | não inicia GET de recuperação nem retorna participação obsoleta |
+| Mudança durante leitura final de recuperação | 1 | resultado `stale`, sem resultado navegável antigo |
+| `retrySync` e revalidação durante troca de sessão | 6 | nenhum reingresso, nenhuma elegibilidade/participação antiga publicada |
+| Replay HTTP após refresh | 3 | nova operação/sessão bloqueia retry; contexto válido preserva retry com mesmo ator/evento/chave |
+| Guarda HTTP já inválida | 1 | zero resolução de token e zero transporte |
+
+Os dois testes existentes com comparação exata de opções HTTP passaram a conferir explicitamente a nova função de guarda e continuam comparando rota, corpo, autenticação e cabeçalhos. Nenhuma expectativa de negócio foi relaxada. Os seis casos PostgreSQL continuam no arquivo original, com 12 rodadas no cenário de corrida da mesma chave.
+
+### 12.5 Plano original da campanha integrada (histórico; resultados em §12.8)
+
+O responsável deve selecionar e confirmar manualmente **GPT-6 Luna Medium** antes de executar testes, lint, typecheck ou build. PostgreSQL exige ainda autorização específica por campanha. Antes: reconferir branch/HEAD/working tree, scripts e diretórios; preservar alterações locais; usar processo de teste isolado sem herdar credenciais da aplicação, `NODE_OPTIONS`, redirecionadores de conexão ou acesso externo inesperado. Não carregar os `.env` reais.
+
+Dependências inspecionadas: Node **>=24.15.0**; backend usa `tsx`, TypeScript, Nest, `supertest`, `pg` e Drizzle dos lockfiles. App usa Babel dos seus testes; vários testes de navegação/Staff exigem também React, renderer e React Navigation de `qa/regression`. As três pastas `node_modules` e os executáveis locais `tsx.cmd`/`tsc.cmd` estavam presentes por inspeção de caminhos; isso não comprova integridade ou versões instaladas. Se faltar dependência, preparar instalação pelo lockfile em etapa separada (`npm.cmd ci --ignore-scripts --no-audit --no-fund` em cada diretório), com autorização de rede quando necessária, sem `audit fix` ou atualização de versões.
+
+O backend carrega `dotenv/config` em `src/config/environment.ts`: usar `DOTENV_CONFIG_PATH=NUL` no Windows (arquivo nulo equivalente em outro sistema), `NODE_ENV=test` e `EVENT_CLOSURE_JOB_TEST_ENABLED=false`. `DATABASE_URL` é obrigatória inclusive para imports de unitários; para a campanha sem banco deve ser uma URL sintética válida de loopback sem serviço, jamais uma URL do `.env` real. Definir também `STAFF_IDEMPOTENCY_TTL_SECONDS=60`, `PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS=60`, `ADMIN_IDEMPOTENCY_TTL_SECONDS=60` e `EVALUATION_IDEMPOTENCY_TTL_SECONDS=60`. Os três primeiros não têm default e podem impedir a inicialização dos módulos HTTP/DI se omitidos. Os defaults de `JWT_SECRET`/`JWT_TEMP_SECRET` são distintos e válidos em `test`; se substituídos, exigir ao menos 32 caracteres distintos entre os dois segredos e não imprimi-los.
+
+Comandos abaixo **propostos, não executados**, cada um no diretório indicado. Invocar executáveis locais para não baixar ferramentas via `npx`. Os scripts de `package.json` envolvidos não têm hooks `pre/post` de migrations/seeds; não executar scripts `db:*`, inicializadores de homologação Staff nem o glob de integrações reais.
+
+| Diretório | Comando | Objetivo |
+|---|---|---|
+| `backend` | `npm.cmd test` | suíte unitária completa atual (`tsx --test test/unit/*.test.ts`), incluindo HTTP simulado, autenticação/autorização, idempotência, consulta/abandono, fila, encerramentos, avaliações e contratos Admin/Staff/Participante |
+| `backend` | `.\node_modules\.bin\tsx.cmd --test test/unit/participant-admission-db-guard.test.ts test/unit/participant-admission-http.test.ts test/unit/participant-admission-intents.test.ts test/unit/participant-admission-intents-http.test.ts test/unit/participant-admission-precision.test.ts` | diagnóstico focado de ingresso/guard/intenções; executar se necessário para localizar falha da suíte, não repetir sem hipótese |
+| `backend` | `.\node_modules\.bin\tsc.cmd --noEmit --incremental false --project tsconfig.build.json` | typecheck de produção sem emitir build/cache |
+| `backend` | `npm.cmd run typecheck:test` | typecheck de produção/testes (`noEmit`, sem incremental) |
+| `backend` | `npm.cmd run lint` | ESLint de todo `src` e `test`, sem autofix |
+| `app` | `node --test tests/eventAdmissionService.test.cjs tests/eventEntry.test.cjs tests/participante01Revisao01.test.cjs tests/participante01Revisao02.test.cjs tests/participante01Revisao03.test.cjs tests/httpClientTimeout.test.cjs` | diagnóstico focado do ingresso, R01–R03 e HTTP; usar antes da suíte ou para diagnóstico, conforme campanha autorizada |
+| `app` | `npm.cmd test` | suíte completa: isolamento, Home/retomada, Minha Arena, detalhes, histórico/avaliações, papéis, sincronização e visuais 02A/05A |
+| `qa/regression` | `npm.cmd run test:report` | regressão independente: `run.cjs` executa somente `tests/*.test.cjs`, gera TAP/JSONL/stderr em `artifacts` e propaga exit code |
+| `qa/regression` | `npm.cmd run test:existing-guard` | guard unitária transpilada em memória, sem importar setup de integração |
+
+Build não é necessário para demonstrar estes ajustes e não foi executado. Caso incluído na campanha local pelo responsável, `npm.cmd run build` em `backend` usa Nest/`tsconfig.build.json` e **remove/recria `dist`** (`deleteOutDir: true`); preservar artefatos locais antes e não distribuir/publicar. Não há script de build do app nesta campanha.
+
+Inspeção do QA: `run.cjs` usa `spawnSync` sem shell; escreve apenas `qa/regression/artifacts`; não importa `.env` nem prepara banco. `helpers/source.cjs` restringe imports e transpila em memória, e o renderer exige versões React/core/router compatíveis com o lockfile do app. `helpers/existing-guard.cjs` importa só código/fixture unitária da guard. O subprocesso encontrado em `app/tests/birthDate.test.cjs` executa apenas teste de conversão de datas com TZ controlado. Imports dos scripts de fixture Staff nos unitários não disparam `main` (`require.main === module`). Ainda assim, reconferir versões e bloqueios de rede antes da campanha completa.
+
+As **13 falhas backend** e os **3 erros de lint** documentados na R02 não foram reavaliados; não se presume persistência nem correção pelo merge. Registrar números reais de aprovados, falhos, ignorados/cancelados, comando e exit code, distinguir falha de infraestrutura de regressão e não ampliar correções para módulos alheios.
+
+### 12.6 Requisitos permanentes para PostgreSQL dedicado (execução registrada em §12.9)
+
+Comando exato para os **seis** testes, em `backend`, após preflight autorizado:
+
+```powershell
+.\node_modules\.bin\tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 test/integration/participant-admission-intents.integration.test.ts
+```
+
+Não usar `npm.cmd run test:integration`: o glob inclui campanhas com outras guards/bancos e outros efeitos. A fixture HTTP de referência pode ser homologada separadamente com o mesmo comando trocando apenas o arquivo por `participant-admission-http.integration.test.ts`, depois de verificar o destino e a limpeza da campanha anterior; ela não faz parte dos seis casos.
+
+Pré-requisitos efetivos, sem flexibilização:
+
+1. Autorização do responsável para esta campanha e identificação do banco dedicado, usuário de teste e processo local. `NODE_ENV=test` obrigatório. `DATABASE_URL`, `DATABASE_DIRECT_URL` e `EVENTS_TEST_DATABASE_URL` explícitas, **idênticas byte a byte**, sem espaços extras, com usuário/senha presentes. Protocolos `postgresql:` ou `postgres:`; host literal **127.0.0.1**, porta **55432**, caminho **/arenago_admission_test**, sem query string, fragmento ou redirecionamento. Nunca Neon, produção, homologação ou banco compartilhado.
+2. Confirmar em conexão autorizada `current_database() = 'arenago_admission_test'`, host/porta e ausência de redirecionadores de ambiente. Não imprimir URLs/credenciais. A guard de URLs roda antes de abrir Pool, importar AppModule ou carregar `.env`; o hook `before` reconfirma o nome. Pool local sem SSL, limite de 12 conexões, timeout de conexão 2 s e statement timeout 10 s.
+3. Banco dedicado precisa estar **sem usuários e eventos preexistentes**; o hook interrompe se encontrar qualquer um, inclusive Admin. Não apagar esses registros para satisfazer a guard. Havendo histórico, parar e obter outro ambiente descartável com autorização; snapshots prévios quando houver dados históricos importantes.
+4. Schema pronto e compatível com as **oito migrations** existentes no journal: `0001_identity_profile`, `0002_events_base`, `0003_credentials_roles`, `0004_event_operations`, `0005_idempotency`, `0006_admin_2fa_login`, `0007_staff_idempotency_preparation`, `0008_external_entry_calls`. Verificar presença/aplicação e estrutura em leitura autorizada, sem executar migrations. A fixture necessita usuários/sessões/papéis, eventos/experiências/estações, perfis/versões/jogos, participações/snapshots e idempotência; importar AppModule envolve também os demais schemas atuais. A fixture não prepara schema automaticamente.
+5. A fixture já fixa `DOTENV_CONFIG_PATH=devNull`, os quatro TTLs em 60 e `EVENT_CLOSURE_JOB_TEST_ENABLED=false` antes de importar a aplicação. Manter esse isolamento. `JWT_SECRET`/`JWT_TEMP_SECRET` podem usar os defaults de teste ou valores locais válidos distintos, nunca os de produção. Dependências locais instaladas e capacidade para os pools da fixture/aplicação.
+6. Revisar INSERTs/DELETEs limitados aos IDs próprios e ordem de FKs; autorizar explicitamente criação e limpeza dessas fixtures na campanha, sem limpeza global. Conferir o encerramento de app/pool e ausência de dados residuais próprios após a execução. Se uma confirmação falhar, interromper.
+
+**Preparação de ambiente dedicado, se faltar:** priorizar a reutilização de um banco local compatível ou de uma instância local existente com banco e role dedicados, mediante autorização. Somente se inviável, propor outra instância/volume exclusivo em `127.0.0.1:55432`. Solicitar autorização específica para as operações necessárias de provisionamento, criação de banco/role e preparação do schema. A aplicação das oito migrations é outra operação de banco que requer autorização explícita; não está autorizada por esta entrega ou pela simples autorização para testes. Preferir schema vazio sem seed. Só após essa preparação e sua inspeção, solicitar/registrar a autorização da campanha acima. Não executar `DROP`, `TRUNCATE`, resets, seeds ou exclusões abrangentes para reutilizar ambientes existentes.
+
+### 12.7 Arquivos, evidência e limites
+
+Arquivos alterados nesta R03:
+
+- `app/services/eventAdmissionService.js` — contexto de envio/recuperação/sincronização e provas tardias.
+- `app/services/httpClient.js` — guarda opcional de operação no envio/retry existentes.
+- `app/tests/eventAdmissionService.test.cjs` — contrato das opções HTTP com guarda.
+- `app/tests/participante01Revisao03.test.cjs` — novas matrizes determinísticas.
+- `backend/test/integration/participant-admission-intents.integration.test.ts` — Staff, elegibilidade, IDs/limpeza e assertions dos seis cenários.
+- Este documento original — diagnóstico registrado antes do código, implementação e resultados das campanhas.
+- `qa-evidence/PARTICIPANTE_01-changes.diff` — evidência ativa cumulativa única da task, substituindo a cópia antiga da entrega inicial.
+
+A evidência cumulativa reúne os caminhos das entregas inicial/R01/R02 e desta R03 contra a base original `5758fe1dcda104f6bfacf3ddb922a3711b088298`, incluindo o teste novo e este documento e excluindo os próprios patches. Representa o conteúdo atual desses arquivos sobre o merge `a91e478`; alterações incorporadas por develop nos mesmos arquivos não devem ser atribuídas à R03. O delta isolado desta revisão pode ser conferido em `git diff HEAD` nos caminhos rastreados listados acima, mais o conteúdo do novo teste não rastreado. O patch ativo também inclui `app/tests/autoQueueSync.test.cjs` na versão ajustada pela PARTICIPANTE-02A e validada na campanha integrada, por ser caminho compartilhado desde a entrega inicial. Não atribuir a R03 alterações de outras tasks presentes nos caminhos compartilhados. Não foi criado outro relatório ou patch independente R03.
+
+Preservação histórica: os arquivos `PARTICIPANTE_01_R01-changes.diff` e `PARTICIPANTE_01_R02-changes.diff` permanecem intactos. A cópia original de `PARTICIPANTE_01-changes.diff` permanece no histórico Git, recuperável sem modificar o working tree por `git show b27c5f547c08ae3eaa73edc0d3994ffc7d7ab75a:qa-evidence/PARTICIPANTE_01-changes.diff`. As descrições de patches em §10.14/§11.13 e resultados anteriores são registros históricos das respectivas entregas, não descrições da evidência ativa atual.
+
+Preservados integralmente no working tree: os layouts da fila/posição/chamada, cabeçalho/logo, paleta, cards de experiências, detalhes e estrelas das PARTICIPANTE-02A/05A. Nenhuma tela, navegação ou regra visual foi editada nesta R03. Não foram iniciados push, contadores, senha ou novas funcionalidades.
+
+### 12.8 Campanha A — validações automatizadas sem PostgreSQL (concluída)
+
+Branch `feature/heliom-participante-ux`, HEAD `a91e47807a772446c34686ede8d061fe4d8fe8b7`, alterações R03 locais. O responsável confirmou manualmente GPT-6 Luna Medium; as execuções foram realizadas pelo Codex. Node 24.15.0 informado para a campanha. Não houve acesso a PostgreSQL real nesta etapa.
+
+#### Histórico da primeira rodada
+
+| Diretório e comando | Total | Aprovados | Falhos | Ignorados | Cancelados | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| `app`: suíte focada de ingresso R01–R03, `eventEntry`, `eventAdmissionService` e `httpClientTimeout` | 168 | 168 | 0 | 0 | 0 | 0 |
+| `app`: `npm.cmd test` (A2 inicial) | não capturado | não capturado | pelo menos 9 | não capturado | não capturado | não capturado; houve falhas |
+| `app`: `node --test --test-reporter=tap tests/autoQueueSync.test.cjs` | 49 | 40 | 9 | 0 | 0 | 1 |
+
+A1 incluiu os 52 casos da R03, todos aprovados. Os nove casos de A2 falharam com `TypeError` ao ler `props` de componente ausente (linhas anteriores à adequação 2236, 2301 e 2394). A inspeção identificou a referência ao botão permanente “Atualizar fila e experiências”, removido intencionalmente na 02A. A contagem total e o exit de A2 inicial não foram preservados; não inferir. O arquivo isolado também foi executado duas vezes no diagnóstico, com exit 1 e sem contagem completa preservada para essas tentativas. A3/A4 foram interrompidas nessa rodada.
+
+A adequação test-only pertence à PARTICIPANTE-02A: os nove cenários passaram a verificar polling efetivo, timer único, disponibilidade/bloqueio da ação, estado confirmado, ausência de leituras após encerramento e recuperação contextual por “Tentar novamente”, preservando a mensagem de erro. Não houve restauração do botão, mudança da tela ou das regras operacionais. A revalidação focada `node --test --test-reporter=tap tests/autoQueueSync.test.cjs` em `app` passou **49/49**, zero falhas, ignorados ou cancelados, exit 0.
+
+#### Resultados finais após a adequação
+
+| Diretório e comando | Total | Aprovados | Falhos | Ignorados | Cancelados | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| `app`: `npm.cmd test` (A2) | 1285 | 1285 | 0 | 0 | 0 | 0 |
+| `backend`: `npm.cmd test` (A3) | 1374 | 1374 | 0 | 0 | 0 | 0 |
+| `qa/regression`: `npm.cmd run test:report` (A4) | 51 | 51 | 0 | 0 | 0 | 0 |
+| `qa/regression`: `npm.cmd run test:existing-guard` (A4) | 15 | 15 | 0 | 0 | 0 | 0 |
+| **Total das suítes finais** | **2725** | **2725** | **0** | **0** | **0** | **0** |
+
+Backend executado com `NODE_ENV=test`, `DOTENV_CONFIG_PATH=NUL` e URL sintética de loopback; sem acesso a banco real. Typecheck de produção (`tsc --noEmit --incremental false --project tsconfig.build.json`), `npm.cmd run typecheck:test` e `npm.cmd run lint` concluíram com exit 0. As 13 falhas de backend e os três erros de lint históricos da R02 não se repetiram. QA reportou `qa/regression/artifacts/results.tap`, `results.jsonl` e `runner-stderr.txt`, este último vazio. Esses resultados foram reportados pelo executor; os artefatos brutos do QA não foram anexados nesta conferência documental.
+
+As suítes focadas de 168 e 49 casos não são somadas novamente ao total final. Não se trata de uma contagem comprovada de testes únicos. Não houve build novo nesta campanha.
+
+### 12.9 Campanha B — integração PostgreSQL real (concluída manualmente)
+
+#### Infraestrutura e histórico dos bloqueios
+
+O Docker Engine estava inicialmente indisponível e foi restabelecido pelo responsável. O container `arenago-e08-pg18` ficou parado, com volume `arenago_e08_pg18_data` preservado. A porta 55432 estava ocupada pela instância Windows existente, serviço `postgresql-x64-18`. O responsável priorizou a reutilização da infraestrutura local, sem criar outro servidor, container ou volume. Inventário administrativo somente de leitura confirmou cinco bancos existentes (`arenago_events_test`, `arenago_homologacao`, `arenago_roles_test`, `arenago_staff_homolog_20261111`, `postgres`); o banco dedicado de admissão ainda não existia. Nenhum desses bancos foi utilizado para a campanha.
+
+O responsável criou manualmente a role `arenago_admission_test_user` sem privilégios de superusuário, criação de banco/role ou replicação, definiu sua senha por prompt e criou `arenago_admission_test` com `TEMPLATE template0` e a role como proprietária. Identidade/autenticação confirmadas via psql no PostgreSQL 18.6, `127.0.0.1:55432`.
+
+A tentativa do executor Codex de preparar o schema foi interrompida antes de qualquer SQL, porque `NODE_ENV` e as três URLs estavam ausentes em seu processo. Não houve busca por credenciais em arquivos, conexão remota ou execução de migrations pelo Codex. O CLI `codex` não foi encontrado no PATH do PowerShell; o responsável optou por realizar a preparação e os testes manualmente no terminal que possuía as variáveis de sessão. Não foram gravadas senhas ou URLs completas no relatório nem modificados arquivos `.env`.
+
+#### Preflight e migrations
+
+- Branch e HEAD conferidos; `git status --short -- backend/drizzle backend/drizzle.config.ts backend/package.json` vazio antes da aplicação.
+- `NODE_ENV=test`, `DOTENV_CONFIG_PATH=NUL`; `DATABASE_URL`, `DATABASE_DIRECT_URL` e `EVENTS_TEST_DATABASE_URL` presentes e idênticas byte a byte.
+- Script Node com `pg` confirmou o protocolo PostgreSQL, host literal, porta, banco, role e ausência de query/fragmento; consulta confirmou `current_database`, `current_user`, endereço e porta reais.
+- Flags `rolsuper`, `rolcreatedb`, `rolcreaterole`, `rolreplication`, `rolbypassrls`: todas false. Zero tabelas antes das migrations. `PREFLIGHT APROVADO`.
+- Mecanismo oficial conferido: `drizzle.config.ts` carrega `dotenv/config`, prioriza `DATABASE_DIRECT_URL || DATABASE_URL` e usa o journal em `drizzle/`. Com as variáveis de sessão e o preflight aprovados, o responsável executou `npm.cmd run db:migrate` em `backend`, exit 0. Nenhum comando explícito de seed foi executado.
+
+O responsável verificou por consulta em transação somente-leitura as oito migrations (`0001_identity_profile`, `0002_events_base`, `0003_credentials_roles`, `0004_event_operations`, `0005_idempotency`, `0006_admin_2fa_login`, `0007_staff_idempotency_preparation`, `0008_external_entry_calls`), hashes SHA-256 dos SQLs e timestamps do journal. Todas as 26 tabelas públicas estavam vazias antes dos testes. Resultado: `VALIDACAO DO BANCO APROVADA`.
+
+A role dedicada não é superusuária e o destino efetivo foi confirmado; isso não constitui auditoria de todas as permissões de conexão entre bancos da instância compartilhada. Preservar os demais bancos e repetir as guards de destino nas futuras campanhas autorizadas.
+
+#### Seis integrações reais — execução manual do responsável
+
+Comando em `backend`:
+
+```powershell
+.\node_modules\.bin\tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 test/integration/participant-admission-intents.integration.test.ts
+```
+
+| Cenário | Resultado |
+|---|---|
+| R02-T01: consulta de chave inexistente em evento aberto não cria nada | Aprovado |
+| R02-T07: abandono antes do ingresso atrasado impede criação, fila e snapshot | Aprovado |
+| R02-T08: ingresso concluído antes do abandono é preservado | Aprovado |
+| R02-T03/T04: outra conta e fingerprint diferente não acessam nem alteram a intenção | Aprovado |
+| R02-T24: ingresso e abandono concorrentes na mesma chave têm um único desfecho terminal | Aprovado |
+| R02-T24: abandono de A e ingresso em B da mesma conta não entram em deadlock | Aprovado |
+
+**6/6 aprovados**, zero falhas, cancelamentos, ignorados e TODO; duração total 4682,058 ms, exit 0. A evidência demonstra os cenários executados, não uma garantia de inexistência de quaisquer corridas possíveis.
+
+#### Verificação posterior e limpeza
+
+A primeira verificação posterior confirmou as oito migrations intactas e 24 tabelas vazias, mas encontrou `games` com 20 registros e `questionnaire_versions` com 1. A asserção genérica de zero registros em todas as tabelas retornou `ERR_ASSERTION`, sem relação com a aprovação dos seis testes. A inspeção do código versionado identificou o bootstrap automático: `GamesService.onModuleInit()` chama `seedCuratedGames()` e `ProfileQuestionnaireService.onModuleInit()` chama `seedPublishedQuestionnaireVersion()`.
+
+O responsável executou uma segunda verificação somente-leitura, mantendo as conferências de identidade, migrations e tabelas. Confirmou igualdade dos 20 nomes com `CURATED_GAMES`, `is_curated=true` e `created_by_user_id=NULL` em todos; versão única `1.0.0` igual a `DEFAULT_QUESTIONNAIRE_VERSION`, definição igual a `DEFAULT_QUESTIONNAIRE_DEFINITION` e `activated_at` não nulo. As outras 24 tabelas permaneciam vazias, inclusive usuários, eventos, participações, snapshots, filas, sessões e idempotência.
+
+**Resultado final: `VALIDACAO DO BANCO APROVADA`.** O catálogo oficial e a versão do questionário são dados de referência esperados, não resíduos operacionais. Não houve exclusão manual, repetição dos testes ou reaplicação de migrations. Preservar o banco para futuras campanhas compatíveis, após preflight e autorização próprios. Nenhum outro banco foi utilizado para os testes.
+
+### 12.10 Estado consolidado e evidências (01/12/2026)
+
+| Categoria | Estado |
+|---|---|
+| Campanha A — Codex, Luna Medium | 2725/2725 execuções aprovadas |
+| Campanha B — responsável, manual | 6/6 integrações reais aprovadas; integridade e limpeza verificadas |
+| Total das suítes finais | **2731 execuções aprovadas**, zero falhas, ignorados ou cancelados |
+| Typecheck de produção/testes e ESLint backend | Aprovados na Campanha A |
+| Revisão visual e física da Home e ingresso | Pendente; mockups e capturas devem ser comparados com a execução real em Android/iOS |
+| Auditoria final, publicação Git e aprovação definitiva | Pendentes |
+
+A documentação das campanhas foi inicialmente interrompida pelo erro `helper_unknown_error: setup refresh had errors` no executor. As leituras manuais posteriores confirmaram branch e HEAD, index vazio, nove arquivos rastreados modificados e o novo `app/tests/participante01Revisao03.test.cjs` não rastreado. `git --no-pager diff --check -- app backend docs` não apresentou erros de whitespace nesses arquivos rastreados (apenas aviso LF/CRLF). O teste não rastreado requer conferência estática separada. Não presumir identidade byte a byte de todo código local com o conteúdo executado apenas pelo status.
+
+Conferência histórica dos anexos: o patch 01 recebido continha 32 caminhos, mas uma versão anterior de `autoQueueSync.test.cjs`; o patch 02A recebido continha somente dois caminhos. Conforme confirmação do responsável, a regeneração manual posterior foi concluída e conferida antes da R04: 32 caminhos na evidência 01 e nove na 02A, nas bases originais. O teste novo R03 foi incluído sem staging. As linhas de contexto em branco (` `) fazem parte do formato de diff. As referências e patches históricos R01/R02 permanecem preservados no Git.
+
+Nenhum novo teste, operação de banco ou alteração de código foi realizado nesta consolidação documental. A decisão permanente sobre alteração de `AGENTS.md` é separada; a preferência informada pelo responsável é reutilizar infraestrutura local compatível, sem flexibilizar guards.
+
+**PARTICIPANTE-01 R03: campanhas automatizadas A e B aprovadas. Task ainda não aprovada definitivamente; pendentes evidências finais, homologação física/visual e auditoria. PARTICIPANTE-02 completa não iniciada.**
+
+## 13. R04 — refinamento visual
+
+### Diagnóstico e estratégia antes da implementação
+
+Branch e HEAD conferidos conforme solicitado; alterações locais e histórico R03 devem ser preservados. A paleta global é compartilhada; a R04 requer tokens próprios do participante, sem alterar Admin e Staff. O questionário contém os três segmentos e uma segunda barra redundante. A estrela de `LineIcon` usa triângulos preenchidos e é compartilhada pelas duas ocorrências na Home. A origem da engrenagem ainda requer investigação; nenhuma remoção será feita sem identificação. A estratégia é limitar mudanças visuais às telas solicitadas, manter cores semânticas e comportamento, preparar verificações e regenerar as evidências cumulativas a partir das bases existentes. Testes, lint, typecheck, build e PostgreSQL não serão executados nesta etapa.
+
+### Implementação e limites
+
+`participantColors.js` centraliza primária `#742DE8`, pressionado `#6324CF`, destaque `#A278FF`, seleção `#241632`, superfície `#161626` e fundo `#0B0B12`. As telas de apresentação, login, cadastro, questionário, Home, ingresso manual/QR e confirmação, além da barra inferior, usam esses tokens em seus elementos de marca. Button, Card, Badge e InputField aceitam paleta opcional nas telas autorizadas; sem essa opção mantêm a aparência global. Estados semânticos mantêm prioridade. Fundo e logo foram preservados, assim como Minha Arena e detalhes da participação.
+
+O questionário mantém os três segmentos, progressão e salvamento, sem a barra contínua; os botões primários usam o estado pressionado. A estrela de linha usa dez segmentos em uma grade de 20 dp, traço 1,8 dp e escala proporcional. Seus únicos consumidores identificados são o tutorial e a informação de avaliação pendente da Home; as estrelas de notas são independentes. A aparência efetiva e o contraste ainda exigem conferência no iPhone e Android, inclusive fontes ampliadas.
+
+A engrenagem flutuante não foi identificada na inspeção estática; sua origem permanece pendente de investigação no ambiente físico. O botão que abre as configurações da permissão de câmera foi preservado.
+
+### Validações e evidências
+
+Preparado `app/tests/participante01Revisao04.test.cjs` para paleta, isolamento dos componentes, cores semânticas, foco, acessibilidade, segmentos nas três etapas e estrelas da Home. Conferir manualmente no dispositivo os estados de seleção, pressão, erro, scanner, contraste e fontes ampliadas.
+
+### Campanha C — resultados finais
+
+Executada pelo Codex após confirmação manual de GPT-6 Luna Medium. C1: 6/6; C2: 416/416; C3: 1.291/1.291 aprovados. Cada etapa terminou com exit 0, sem falhas, cancelamentos ou ignorados. As suítes focadas C1/C2 não são somadas à regressão completa C3. As execuções C1–C3 ocorreram antes da retomada de C4 e não foram repetidas: a inspeção confirmou que somente os três arquivos QA de C4 usam `qa/regression/helpers/react-app.cjs`.
+
+Na primeira C4, `results.tap` registrou que `controlledRequire` rejeitou `../../theme/participantColors` ao carregar `ProfileQuestionnaireScreen.js` em `navigation.test.cjs`, `questionnaire-ui.test.cjs` e `session-isolation.test.cjs`. O JSONL registrou 29 resultados aprovados e três arquivos falhos (32 resultados, exit 1). Os cenários dos três arquivos não foram executados; aquela campanha não avaliou navegação, persistência nem isolamento de sessão. `runner-stderr.txt` estava vazio. A falha era de dependência não registrada no harness. O auxiliar foi corrigido usando `loadJs` com o módulo real `app/theme/participantColors.js`, mapeado explicitamente na chave `../../theme/participantColors`; o módulo não tem imports internos. Nenhum teste, assertion ou código de produção foi mudado na correção.
+
+Na retomada C4.1, os três arquivos afetados executaram 22/22 cenários, zero falhas, cancelamentos e ignorados, exit 0. Incluíram navegação após salvamento do questionário, falha de persistência sem liberação de rotas, respostas tardias e concorrentes, troca de conta, logout/remontagem e isolamento dos resultados assíncronos. C4.2 (`npm.cmd run test:report`): 51/51 aprovados, zero falhas, cancelamentos e ignorados, exit 0; `results.jsonl` confirma 51 eventos `test:pass`, `results.tap` confirma o resumo e `runner-stderr.txt` tem zero bytes. C4.3 (`npm.cmd run test:existing-guard`): 15/15 aprovados, zero falhas, cancelamentos e ignorados, exit 0. Nenhuma etapa acessou PostgreSQL.
+
+C5: exportação local do Expo executada separadamente com `NODE_ENV=production`, `EXPO_NO_DOTENV=1`, `DOTENV_CONFIG_PATH=NUL` e variáveis de banco/API públicas removidas. Android exportou 1.034 módulos, bundle Hermes de 3,2 MB, exit 0. Antes de exportar iOS, a saída Android `app/dist` (25 arquivos) foi copiada e conferida por hash em `C:\Users\JaviDansen\AppData\Local\Temp\ArenaGo-R04-C5-android-bf1a12b1970247e8931cc42885180d7a`. iOS exportou 1.031 módulos, bundle Hermes de 3,2 MB, exit 0; a saída atual `app/dist` contém o bundle iOS. As exportações são compilações locais e não representam publicação, distribuição ou homologação física.
+
+Falha de procedimento histórica: antes da primeira C4, os artefatos anteriores da Campanha A não foram preservados e sua recuperação não está comprovada. Os artefatos da primeira C4 foram preservados posteriormente, sem reconstrução artificial, em `C:\Users\JaviDansen\AppData\Local\Temp\ArenaGo-C4-artifacts-ca77cce9ce654d659a07f44f792c3285`. A adequação não alterou código de produção. As campanhas A e B permanecem evidência histórica R03, sem reexecução ou soma aos resultados C.
+
+## 14. Auditoria final e encerramento
+
+### Estado e parecer
+
+Branch `feature/heliom-participante-ux`, HEAD `a91e47807a772446c34686ede8d061fe4d8fe8b7`, index vazio. Auditoria exclusivamente estática do diff local e dos trechos cumulativos de contratos, Home e ingresso, sem novas execuções. Não foram identificados achados críticos ou altos impeditivos nos trechos examinados. Parecer: **apta para publicação com observações não impeditivas**, pelo responsável no VSCode. Este parecer não garante ausência de qualquer defeito nem equivale a homologação física integral.
+
+### Contratos e invariantes examinados
+
+- Conta, época de sessão e operação limitam publicação de resultados e envios, inclusive replay HTTP após refresh. Confirmação do servidor é persistida pela chave da intenção antes de eventual descarte da resposta na interface; o resultado tardio não autoriza navegação em outra sessão.
+- Consulta, repetição e abandono têm ações distintas. Consulta da intenção usa transação somente-leitura; `not_found` não libera a chave como se fosse prova de não execução. Repetição reutiliza chave e corpo originais. Abandono grava resultado terminal pela mesma reserva idempotente, preservando participação se o ingresso venceu.
+- Backend deriva o ator da sessão e confronta o fingerprint do evento. Ingresso e abandono compartilham a ordem evento → usuário → chave. Elegibilidade e corte operacional são reavaliados no backend, e participação, snapshot e resultado idempotente são gravados na mesma transação.
+- Home separa histórico e avaliação pendente, vincula leituras ao contexto autenticado e descarta respostas de gerações antigas. Sem identidade verificada não afirma ausência nem pendência. A apresentação do ingresso não substitui a elegibilidade do servidor.
+- Paleta participante é optativa nos componentes compartilhados; os tokens globais Admin/Staff não foram alterados. Questionário mantém três segmentos, respostas, validação e salvamento. A estrela de linha tem consumidores informativos separados das estrelas de notas.
+- Harness independente recebeu somente duas linhas: carregar o módulo real de cores e registrar a chave exata do import. `controlledRequire` e assertions foram preservados. Adequações `autoQueueSync` da 02A verificam polling, timer único e recuperação contextual após a remoção do botão permanente; não restauram o botão nem flexibilizam regras operacionais.
+
+### Evidências e limitações
+
+| Campanha | Resultado consolidado | Origem |
+|---|---|---|
+| A | 2.725/2.725 execuções finais aprovadas | Codex, Luna Medium, histórico R03 |
+| B | 6/6 integrações PostgreSQL aprovadas | Responsável, execução manual R03 |
+| C | 1.357/1.357 execuções finais aprovadas | C3 1.291 + C4.2 51 + C4.3 15 |
+| Android | Exportação local aprovada, exit 0 | Codex, C5 |
+| iOS | Exportação local aprovada, exit 0 | Codex, C5 |
+
+C1 (6), C2 (416) e C4.1 (22) são conferências focadas e não entram novamente na soma C. A contagem representa execuções, sem garantia de testes únicos entre campanhas. Os históricos de falhas e correções de A/B e da primeira C4 permanecem nas seções 12 e 13. O artefato QA atual confirma 51 aprovados e zero falhas, ignorados ou cancelados; a auditoria não reexecutou testes, lint, typecheck, build ou banco.
+
+O responsável confirmou nesta solicitação a aprovação dos ajustes visuais R04. Não há evidência específica que permita declarar homologação física integral de todas as combinações de ingresso manual/QR, estados incertos, concorrência, troca de conta, acessibilidade ou plataformas. Os resultados automatizados não substituem essa evidência. A diferença cromática de fundo Android/iOS foi excluída de investigação nesta task por decisão expressa do responsável. A origem da engrenagem flutuante permanece inconclusiva, como observação não impeditiva, sem atribuição ao app, Expo ou ferramenta externa.
+
+Observações não impeditivas: perda não recuperada dos artefatos brutos antigos da Campanha A (§13), backups em diretório temporário sujeitos à limpeza do sistema, e necessidade de tratar o alcance da conferência física conforme a evidência disponível. As entregas 02A e 05A permanecem preservadas: telas sem diff local novo; patches de nove e cinco caminhos, respectivamente, passaram em conferência reversa. O hash 02A correto é `E32787FA800BEDB145A7BA717DC082BA981EE3F15400930523F37014C9BEA784`; o valor diferente na resposta anterior foi erro de transcrição, não mudança do arquivo. O hash 05A é `70484C0892DD46E6DC352DE2CD24250A3E99E15C8EBAE4B30443E181F4F47456`.
+
+### Preparação dos commits
+
+O snapshot local contém 24 arquivos rastreados modificados e três novos. Os 44 caminhos do patch cumulativo incluem trabalho já presente no HEAD; não são 44 alterações novas para staging. `app/dist` e `qa/regression/artifacts` são ignorados e não integram os commits. Não incluir `.env`, backups externos ou artefatos temporários. Os patches históricos R01/R02 e a evidência 05A permanecem intactos. Os três novos arquivos estão incluídos na evidência cumulativa sem staging.
+
+Recomenda-se separar a responsabilidade 02A em um commit contendo apenas `app/tests/autoQueueSync.test.cjs`, `docs/PARTICIPANTE_02A_FILA_VIRTUAL_VISUAL_IMPLEMENTACAO.md` e `qa-evidence/PARTICIPANTE_02A-changes.diff`. Sugestão de mensagem: `test(participante-02a): adequar regressões à recuperação contextual da fila`. O patch 02A é cumulativo e contém arquivos compartilhados já incorporados; isso não atribui todas as suas linhas novas à 02A.
+
+Os demais 24 arquivos integram o commit da PARTICIPANTE-01, sugestão: `fix(participante-01): consolidar isolamento de ingresso e refinamento visual R04`. A lista exata do snapshot é apresentada na entrega da auditoria. Nenhuma correção de produção ou teste foi implementada nesta auditoria e nenhuma operação de staging ou publicação foi realizada. A PARTICIPANTE-02 completa não foi iniciada.

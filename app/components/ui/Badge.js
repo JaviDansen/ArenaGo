@@ -17,11 +17,13 @@ export function Badge({
   icon,
   style,
   textStyle,
+  palette,
 }) {
   const containerStyles = [
     styles.base,
     styles[`size_${size}`] || styles.size_md,
     styles[`variant_${variant}`] || styles.variant_default,
+    palette && variant === 'brand' && { backgroundColor: palette.selected, borderColor: palette.primary },
     style,
   ];
 
@@ -29,6 +31,7 @@ export function Badge({
     styles.textBase,
     styles[`textSize_${size}`] || styles.textSize_md,
     styles[`textVariant_${variant}`] || styles.textVariant_default,
+    palette && variant === 'brand' && { color: palette.accent },
     textStyle,
   ];
 

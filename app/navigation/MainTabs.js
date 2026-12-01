@@ -1,3 +1,4 @@
+import participantColors from '../theme/participantColors';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StyleSheet, Text, View } from 'react-native';
 import * as SafeAreaContext from 'react-native-safe-area-context';
@@ -90,7 +91,7 @@ export function ProfileIcon({ focused, color }) {
 }
 
 export function TabBarIcon({ focused, name, symbol }) {
-  const activeColor = colors.brand.primaryLight;
+  const activeColor = participantColors.accent;
   const inactiveColor = colors.text.muted;
   const color = focused ? activeColor : inactiveColor;
 
@@ -135,7 +136,7 @@ export default function MainTabs() {
         headerTitleStyle: styles.headerTitleStyle,
         headerShadowVisible: false,
         sceneStyle: styles.sceneStyle,
-        tabBarActiveTintColor: colors.brand.primaryLight,
+        tabBarActiveTintColor: participantColors.accent,
         tabBarInactiveTintColor: colors.text.muted,
         tabBarStyle: [
           styles.tabBarStyle,
@@ -318,9 +319,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   iconPillActive: {
-    backgroundColor: colors.brand.primaryDim,
+    backgroundColor: participantColors.selected,
     borderWidth: 1,
-    borderColor: colors.brand.primary,
+    borderColor: participantColors.primary,
   },
   iconSymbol: {
     fontSize: 14,

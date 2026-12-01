@@ -1,3 +1,4 @@
+import participantColors from '../../theme/participantColors';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -277,7 +278,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
           {/* Superfície de formulário com contraste refinado sobre os inputs */}
           <View style={styles.formSurface}>
               {sessionNotice && !authError && !twoFactorNotice ? (
-                <Card
+                <Card palette={participantColors}
                   variant="default"
                   padding={spacing.md}
                   style={styles.sessionNoticeCard}
@@ -288,7 +289,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
               ) : null}
 
               {twoFactorNotice ? (
-                <Card
+                <Card palette={participantColors}
                   variant="default"
                   padding={spacing.md}
                   style={styles.twoFactorCard}
@@ -300,7 +301,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
               ) : null}
 
               {authError ? (
-                <Card
+                <Card palette={participantColors}
                   variant="default"
                   padding={spacing.md}
                   style={styles.authErrorCard}
@@ -316,7 +317,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
                 <>
                   {challenge.isTotpConfigured ? (
                     <>
-                      <InputField
+                      <InputField palette={participantColors}
                         label="Código TOTP"
                         placeholder="Código de seis dígitos"
                         value={twoFactorCode}
@@ -328,7 +329,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
                         editable={!isSubmitting}
                         accessibilityLabel="Código TOTP"
                       />
-                      <Button
+                      <Button palette={participantColors}
                         title={isSubmitting ? 'Verificando...' : 'Verificar código'}
                         variant="primary"
                         size="lg"
@@ -339,7 +340,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
                       />
                     </>
                   ) : null}
-                  <Button
+                  <Button palette={participantColors}
                     title="Cancelar verificação"
                     variant="secondary"
                     size="lg"
@@ -349,7 +350,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
                 </>
               ) : (
                 <>
-              <InputField
+              <InputField palette={participantColors}
                 label="E-mail"
                 required
                 placeholder="seu.email@exemplo.com"
@@ -372,7 +373,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
                 testID="login-email-input"
               />
 
-              <InputField
+              <InputField palette={participantColors}
                 label="Senha"
                 required
                 placeholder="Digite sua senha"
@@ -410,7 +411,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
                 <Text style={styles.forgotPasswordText}>Esqueceu sua senha?</Text>
               </Pressable>
 
-              <Button
+              <Button palette={participantColors}
                 title={isSubmitting ? 'Entrando...' : 'Entrar na conta'}
                 variant="primary"
                 size="lg"
@@ -473,7 +474,7 @@ const styles = StyleSheet.create({
   },
   kicker: {
     ...typography.tag,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     marginBottom: spacing.xxs,
   },
   title: {
@@ -504,7 +505,7 @@ const styles = StyleSheet.create({
   },
   visibilityButtonText: {
     ...typography.caption,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.bold,
   },
   sessionNoticeCard: {
@@ -550,7 +551,7 @@ const styles = StyleSheet.create({
   },
   forgotPasswordText: {
     ...typography.body,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.semiBold,
   },
   submitButton: {
@@ -568,7 +569,7 @@ const styles = StyleSheet.create({
   },
   switchAuthText: {
     ...typography.body,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.bold,
     textAlign: 'center',
   },

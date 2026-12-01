@@ -92,7 +92,9 @@ test('consulta autenticada valida o contrato, inclusive inelegibilidade', async 
   const result = await h.store.lookup('  Código X  ');
   assert.equal(result.kind, 'found');
   assert.equal(result.eligibility.eligible, false);
-  assert.deepEqual(structuredClone(h.requests[0]), ['/events/lookup', { accessCode: 'Código X' }, { auth: true }]);
+  const [path, body, { isRequestCurrent, ...options }] = h.requests[0];
+  assert.equal(isRequestCurrent(), true);
+  assert.deepEqual(structuredClone([path, body, options]), ['/events/lookup', { accessCode: 'Código X' }, { auth: true }]);
   assert.equal((await h.store.confirm(EVENT)).kind, 'error');
   assert.equal(h.requests.length, 1);
 });
@@ -121,7 +123,9 @@ test('ingresso único usa chave segura e sincroniza participação waiting real'
   assert.equal(result.kind, 'complete');
   assert.equal(result.participation.externalQueue.position, 7);
   assert.equal(h.store.getSnapshot().status, 'complete');
-  assert.deepEqual(structuredClone(h.requests[1]), ['/participations', { eventId: EVENT },
+  const [path, body, { isRequestCurrent, ...options }] = h.requests[1];
+  assert.equal(isRequestCurrent(), true);
+  assert.deepEqual(structuredClone([path, body, options]), ['/participations', { eventId: EVENT },
     { auth: true, headers: { 'Idempotency-Key': KEY }, outcomeUnknownOnNetworkError: true }]);
   assert.equal(await h.intentStorage.get(USER_A), null);
 });

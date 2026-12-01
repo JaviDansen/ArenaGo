@@ -44,6 +44,7 @@ const validation = loadJs('app/utils/validation.js', { './birthDate': birthDate 
 // Render the real visual container and real theme; only native views/assets
 // are represented as host nodes. Questionnaire hooks and events stay real.
 const colors = loadJs('app/theme/colors.js', {});
+const participantColors = loadJs('app/theme/participantColors.js', {});
 const typography = loadJs('app/theme/typography.js', { 'react-native': native });
 const spacing = loadJs('app/theme/spacing.js', {});
 const radii = loadJs('app/theme/radii.js', {});
@@ -65,6 +66,7 @@ const questionnaire = loadJs('app/screens/profile/ProfileQuestionnaireScreen.js'
   '../../context/AuthContext': authContext,
   '../../components/ui/AuthBackground': background,
   '../../components/BirthDateInput': { __esModule: true, default: 'BirthDateInput' },
+  '../../theme/participantColors': participantColors,
   '../../utils/birthDate': birthDate, '../../utils/validation': validation,
 });
 const gate = loadJs('app/screens/auth/AuthSessionGate.js', {
