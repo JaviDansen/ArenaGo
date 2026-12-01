@@ -44,10 +44,20 @@ before(async () => {
     previousTtls.set(name, process.env[name]);
     process.env[name] = value;
   }
-  app = await NestFactory.create(HttpModule, { logger: false });
-  app.setGlobalPrefix("api/v1");
-  app.useGlobalFilters(new ProblemDetailsExceptionFilter());
-  await app.listen(0, "127.0.0.1");
+  try {
+    app = await NestFactory.create(HttpModule, { logger: false });
+    app.setGlobalPrefix("api/v1");
+    app.useGlobalFilters(new ProblemDetailsExceptionFilter());
+    await app.listen(0, "127.0.0.1");
+  } catch (error) {
+    try { await app?.close(); } finally {
+      for (const [name, value] of previousTtls) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+    throw error;
+  }
 });
 after(async () => {
   try {

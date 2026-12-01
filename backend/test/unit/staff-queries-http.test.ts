@@ -20,7 +20,7 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
 const eventId = id(1), experienceId = id(2), userId = id(3), at = new Date("2026-11-03T15:00:00Z");
 const base = `/api/v1/staff/events/${eventId}`;
 const routes = [`${base}/stations`, `${base}/experiences/${experienceId}/queue`];
-const stations = { eventId, stations: [{ id: id(4), experienceId, label: "Estação", availability: "available" as const,
+const stations = { eventId, experienceQueues: [{ experienceId, waitingCount: 3 }], stations: [{ id: id(4), experienceId, label: "Estação", availability: "available" as const,
   pendingServiceSessionId: id(5), pendingCalledAt: at }] };
 const queue = { eventId, experienceId, observedAt: at, waitingCount: 3,
   acceptingNewEntries: false, canCallWaitingEntries: true, firstWaitingQueueEntryId: id(6) };
@@ -53,6 +53,17 @@ function reset() {
   experienceResult = { kind: "ok", eventId, experiences: [] };
   stationResult = { kind: "ok", ...structuredClone(stations) }; queueResult = { kind: "ok", ...structuredClone(queue) };
 }
+
+test("HOMOL-02 HTTP stations no-store expõe resumo público sem campos nominais", async () => {
+  reset();
+  assert.ok(stationResult.kind === "ok");
+  Object.assign(stationResult.experienceQueues[0], { displayName: "PRIVATE", userId });
+  const r = await get(routes[0]);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["cache-control"], "no-store");
+  assert.deepEqual(r.body.experienceQueues, [{ experienceId, waitingCount: 3 }]);
+  assert.equal(JSON.stringify(r.body).includes("PRIVATE"), false);
+});
 test("descoberta HTTP exige sessão e usa somente o usuário autenticado", async () => {
   reset();
   problem(await supertest(app.getHttpServer()).get("/api/v1/staff/events"), 401, "MISSING_ACCESS_TOKEN");
@@ -142,9 +153,9 @@ test("E08.4 HTTP seleciona campos públicos sem vazar propriedades adicionais do
   assert.deepEqual((await get(routes[1])).body, JSON.parse(JSON.stringify(queue)));
 });
 test("E08.4 HTTP listas vazias e nulos não exigem chave de idempotência", async () => {
-  reset(); stationResult = { kind: "ok", eventId, stations: [] };
+  reset(); stationResult = { kind: "ok", eventId, stations: [], experienceQueues: [] };
   queueResult = { kind: "ok", ...queue, waitingCount: 0, firstWaitingQueueEntryId: null };
-  assert.deepEqual((await get(routes[0])).body, { eventId, stations: [] });
+  assert.deepEqual((await get(routes[0])).body, { eventId, stations: [], experienceQueues: [] });
   const r = await get(routes[1]); assert.equal(r.status, 200); assert.equal(r.body.firstWaitingQueueEntryId, null); assert.equal(r.body.waitingCount, 0);
 });
 test("E08.4 Nest injeta controller, serviço, EventsService e banco reais sob tsx sem conexão", async () => {

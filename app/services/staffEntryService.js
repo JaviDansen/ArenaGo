@@ -17,8 +17,10 @@ export function parseEntryState(body, eventId) {
       !(body.pendingCall === null || (validEntryId(body.pendingCall?.id) && validEntryId(body.pendingCall?.participationId) &&
         !seen.has(body.pendingCall.participationId.toLowerCase()) && typeof body.pendingCall.displayName === 'string' &&
         body.pendingCall.displayName.trim() && instant(body.pendingCall.calledAt)))) return invalid();
-  if ((body.canCall && (body.pendingCall || !body.externalQueueEnabled || !body.canManage || !waiting.length)) ||
-      (body.canConfirm && (!body.pendingCall || !body.externalQueueEnabled || !body.canManage)) ||
+  if (!body.externalQueueEnabled && (body.pendingCall !== null || waiting.length > 0)) return invalid();
+  if (body.canCall !== (body.canManage && body.externalQueueEnabled && !body.pendingCall && waiting.length > 0) ||
+      body.canConfirm !== (body.canManage && body.externalQueueEnabled && Boolean(body.pendingCall)) ||
+      body.canMarkAbsent !== body.canRemove ||
       ((body.canMarkAbsent || body.canRemove) && (!body.pendingCall || !body.externalQueueEnabled))) return invalid();
   return { pendingCall: body.pendingCall, canCall: body.canCall, canConfirm: body.canConfirm,
     canMarkAbsent: body.canMarkAbsent, canRemove: body.canRemove, eventId, externalQueueEnabled: body.externalQueueEnabled, canManage: body.canManage,
@@ -61,7 +63,7 @@ export function parseEntryResult(body, intent) {
 const same = (a, b) => Boolean(a && b && ['userId', 'sessionId', 'eventId', 'epoch', 'revision'].every(key => a[key] === b[key]));
 const owns = (intent, context) => intent && ['userId', 'sessionId', 'eventId'].every(key => intent[key] === context[key]);
 const active = (intent) => intent && !['acknowledged', 'cancelled'].includes(intent.phase) ? intent : null;
-const empty = () => ({ context: null, status: 'idle', data: null, error: null, busy: false, pending: null, storageError: false, feedback: null, knownOutcome: null });
+const empty = () => ({ context: null, status: 'idle', data: null, error: null, busy: false, busyKind: null, pending: null, storageError: false, feedback: null, knownOutcome: null });
 const failure = (error) => error?.status === 401 ? 'session' : [403, 404].includes(error?.status) ? 'denied'
   : error?.isNetworkError || error?.isTimeout ? 'network' : 'unavailable';
 export const isDefinitiveEntryRejection = (error) => [400, 401, 403, 404].includes(error?.status) ||
@@ -69,44 +71,89 @@ export const isDefinitiveEntryRejection = (error) => [400, 401, 403, 404].includ
 
 /** Sem replay de POST: um dispatching desconhecido só permite consultas. */
 export function createStaffEntryStore({ client, storage, createKey, getContext }) {
-  let state = empty(), generation = 0, readGeneration = 0, flight = null, silentFlight = false;
+  let retained = null, authorizationGeneration = 0;
+  let state = empty(), generation = 0, readGeneration = 0, flight = null, silentFlight = false, revokedKind = null;
   const listeners = new Set();
   const publish = (patch) => { state = { ...state, ...patch }; listeners.forEach(fn => fn(state)); };
   const isCurrent = (context = state.context) => same(context, state.context) && same(context, getContext());
-  function setContext(context) { generation++; readGeneration++; state = empty(); publish({ context }); }
+  function setContext(context) {
+    retained = null;
+    generation++;
+    readGeneration++;
+    silentFlight = false;
+    revokedKind = null;
+    state = empty();
+    publish({ context });
+  }
   async function refresh() {
     const context = state.context, currentGeneration = generation, request = ++readGeneration;
+    silentFlight = false;
     if (!isCurrent(context)) return;
-    const current = () => generation === currentGeneration && request === readGeneration && isCurrent(context);
-    publish({ status: 'loading', data: null, error: null });
+    const sameScope = () => generation === currentGeneration && isCurrent(context);
+    const current = () => sameScope() && request === readGeneration;
+    publish({ status: 'loading', data: null, error: revokedKind });
     let pending = null, storageError = false;
     try { pending = active(await storage.get(context.userId)); } catch { storageError = true; }
-    if (!current()) return;
-    publish({ pending, storageError });
+    if (!sameScope()) return;
+    if (request === readGeneration) publish({ pending, storageError });
     try {
       const data = parseEntryState(await client.get(`/staff/events/${context.eventId}/entry-control`, { auth: true }), context.eventId);
-      if (current()) publish({ status: 'ready', data });
-    } catch (error) { if (current()) publish({ status: 'error', data: null, error: failure(error) }); }
+      if (!current()) return;
+      revokedKind = null;
+      publish({ status: 'ready', data, error: null });
+    } catch (error) {
+      if (!sameScope()) return;
+      const kind = failure(error);
+      if (kind === 'session' || kind === 'denied') {
+        authorizationGeneration++;
+        revokedKind = kind === 'session' ? 'session' : 'denied';
+        readGeneration += 1;
+        silentFlight = false;
+        publish({ status: 'error', data: null, error: revokedKind, pending, storageError });
+        return;
+      }
+      if (!current()) return;
+      publish({ status: 'error', data: null, error: revokedKind ?? kind });
+    }
   }
   async function poll() {
-    if (silentFlight || flight || !isCurrent() || state.status !== 'ready') return;
-    const context = state.context, currentGeneration = generation, request = readGeneration;
+    const canRetry = state.status === 'error' && (state.error === 'network' || state.error === 'unavailable');
+    if (silentFlight || flight || !isCurrent() || (state.status !== 'ready' && !canRetry) || revokedKind) return;
+    const context = state.context, currentGeneration = generation, request = readGeneration, wasReady = state.status === 'ready';
+    const sameScope = () => generation === currentGeneration && isCurrent(context);
     silentFlight = true;
     try {
       const data = parseEntryState(await client.get(`/staff/events/${context.eventId}/entry-control`, { auth: true }), context.eventId);
-      if (currentGeneration === generation && request === readGeneration && isCurrent(context))
+      if (!sameScope() || request !== readGeneration || revokedKind) return;
+      if (wasReady) {
         publish({ data, error: null });
+        return;
+      }
+      let pending = null, storageError = false;
+      try { pending = active(await storage.get(context.userId)); } catch { storageError = true; }
+      if (!sameScope() || request !== readGeneration || revokedKind) return;
+      publish({ status: 'ready', data, error: null, pending, storageError });
     } catch (error) {
-      if (currentGeneration !== generation || request !== readGeneration || !isCurrent(context)) return;
+      if (!sameScope()) return;
       const kind = failure(error);
-      if (kind === 'session' || kind === 'denied') publish({ status: 'error', data: null, error: kind });
-      else publish({ error: 'stale' });
-    } finally { silentFlight = false; }
+      if (kind === 'session' || kind === 'denied') {
+        authorizationGeneration++;
+        revokedKind = kind === 'session' ? 'session' : 'denied';
+        readGeneration += 1;
+        publish({ status: 'error', data: null, error: revokedKind });
+        return;
+      }
+      if (request !== readGeneration || revokedKind) return;
+      if (wasReady) publish({ error: 'stale' });
+      else publish({ status: 'error', data: null, error: kind });
+    } finally {
+      if (generation === currentGeneration && request === readGeneration) silentFlight = false;
+    }
   }
   async function mutate(action) {
     if (flight) return { kind: 'busy' };
-    const context = state.context;
-    if (!isCurrent(context) || state.status !== 'ready' || state.error === 'stale' || !state.data || state.storageError || state.pending ||
+    const context = state.context, currentGeneration = generation;
+    if (revokedKind || !isCurrent(context) || state.status !== 'ready' || state.error === 'stale' || !state.data || state.storageError || state.pending ||
         storage.isPersistent !== true || !['userId', 'sessionId', 'eventId'].every(key => validEntryId(context[key]))) return { kind: 'blocked' };
     const data = state.data, call = data.pendingCall;
     if (action.kind === 'toggle' ? !data.canManage || typeof action.enabled !== 'boolean' || action.enabled === data.externalQueueEnabled
@@ -118,18 +165,32 @@ export function createStaffEntryStore({ client, storage, createKey, getContext }
       callId: ['confirm_call','absent','remove'].includes(action.kind) ? call.id : null,
       enabled: action.kind === 'toggle' ? action.enabled : null, phase: 'reserved' };
     if (!validEntryId(intent.key)) throw new Error('Chave de entrada inválida.');
-    publish({ busy: true, feedback: null, knownOutcome: null });
+    readGeneration += 1;
+    silentFlight = false;
+    publish({ busy: true, busyKind: 'preparing', feedback: null, knownOutcome: null });
+    const sameOperationScope = () => generation === currentGeneration && isCurrent(context);
     const work = async () => {
       let knownOutcome = null;
+      let authFailure = null;
       try {
         const reserved = await storage.reserve(intent);
-        if (!isCurrent(context)) return { kind: 'stale' };
+        if (!sameOperationScope() || revokedKind) {
+          if (reserved?.created) { try { await storage.cancelReserved(intent); } catch {} }
+          return revokedKind && sameOperationScope()
+            ? { kind: 'rejected', status: revokedKind === 'session' ? 401 : 403, code: null }
+            : { kind: 'stale' };
+        }
         if (!reserved.created) { publish({ pending: active(reserved.intent) }); return { kind: 'blocked' }; }
-        publish({ pending: intent });
+        publish({ pending: intent, busyKind: 'dispatching' });
         const dispatched = await storage.dispatch(intent);
-        if (!isCurrent(context)) return { kind: 'stale' };
+        if (!sameOperationScope() || revokedKind) {
+          if (dispatched && sameOperationScope()) publish({ pending: { ...intent, phase: 'dispatching' } });
+          return revokedKind && sameOperationScope()
+            ? { kind: 'rejected', status: revokedKind === 'session' ? 401 : 403, code: null }
+            : { kind: 'stale' };
+        }
         if (!dispatched) return { kind: 'blocked' };
-        publish({ pending: { ...intent, phase: 'dispatching' } });
+        publish({ pending: { ...intent, phase: 'dispatching' }, busyKind: 'mutating' });
         let outcome;
         try {
           const options = { auth: true, retryOnUnauthorized: false, outcomeUnknownOnNetworkError: true,
@@ -142,48 +203,110 @@ export function createStaffEntryStore({ client, storage, createKey, getContext }
           outcome = { kind: 'confirmed', result: parseEntryResult(body, intent) };
         } catch (error) {
           if (!isDefinitiveEntryRejection(error)) {
-            if (isCurrent(context)) publish({ feedback: 'uncertain' });
-            return { kind: isCurrent(context) ? 'uncertain' : 'stale' };
+            if (sameOperationScope()) publish({ feedback: 'uncertain' });
+            return { kind: sameOperationScope() ? 'uncertain' : 'stale' };
           }
           outcome = { kind: 'rejected', status: error.status, code: typeof error.code === 'string' ? error.code : null };
         }
         // O resultado definitivo pertence à intenção original, inclusive após logout.
         knownOutcome = outcome;
+        if (sameOperationScope()) retained = { intent, outcome, generation: currentGeneration };
+        if (outcome.kind === 'rejected' && (outcome.status === 401 || outcome.status === 403)) {
+          authFailure = outcome.status === 401 ? 'session' : 'denied';
+          if (sameOperationScope()) {
+            authorizationGeneration++;
+            revokedKind = authFailure;
+            readGeneration += 1;
+            silentFlight = false;
+            publish({ status: 'error', data: null, error: revokedKind, busy: false, busyKind: null });
+          }
+        } else if (sameOperationScope()) {
+          publish({ busyKind: 'persisting' });
+        }
         await storage.finish(intent, outcome);
-        if (!isCurrent(context)) return { kind: 'stale' };
-        publish({ pending: { ...intent, phase: 'terminal', outcome }, feedback: outcome.kind });
+        if (!sameOperationScope()) return { kind: 'stale' };
+        if (authFailure) {
+          publish({
+            pending: { ...intent, phase: 'terminal', outcome },
+            feedback: 'rejected',
+            status: 'error',
+            data: null,
+            error: authFailure,
+          });
+        } else {
+          publish({ pending: { ...intent, phase: 'terminal', outcome }, feedback: outcome.kind });
+        }
         return { kind: outcome.kind, status: outcome.status };
       } catch {
-        if (!isCurrent(context)) return { kind: 'stale' };
-        publish({ storageError: true, feedback: 'storage', knownOutcome });
+        if (!sameOperationScope()) return { kind: 'stale' };
+        publish({
+          storageError: true,
+          feedback: 'storage',
+          knownOutcome,
+          ...(authFailure ? { status: 'error', data: null, error: authFailure } : {}),
+        });
         return { kind: 'storage_error' };
       } finally {
-        if (isCurrent(context)) { publish({ busy: false }); await refresh(); }
+        if (sameOperationScope()) {
+          publish({ busy: false, busyKind: null });
+          if (!authFailure && !revokedKind) await refresh();
+        }
       }
     };
     flight = work();
     try { return await flight; } finally { flight = null; }
   }
   async function resolveLocal(key, cancel = false) {
-    const context = state.context, intent = state.pending;
+    const context = state.context, currentGeneration = generation, intent = state.pending;
     if (flight || state.busy || !isCurrent(context) || !owns(intent, context) || intent.key !== key ||
         intent.phase !== (cancel ? 'reserved' : 'terminal')) return { kind: 'blocked' };
-    publish({ busy: true });
+    const sameOperationScope = () => generation === currentGeneration && isCurrent(context);
+    publish({ busy: true, busyKind: cancel ? 'cancelling' : 'acknowledging' });
     try {
       let writeFailed = false;
       try { await storage[cancel ? 'cancelReserved' : 'acknowledge'](intent); }
       catch { writeFailed = true; }
       const persisted = await storage.get(context.userId);
-      if (!isCurrent(context)) return { kind: 'stale' };
+      if (!sameOperationScope()) return { kind: 'stale' };
       const verified = persisted?.key === key && persisted.phase === (cancel ? 'cancelled' : 'acknowledged') &&
         owns(persisted, context);
-      if (verified) publish({ pending: null, feedback: null, storageError: false, knownOutcome: null });
+      if (verified) { retained = null; publish({ pending: null, feedback: null, storageError: false, knownOutcome: null }); }
       if (writeFailed && !verified) publish({ storageError: true });
       return { kind: verified ? 'done' : writeFailed ? 'storage_error' : 'blocked' };
-    } catch { if (isCurrent(context)) publish({ storageError: true }); return { kind: isCurrent(context) ? 'storage_error' : 'stale' }; }
-    finally { if (isCurrent(context)) { publish({ busy: false }); await refresh(); } }
+    } catch { if (sameOperationScope()) publish({ storageError: true }); return { kind: sameOperationScope() ? 'storage_error' : 'stale' }; }
+    finally { if (sameOperationScope()) { publish({ busy: false, busyKind: null }); await refresh(); } }
   }
-  return { getSnapshot: () => state, setContext, isCurrent, refresh, poll, mutate,
+  async function retryKnownOutcome() {
+    const receipt = retained, context = state.context;
+    const authorization = authorizationGeneration;
+    const authorized = () => retained === receipt && receipt?.generation === generation
+      && authorization === authorizationGeneration
+      && isCurrent(context) && !revokedKind && state.status === 'ready' && !state.error
+      && state.data && owns(receipt.intent, context);
+    if (flight || state.busy || !receipt || !authorized() || storage.isPersistent !== true) return { kind: 'blocked' };
+    readGeneration++;
+    silentFlight = false;
+    const work = Promise.resolve().then(async () => {
+      try {
+        const verified = await storage.persistKnownOutcome(receipt.intent, receipt.outcome, authorized);
+        if (!authorized()) return { kind: 'stale' };
+        if (!verified) { publish({ storageError: true }); return { kind: 'blocked' }; }
+        publish({ pending: { ...receipt.intent, phase: 'terminal', outcome: receipt.outcome },
+          storageError: false, knownOutcome: null, feedback: receipt.outcome.kind });
+        // O reconhecimento existente só opera depois da releitura operacional.
+        await refresh();
+        return authorized() ? { kind: 'ready' } : { kind: 'blocked' };
+      } catch {
+        if (authorized()) publish({ storageError: true, knownOutcome: receipt.outcome, feedback: 'storage' });
+        return { kind: 'storage_error' };
+      }
+    });
+    flight = work;
+    publish({ busy: true, busyKind: 'persisting' });
+    try { return await work; }
+    finally { flight = null; if (retained === receipt && isCurrent(context)) publish({ busy: false, busyKind: null }); }
+  }
+  return { getSnapshot: () => state, setContext, isCurrent, refresh, poll, mutate, retryKnownOutcome,
     acknowledge: key => resolveLocal(key), cancelReserved: key => resolveLocal(key, true),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 }

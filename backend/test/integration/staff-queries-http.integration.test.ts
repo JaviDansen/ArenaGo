@@ -245,7 +245,8 @@ test("E08.4 PostgreSQL HTTP Staff vigente recebe estações e fila com relógio 
   const c = await populated(), before = (await pool.query("SELECT clock_timestamp() AS at")).rows[0].at as Date;
   const stations = await stationsGet(c), queue = await queueGet(c);
   assert.equal(stations.status, 200); assert.deepEqual(stations.body, { eventId: c.eventId, stations: [{ id: c.stationId,
-    experienceId: c.experienceId, label: "Estação E084", availability: "available", pendingServiceSessionId: null, pendingCalledAt: null }] });
+    experienceId: c.experienceId, label: "Estação E084", availability: "available", pendingServiceSessionId: null, pendingCalledAt: null }],
+    experienceQueues: [{ experienceId: c.experienceId, waitingCount: 0 }] });
   assert.equal(queue.status, 200); assert.equal(queue.body.eventId, c.eventId); assert.equal(queue.body.experienceId, c.experienceId);
   assert.equal(queue.body.waitingCount, 0); assert.equal(queue.body.firstWaitingQueueEntryId, null);
   assert.equal(queue.body.acceptingNewEntries, true); assert.equal(queue.body.canCallWaitingEntries, true);
@@ -328,9 +329,9 @@ test("E08.4 PostgreSQL HTTP evento ausente/alheio e experiência ausente/alheia 
   problem(a, 404, "RESOURCE_NOT_FOUND"); problem(b, 404, "RESOURCE_NOT_FOUND"); assert.deepEqual(a.body, b.body);
 });
 test("E08.4 PostgreSQL HTTP evento sem experiências e experiência sem estações retornam coleção vazia", async () => {
-  const c = await context(); assert.deepEqual((await stationsGet(c)).body, { eventId: c.eventId, stations: [] });
+  const c = await context(); assert.deepEqual((await stationsGet(c)).body, { eventId: c.eventId, stations: [], experienceQueues: [] });
   const experienceId = await experience(c.eventId); const before = await state();
-  assert.deepEqual((await stationsGet(c)).body, { eventId: c.eventId, stations: [] });
+  assert.deepEqual((await stationsGet(c)).body, { eventId: c.eventId, stations: [], experienceQueues: [{ experienceId, waitingCount: 0 }] });
   const r = await queueGet({ ...c, experienceId }); assert.equal(r.status, 200); assert.equal(r.body.acceptingNewEntries, false);
   assert.equal(r.body.canCallWaitingEntries, true); assert.equal(r.body.waitingCount, 0); assert.equal(r.body.firstWaitingQueueEntryId, null);
   assert.equal(await state(), before);
@@ -385,6 +386,45 @@ test("E08.4 PostgreSQL HTTP fila vazia mantém primeiro nulo mesmo com históric
   const c = await populated(); await entry(c, c.experienceId, "closed"); await entry(c, c.experienceId, "called", c.stationId);
   const r = await queueGet(c); assert.equal(r.status, 200); assert.equal(r.body.waitingCount, 0); assert.equal(r.body.firstWaitingQueueEntryId, null);
   assert.equal(r.body.canCallWaitingEntries, true);
+});
+
+test("HOMOL-02 PostgreSQL resumo por experiência conta somente waiting e coincide com getQueue", async () => {
+  const c = await populated(), other = await populated();
+  const withoutStation = await experience(c.eventId), zero = await experience(c.eventId);
+  await station(c.experienceId);
+  await entry(c, c.experienceId, "called", c.stationId);
+  await entry(c, c.experienceId, "closed");
+  await entry(c, c.experienceId); await entry(c, c.experienceId);
+  await entry(c, withoutStation);
+  await entry(other, other.experienceId);
+  const before = await state(), response = await stationsGet(c);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.equal(response.body.stations.length, 2, "duas estações compartilham uma fila");
+  const expected = [{ experienceId: c.experienceId, waitingCount: 2 },
+    { experienceId: withoutStation, waitingCount: 1 }, { experienceId: zero, waitingCount: 0 }]
+    .sort((a, b) => a.experienceId.localeCompare(b.experienceId));
+  assert.deepEqual(response.body.experienceQueues, expected);
+  for (const row of expected) {
+    const queue = await queueGet({ ...c, experienceId: row.experienceId });
+    assert.equal(queue.status, 200);
+    assert.equal(queue.body.waitingCount, row.waitingCount);
+  }
+  const otherResult = await stationsGet(other);
+  assert.deepEqual(otherResult.body.experienceQueues, [{ experienceId: other.experienceId, waitingCount: 1 }]);
+  assert.equal(await state(), before, "leituras não alteram dados");
+  problem(await get(routes(c, c.experienceId)[0], other.staff), 404, "RESOURCE_NOT_FOUND");
+  await pool.query("UPDATE user_roles SET revoked_at=clock_timestamp() WHERE id=$1", [c.roleId]);
+  problem(await stationsGet(c), 404, "RESOURCE_NOT_FOUND");
+});
+
+test("HOMOL-02 PostgreSQL resumo e autorização usam o mesmo snapshot", async () => {
+  const c = await populated();
+  const result = await afterAuthorization(async () => { await entry(c, c.experienceId); }, () => stationsGet(c));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.experienceQueues, [{ experienceId: c.experienceId, waitingCount: 0 }]);
+  const next = await stationsGet(c);
+  assert.deepEqual(next.body.experienceQueues, [{ experienceId: c.experienceId, waitingCount: 1 }]);
 });
 test("E08.4 PostgreSQL HTTP pausa da fila não impede janela de chamadas preexistentes", async () => {
   const c = await populated(), first = await entry(c, c.experienceId);
@@ -444,7 +484,11 @@ test("E08.4 PostgreSQL HTTP privacidade usa projeção fechada com dados privado
   await pool.query(`INSERT INTO participation_profile_snapshots(participation_id,questionnaire_version_id,answers,games_snapshot,captured_at)
     VALUES($1,$2,'{"private":"E084_PRIVATE_PROFILE"}','[]',clock_timestamp())`, [waiting.owner.participationId, versionId]);
   const a = await stationsGet(c), b = await queueGet(c); assert.equal(a.status, 200); assert.equal(b.status, 200);
-  assert.deepEqual(Object.keys(a.body).sort(), ["eventId", "stations"]);
+  assert.deepEqual(Object.keys(a.body).sort(), ["eventId", "experienceQueues", "stations"]);
+  for (const queue of a.body.experienceQueues) {
+    assert.deepEqual(Object.keys(queue).sort(), ["experienceId", "waitingCount"]);
+    assert.ok(Number.isSafeInteger(queue.waitingCount) && queue.waitingCount >= 0);
+  }
   for (const station of a.body.stations) {
     assert.deepEqual(Object.keys(station).sort(), ["availability", "experienceId", "id", "label", "pendingCalledAt", "pendingServiceSessionId"]);
     assert.equal(station.label, "Estação E084");

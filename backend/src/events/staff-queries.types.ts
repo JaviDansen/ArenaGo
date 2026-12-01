@@ -11,6 +11,7 @@ export type StaffStationsResult = { kind: "access_denied" } | {
   kind: "ok";
   eventId: string;
   stations: StaffStationState[];
+  experienceQueues: Array<{ experienceId: string; waitingCount: number }>;
 };
 
 export type StaffExperiencesResult = { kind: "access_denied" } | {
