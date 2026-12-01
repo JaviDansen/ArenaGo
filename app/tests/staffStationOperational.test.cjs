@@ -2401,3 +2401,210 @@ test('STAFF04-AUD-10 (tela Estação): exibe "Registrando resultado com seguran�
     h.dispose();
   }
 });
+
+// STAFF-05 (D.2 & 1.3): cobertura comportamental com createStationHarness (react-test-renderer).
+test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro operador resolve/substitui a chamada ou altera disponibilidade', { skip }, async () => {
+  const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  let activeSessionId = SESS_1;
+  let availability = 'available';
+  let postCount = 0;
+
+  const makeState = () => ({
+    eventId: EV_A,
+    experienceId: EXP_1,
+    stationId: ST_1,
+    availability,
+    canCall: false,
+    waitingCount: 0,
+    waiting: [],
+    pending: activeSessionId
+      ? {
+          serviceSessionId: activeSessionId,
+          queueEntryId: ENTRY_1,
+          displayName: activeSessionId === SESS_1 ? 'Ana Clara' : 'Lucas Ferreira',
+          calledAt: '2026-11-19T15:00:00.000Z',
+        }
+      : null,
+  });
+
+  const h = createStationHarness({
+    onGet: async (url) => {
+      if (url.endsWith('/operational-state')) return makeState();
+      return {
+        eventId: EV_A,
+        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability, pendingServiceSessionId: activeSessionId }],
+      };
+    },
+    onPost: async () => {
+      postCount += 1;
+      return { ok: true };
+    },
+  });
+
+  try {
+    await h.mount();
+    assert.ok(h.hasText('Ana Clara'));
+    assert.ok(h.hasExactText('DISPONÍVEL'));
+
+    // Abre modal para concluir SESS_1
+    await h.press('Concluir experiência');
+    assert.equal(h.modals().some((m) => m.props.visible), true);
+    const staleConfirm = h.handler('CONFIRMAR OPERAÇÃO');
+
+    // Outro operador resolve SESS_1 e chama SESS_2, e estação passa para unavailable no /stations
+    const SESS_2 = '88888888-8888-4888-8888-888888888882';
+    activeSessionId = SESS_2;
+    availability = 'unavailable';
+    await h.rerender({
+      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'unavailable', pendingServiceSessionId: SESS_2 },
+    });
+    await flush(h);
+
+    // Modal fecha automaticamente, exibe aviso de estado alterado, zero POSTs e cabeçalho reflete INDISPONÍVEL
+    assert.equal(h.modals().some((m) => m.props.visible), false);
+    assert.ok(h.hasText('Lucas Ferreira'));
+    assert.ok(h.hasExactText('INDISPONÍVEL'));
+    assert.ok(h.hasText('O estado operacional mudou antes do envio.'));
+
+    // Mesmo invocando a referência antiga de confirmação após fechamento, nenhum POST é disparado
+    await h.act(async () => { await staleConfirm?.(); });
+    assert.equal(postCount, 0);
+  } finally {
+    h.dispose();
+  }
+});
+
+test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 e preserva botão de confirmação funcional', { skip }, async () => {
+  const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  let pollGate = null;
+  let holdNextOperationalGet = false;
+  let postCount = 0;
+
+  const makeState = (withPending = true) => ({
+    eventId: EV_A,
+    experienceId: EXP_1,
+    stationId: ST_1,
+    availability: 'available',
+    canCall: !withPending,
+    waitingCount: 0,
+    waiting: [],
+    pending: withPending
+      ? { serviceSessionId: SESS_1, queueEntryId: ENTRY_1, displayName: 'Ana Clara', calledAt: '2026-11-19T15:00:00.000Z' }
+      : null,
+  });
+
+  const h = createStationHarness({
+    onGet: async (url) => {
+      if (url.endsWith('/operational-state')) {
+        if (holdNextOperationalGet) {
+          holdNextOperationalGet = false;
+          pollGate = deferred();
+          return pollGate.promise;
+        }
+        return makeState(true);
+      }
+      return {
+        eventId: EV_A,
+        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 }],
+      };
+    },
+    onPost: async () => {
+      postCount += 1;
+      return {
+        serviceSession: {
+          id: SESS_1,
+          queueEntryId: ENTRY_1,
+          experienceId: EXP_1,
+          station: { id: ST_1, label: 'Cabine 01' },
+          status: 'completed',
+          resolvedAt: '2026-11-19T15:05:00.000Z',
+        },
+        participation: { id: 'p-1', status: 'active' },
+      };
+    },
+  });
+
+  try {
+    await h.mount();
+    holdNextOperationalGet = true;
+    const inflightPoll = h.getPolling().read();
+    await h.press('Concluir experiência');
+    assert.equal(h.modals().some((m) => m.props.visible), true);
+
+    // O polling em voo falha com 503 enquanto o modal está aberto: deve ser descartado sem marcar stale
+    await h.act(async () => {
+      pollGate.reject(Object.assign(new Error('503'), { status: 503 }));
+      await inflightPoll;
+    });
+    await flush(h);
+
+    assert.equal(h.modals().some((m) => m.props.visible), true);
+    assert.equal(h.hasText('Dados possivelmente desatualizados'), false);
+
+    // Botão de confirmação continua responsivo e executa a operação legítima
+    await h.press('CONFIRMAR OPERAÇÃO');
+    await flush(h);
+    assert.equal(postCount, 1);
+    assert.ok(h.hasText('Atendimento concluído. Operação confirmada pelo servidor.'));
+  } finally {
+    h.dispose();
+  }
+});
+
+test('STAFF-05 1.3: HTTP 404 na precondição de /stations aciona onAccessDenied imediato (0 POSTs); 503 temporário não revoga acesso', { skip }, async () => {
+  const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  let stationsMode = 'ok';
+  let deniedKinds = [];
+  let postCount = 0;
+
+  const h = createStationHarness({
+    onAccessDenied: (kind) => deniedKinds.push(kind),
+    onGet: async (url) => {
+      if (url.endsWith('/operational-state')) {
+        return {
+          eventId: EV_A,
+          experienceId: EXP_1,
+          stationId: ST_1,
+          availability: 'available',
+          canCall: false,
+          waitingCount: 0,
+          waiting: [],
+          pending: { serviceSessionId: SESS_1, queueEntryId: ENTRY_1, displayName: 'Ana Clara', calledAt: '2026-11-19T15:00:00.000Z' },
+        };
+      }
+      if (stationsMode === '503') throw Object.assign(new Error('unavailable'), { status: 503 });
+      if (stationsMode === '404') throw Object.assign(new Error('not-found'), { status: 404, code: 'RESOURCE_NOT_FOUND' });
+      return {
+        eventId: EV_A,
+        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 }],
+      };
+    },
+    onPost: async () => {
+      postCount += 1;
+      return { ok: true };
+    },
+  });
+
+  try {
+    await h.mount();
+
+    // 1) Falha transitória 503 em /stations NÃO deve revogar acesso nem remover estação
+    stationsMode = '503';
+    await h.press('Concluir experiência');
+    await h.press('CONFIRMAR OPERAÇÃO');
+    await flush(h);
+    assert.deepEqual(deniedKinds, []);
+    assert.equal(postCount, 0);
+    assert.ok(h.hasText('Não foi possível verificar se a operação pode ser realizada.'));
+
+    // 2) 404 na precondição de /stations deve acionar onAccessDenied('denied') imediatamente com 0 POSTs
+    stationsMode = '404';
+    await h.press('Concluir experiência');
+    await h.press('CONFIRMAR OPERAÇÃO');
+    await flush(h);
+    assert.deepEqual(deniedKinds, ['denied']);
+    assert.equal(postCount, 0);
+  } finally {
+    h.dispose();
+  }
+});

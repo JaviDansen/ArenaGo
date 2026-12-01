@@ -432,6 +432,31 @@ export default function StaffStationOperationalScreen({
     `${event.id}:${station.id}:${epoch}:${revision}`,
   );
 
+  // STAFF-05 (D.2): invalida o modal de confirmação quando o estado oficial muda sob ele
+  // (outro operador resolveu/substituiu a chamada, evento encerrado, leitura desatualizada).
+  // Não envia mutação: apenas fecha, avisa e relê o estado oficial.
+  useEffect(() => {
+    const target = dialog?.action?.serviceSessionId;
+    if (!dialog || !target || accessDenied) return;
+    const closed = event?.effectivePhase === 'closed' || event?.status === 'closed';
+    const dashboardPending = station?.pendingServiceSessionId;
+    const replacedByDashboard = dashboardPending !== undefined && dashboardPending !== target;
+    const replacedByRead = Boolean(view.data) && view.data.pending?.serviceSessionId !== target;
+    if (!(closed || replacedByDashboard || replacedByRead || view.error === 'stale')) return;
+    dialogRef.current = null;
+    setDialog(null);
+    setView((previous) => ({ ...previous, feedback: { kind: 'blocked' } }));
+    if (!closed) void refresh(true);
+  }, [
+    dialog,
+    accessDenied,
+    event?.effectivePhase,
+    event?.status,
+    station?.pendingServiceSessionId,
+    view.data,
+    view.error,
+  ]);
+
   useEffect(() => {
     mounted.current = true;
     visitIdRef.current += 1;
@@ -549,7 +574,13 @@ export default function StaffStationOperationalScreen({
     || (view.pending && view.pending.kind !== 'none');
 
   const open = (action) => {
-    if (!blocked && context) setDialog({ action, context, observed: view.data, readGen: generation.current });
+    if (blocked || !context) return;
+    // Descarta leitura de /operational-state em voo antes de abrir o modal: ela não pode
+    // atualizar os dados por trás do modal nem marcar stale com polling pausado.
+    generation.current += 1;
+    pollSeq.current += 1;
+    pollingFlight.current = 0;
+    setDialog({ action, context, observed: view.data, readGen: generation.current });
   };
 
   async function dispatch(expected, fromDialog = false) {
@@ -698,7 +729,9 @@ export default function StaffStationOperationalScreen({
 
   const data = view.data;
   const pending = view.pending;
-  const effectiveAvailability = data?.availability ?? station.availability;
+  const effectiveAvailability = station.availability === 'unavailable'
+    ? 'unavailable'
+    : (data?.availability ?? station.availability);
   const callDisabled = blocked
     || !data?.canCall
     || Boolean(data?.pending)

@@ -1832,3 +1832,63 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
   });
   h.unmount();
 });
+
+test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase mudar para closed (0 POSTs) e preserva ausência em closing', { skip }, async () => {
+  const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  let postCount = 0;
+  let currentState = {
+    eventId: EV_A,
+    externalQueueEnabled: true,
+    canManage: true,
+    observedAt: AT,
+    pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
+    waitingCount: 0,
+    waiting: [],
+    canCall: false,
+    canConfirm: true,
+    canMarkAbsent: true,
+    canRemove: true,
+  };
+
+  const h = createEntryScreenHarness({
+    event: { id: EV_A, name: 'Arena Oficial UNDB', status: 'open', effectivePhase: 'open' },
+    onGet: async () => currentState,
+    onPost: async () => {
+      postCount += 1;
+      return {
+        eventId: EV_A,
+        call: { id: CALL_1, participationId: PART_1, status: 'absent', calledAt: AT, resolvedAt: AT },
+        participation: { id: PART_1, status: 'finished', arenaEnteredAt: null, finishReason: 'external_absence_after_entry_cutoff', externalQueueOrder: null },
+        requeued: false,
+      };
+    },
+  });
+
+  try {
+    await h.mount();
+
+    // 1) Em encerramento controlado ('closing' = margem residual), ausência ainda permitida pelo servidor continua funcional
+    currentState = { ...currentState, canManage: false, canConfirm: false, canMarkAbsent: true, canRemove: true };
+    await h.rerender({ event: { id: EV_A, name: 'Arena Oficial UNDB', status: 'closing', effectivePhase: 'closing' } });
+    await h.act(async () => { await h.getPolling().read(); });
+    await h.press('Marcar ausência');
+    assert.equal(h.modals().some((m) => m.props.visible), true);
+    await h.press('CONFIRMAR ALTERAÇÃO');
+    await flush(h);
+    assert.equal(postCount, 1);
+
+    // 2) Novo modal aberto enquanto effectivePhase ainda é 'closing'; transição para 'closed' fecha modal com 0 POSTs
+    await h.press('Marcar ausência');
+    assert.equal(h.modals().some((m) => m.props.visible), true);
+    const staleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');
+    await h.rerender({ event: { id: EV_A, name: 'Arena Oficial UNDB', status: 'closed', effectivePhase: 'closed' } });
+    await flush(h);
+
+    assert.equal(h.modals().some((m) => m.props.visible), false);
+    assert.ok(h.hasText('O evento foi encerrado. Nenhuma operação na fila externa pode ser confirmada.'));
+    await h.act(async () => { await staleConfirm?.(); });
+    assert.equal(postCount, 1, 'nenhum POST após evento encerrado');
+  } finally {
+    h.unmount();
+  }
+});
