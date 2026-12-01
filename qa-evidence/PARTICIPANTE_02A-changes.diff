@@ -1,5 +1,5 @@
 diff --git a/app/components/ui/LineIcon.js b/app/components/ui/LineIcon.js
-index 23dd714..deea739 100644
+index 23dd714..f3516db 100644
 --- a/app/components/ui/LineIcon.js
 +++ b/app/components/ui/LineIcon.js
 @@ -9,6 +9,19 @@ const BASE = 20;
@@ -22,7 +22,33 @@ index 23dd714..deea739 100644
    qr: (color) => (
      <>
        {[[1, 1], [11, 1], [1, 11]].map(([left, top]) => (
-@@ -89,6 +102,10 @@ const DRAWINGS = {
+@@ -29,12 +42,20 @@ const DRAWINGS = {
+       <View style={[styles.padButton, { right: 1.5, top: 6, backgroundColor: color }]} />
+     </View>
+   ),
+-  // Estrela de 5 pontas com três triângulos de borda (sem glifo de fonte: igual em Android e iOS).
++  // Contorno de cinco pontas em segmentos nativos na mesma grade dos demais ícones.
+   star: (color) => (
+-    <View style={[styles.starMain, { borderBottomColor: color }]}>
+-      <View style={[styles.starTop, { borderBottomColor: color }]} />
+-      <View style={[styles.starSide, { borderBottomColor: color }]} />
+-    </View>
++    <>
++      {STAR_POINTS.map(([x, y], i) => {
++        const [nextX, nextY] = STAR_POINTS[(i + 1) % STAR_POINTS.length];
++        const dx = nextX - x;
++        const dy = nextY - y;
++        const length = Math.hypot(dx, dy);
++        return <View key={i} style={{ position: 'absolute', left: (x + nextX - length) / 2,
++          top: (y + nextY - STROKE) / 2, width: length, height: STROKE,
++          borderRadius: STROKE / 2, backgroundColor: color,
++          transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }] }} />;
++      })}
++    </>
+   ),
+   calendar: (color) => (
+     <>
+@@ -89,6 +110,10 @@ const DRAWINGS = {
        <View style={[styles.refreshHead, { borderLeftColor: color }]} />
      </View>
    ),
@@ -33,9 +59,13 @@ index 23dd714..deea739 100644
  };
  
  export const LINE_ICON_NAMES = Object.keys(DRAWINGS);
-@@ -113,6 +130,12 @@ export function LineIcon({ name, color = '#FFFFFF', size = BASE, style, testID }
+@@ -112,7 +137,16 @@ export function LineIcon({ name, color = '#FFFFFF', size = BASE, style, testID }
+   );
  }
  
++const STAR_POINTS = [[10, 1], [12.6, 6.7], [18.8, 7.4], [14.2, 11.6], [15.5, 18],
++  [10, 14.8], [4.5, 18], [5.8, 11.6], [1.2, 7.4], [7.4, 6.7]];
++
  const styles = StyleSheet.create({
 +  bellHandle: { position: 'absolute', top: 1, width: 2, height: 3, borderRadius: 1 },
 +  bellBody: { position: 'absolute', top: 3, width: 12, height: 11, borderWidth: STROKE, borderTopLeftRadius: 7, borderTopRightRadius: 7 },
@@ -46,7 +76,51 @@ index 23dd714..deea739 100644
    canvas: {
      position: 'absolute',
      left: 0,
-@@ -254,6 +277,17 @@ const styles = StyleSheet.create({
+@@ -122,43 +156,6 @@ const styles = StyleSheet.create({
+     alignItems: 'center',
+     justifyContent: 'center',
+   },
+-  starMain: {
+-    width: 0,
+-    height: 0,
+-    marginTop: 4,
+-    borderLeftWidth: 9,
+-    borderRightWidth: 9,
+-    borderBottomWidth: 6.3,
+-    borderLeftColor: 'transparent',
+-    borderRightColor: 'transparent',
+-    transform: [{ rotate: '35deg' }],
+-  },
+-  starTop: {
+-    position: 'absolute',
+-    top: -4.05,
+-    left: -5.85,
+-    width: 0,
+-    height: 0,
+-    borderLeftWidth: 2.7,
+-    borderRightWidth: 2.7,
+-    borderBottomWidth: 7.2,
+-    borderLeftColor: 'transparent',
+-    borderRightColor: 'transparent',
+-    transform: [{ rotate: '-35deg' }],
+-  },
+-  starSide: {
+-    position: 'absolute',
+-    top: 0.27,
+-    left: -9.45,
+-    width: 0,
+-    height: 0,
+-    borderLeftWidth: 9,
+-    borderRightWidth: 9,
+-    borderBottomWidth: 6.3,
+-    borderLeftColor: 'transparent',
+-    borderRightColor: 'transparent',
+-    transform: [{ rotate: '-70deg' }],
+-  },
+   qrFinder: {
+     position: 'absolute',
+     width: 8,
+@@ -254,6 +251,17 @@ const styles = StyleSheet.create({
      borderBottomColor: 'transparent',
      transform: [{ rotate: '90deg' }],
    },
@@ -565,7 +639,7 @@ index 6430365..48a21fb 100644
  export async function fetchPendingEvaluationHistoryItem(client, participationId, { isCurrent = () => true } = {}) {
    if (!UUID.test(participationId)) throw new Error('Identificador de participação inválido.');
 diff --git a/app/tests/autoQueueSync.test.cjs b/app/tests/autoQueueSync.test.cjs
-index 933adde..e7c3e82 100644
+index 933adde..a20587a 100644
 --- a/app/tests/autoQueueSync.test.cjs
 +++ b/app/tests/autoQueueSync.test.cjs
 @@ -512,7 +512,7 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
@@ -676,7 +750,46 @@ index 933adde..e7c3e82 100644
      if (name === '../../services/queueAlertService') return { createQueueAlertManager };
      return require(name);
    });
-@@ -2320,7 +2320,8 @@ test('auditoria P2: leitura anterior à suspensão não consome referência vál
+@@ -2233,12 +2233,16 @@ for (const outcome of ['resolve', 'reject']) {
+         await operation;
+         await h.flush();
+         assert.equal(h.button('Sair da Arena').props.disabled, false);
+-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
+         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
+         // Resultado da geração antiga é descartado; uma leitura atual reconcilia a tela.
+         if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
+         else assert.equal(h.button('Entrar na fila').props.disabled, false);
+         assert.equal(h.timers, 1);
++        const readsBeforeTick = h.reads;
++        h.tick(); await h.flush();
++        assert.equal(h.reads, readsBeforeTick + 1, 'polling retoma após a operação antiga');
++        if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
++        else assert.equal(h.button('Entrar na fila').props.disabled, false);
+       } finally { h.unmount(); }
+     });
+   }
+@@ -2298,10 +2302,18 @@ for (const outcome of ['resolve', 'reject']) {
+         if (returnBeforeSettlement) h.focus();
+         if (outcome === 'resolve') pending.resolve(); else pending.reject(new Error('saída interrompida'));
+         await operation; await h.flush();
+-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
+         assert.equal(h.refreshes, outcome === 'resolve' ? 1 : 0);
+         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
+-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
++        assert.equal(h.timers, 1, 'um único timer após recuperação do foco');
++        const readsBeforeTick = h.reads;
++        h.tick(); await h.flush();
++        if (outcome === 'resolve') {
++          assert.equal(h.reads, readsBeforeTick, 'participação finalizada não volta a consultar a fila');
++          assert.equal(h.refreshes, 1);
++        } else {
++          assert.equal(h.reads, readsBeforeTick + 1, 'falha libera o polling');
++          assert.equal(h.button('Sair da Arena').props.disabled, false);
++        }
+       } finally { h.unmount(); }
+     });
+   }
+@@ -2320,7 +2332,8 @@ test('auditoria P2: leitura anterior à suspensão não consome referência vál
      assert.equal(h.vibrations, 0);
      resumed.resolve(auditArena(auditCalled()));
      await h.flush();
@@ -686,14 +799,31 @@ index 933adde..e7c3e82 100644
      assert.equal(h.vibrations, 0);
      h.read(() => Promise.resolve(auditArena(auditCalled(auditIds.nextCall))));
      h.tick(); await h.flush(); h.tick(); await h.flush();
+@@ -2390,7 +2403,12 @@ test('auditoria P2: leitura bem-sucedida preserva erro de ação pertinente', as
+     assert.match(h.text(), /ingresso não confirmado/);
+     h.tick(); await h.flush();
+     assert.match(h.text(), /ingresso não confirmado/);
+-    await h.button('Atualizar fila e experiências').props.onPress(); await h.flush();
++    const retry = h.button('Tentar novamente');
++    assert.ok(retry, 'erro de ação oferece recuperação contextual');
++    assert.equal(retry.props.disabled, false);
++    const readsBeforeRetry = h.reads;
++    retry.props.onPress(); await h.flush();
++    assert.equal(h.reads, readsBeforeRetry + 1, 'recuperação executa nova leitura');
+     assert.match(h.text(), /ingresso não confirmado/);
+   } finally { h.unmount(); }
+ });
 diff --git a/app/tests/helpers/questionnaireHarness.cjs b/app/tests/helpers/questionnaireHarness.cjs
-index 00203aa..4d47622 100644
+index 00203aa..0c82b12 100644
 --- a/app/tests/helpers/questionnaireHarness.cjs
 +++ b/app/tests/helpers/questionnaireHarness.cjs
-@@ -31,6 +31,12 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
+@@ -31,6 +31,15 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
    });
    const module = { exports: {} };
    const wrappedRequire = (id) => {
++    if (typeof id === 'string' && /(?:^|\/)theme\/participantColors(?:\.js)?$/.test(id)) {
++      return loadModule('theme/participantColors.js', require).exports;
++    }
 +    // Metro resolve este asset como recurso nativo; Node não deve interpretar PNG como JS.
 +    if (relativePath.replace(/\\/g, '/') === 'screens/arena/RealArenaScreen.js'
 +      && id === '../../assets/images/Logo ArenaGO render (admin-staff).png') {
@@ -703,6 +833,94 @@ index 00203aa..4d47622 100644
      try {
        return requireModule ? requireModule(id) : require(id);
      } catch (err) {
+diff --git a/app/tests/participante02aEventHeader.test.cjs b/app/tests/participante02aEventHeader.test.cjs
+new file mode 100644
+index 0000000..2f46fac
+--- /dev/null
++++ b/app/tests/participante02aEventHeader.test.cjs
+@@ -0,0 +1,82 @@
++﻿const test = require('node:test');
++const assert = require('node:assert/strict');
++const { loadModule, nodes, textOf, createParticipantUiStubs, createParticipantThemeStub } = require('./helpers/questionnaireHarness.cjs');
++const history = loadModule('services/participationHistoryService.js', require).exports;
++const P = '22222222-2222-4222-8222-222222222222', E = '11111111-1111-4111-8111-111111111111';
++const B = '33333333-3333-4333-8333-333333333333';
++const page = (name, eventId = E, participationId = P) => ({ items: [{ participationId, event: { id: eventId, name }, status: 'active',
++  joinedAt: '2026-11-17T10:00:00Z', arenaEnteredAt: '2026-11-17T10:00:00Z', finishedAt: null,
++  completedServicesCount: 0, evaluation: { eligible: false, submitted: false, pending: false } }], nextCursor: null });
++const defer = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
++function rig(get) {
++  const hooks = [], effects = []; let cursor = 0, tree;
++  let props = { participation: { id: P, eventId: E }, refreshParticipation() {} };
++  const auth = { isAuthenticated: true, user: { id: 'A' }, getSessionEpoch: () => 1, httpClient: { get } };
++  const memo = (factory, deps) => { const i = cursor++; if (!hooks[i] || deps.some((d,j) => !Object.is(d,hooks[i].deps[j]))) hooks[i] = { value: factory(), deps }; return hooks[i].value; };
++  const screen = loadModule('screens/arena/RealArenaScreen.js', name => {
++    if (name === 'react') return {
++      useState: initial => { const i=cursor++; if (!(i in hooks)) hooks[i]={value:initial}; return [hooks[i].value, next => { hooks[i].value = typeof next === 'function' ? next(hooks[i].value) : next; }]; },
++      useRef: initial => { const i=cursor++; if (!(i in hooks)) hooks[i]={current:initial}; return hooks[i]; },
++      useCallback: (fn,deps) => memo(() => fn,deps), useMemo: memo,
++      useEffect: (fn,deps) => { const i=cursor++; if (!hooks[i] || deps.some((d,j) => !Object.is(d,hooks[i].deps[j]))) effects.push(() => { hooks[i]?.cleanup?.(); hooks[i]={deps,cleanup:fn()}; }); },
++    };
++    if (name === '@react-navigation/native') return { useFocusEffect() {} };
++    if (name === 'react-native') return { StyleSheet: { create: s => s }, View:'View',Text:'Text',ScrollView:'ScrollView', ActivityIndicator:'ActivityIndicator',AppState:{currentState:'active',addEventListener:()=>({remove(){}})} };
++    if (name === 'expo-status-bar') return { StatusBar:'StatusBar' };
++    if (name === 'expo-crypto') return {randomUUID:()=>B};
++    if (name === '../../components/ui') return createParticipantUiStubs();
++    if (name === '../../theme') return createParticipantThemeStub();
++    if (name === '../../context/AuthContext') return {useAuth:()=>auth};
++    if (name === '../../services/participationHistoryService') return history;
++    if (name === '../../services/arenaQueueService') return {createArenaQueueCoordinator:()=>({}),describeArenaError:()=>''};
++    if (name === '../../services/participationActionService') return {createParticipationActionCoordinator:()=>({})};
++    if (name === '../../services/arenaQueueIntentStorage') return {defaultArenaQueueIntentStorage:{}};
++    if (name === '../../services/queueAlertService') return {createQueueAlertManager:()=>({})};
++    if (name === '../../utils/arenaQueuePresentation') return loadModule('utils/arenaQueuePresentation.js', require).exports;
++    return require(name);
++  }).exports.default;
++  const render = () => { cursor=0; tree=screen(props); while(effects.length) effects.shift()(); return nodes(tree); };
++  render();
++  return { auth, render, title: () => textOf(render().find(n=>n.props?.testID==='arena-header')),
++    setEvent: eventId => {props={...props,participation:{id:P,eventId}};render();},
++    flush: async () => {await new Promise(r=>setImmediate(r));render();},
++    unmount: () => hooks.forEach(h=>h?.cleanup?.()),
++  };
++}
++test('02A-R01: nome oficial autenticado é consultado novamente após reabrir a tela', async () => {
++  const requests=[];
++  for(let restart=0;restart<2;restart++) {
++    const h=rig(async (url,options)=>{requests.push([url,options]);return page('Evento oficial restaurado');});
++    await h.flush(); assert.match(h.title(),/Evento oficial restaurado/); h.unmount();
++  }
++  assert.deepEqual(structuredClone(requests),Array.from({length:2},()=>['/participations/history?limit=50',{auth:true}]));
++});
++test('02A-R01: nome extenso completo e respostas atrasadas de conta/evento são isolados', async () => {
++  const old=defer(), next=defer(); let count=0;
++  const h=rig(()=>count++===0?old.promise:next.promise);
++  assert.match(h.title(),/Carregando evento/);
++  h.auth.user={id:'B'}; h.auth.getSessionEpoch=()=>2; h.setEvent(B);
++  old.resolve(page('Nome antigo')); await h.flush(); assert.doesNotMatch(h.title(),/Nome antigo/);
++  const long='Evento oficial com nome muito extenso para demonstrar a quebra natural do título';
++  next.resolve(page(long,B)); await h.flush(); assert.ok(h.title().includes(long)); h.unmount();
++});
++test('02A-R01: indisponibilidade oferece recuperação contextual e preserva ações restantes', async () => {
++  let failed=true;
++  const h=rig(async()=>{if(failed)throw Error('offline');return page('Evento recuperado');});
++  await h.flush(); assert.match(h.title(),/Evento indisponível/);
++  const buttons=()=>h.render().filter(n=>n.props?.title);
++  assert.equal(buttons().some(n=>n.props.title==='Atualizar fila e experiências'),false);
++  assert.equal(buttons().some(n=>n.props.title==='Atualizar situação da participação'),false);
++  assert.ok(buttons().some(n=>n.props.title==='Sair da Arena'));
++  failed=false; buttons().find(n=>n.props.title==='Tentar novamente').props.onPress(); h.render(); await h.flush();
++  assert.match(h.title(),/Evento recuperado/); h.unmount();
++});
++test('02A-R01: busca paginada valida participação/evento e descarta resposta invalidada', async () => {
++  const requests=[];
++  const client={get:async url=>{requests.push(url);return requests.length===1?{items:[],nextCursor:'next'}:page('Nome oficial');}};
++  assert.equal(await history.fetchCurrentArenaEventName(client,P,E),'Nome oficial');
++  assert.match(requests[1],/cursor=next/);
++  await assert.rejects(history.fetchCurrentArenaEventName({get:async()=>page('Outro evento',B)},P,E),/não confirmado/);
++  let current=true; const pending=defer(); const result=history.fetchCurrentArenaEventName({get:()=>pending.promise},P,E,{isCurrent:()=>current});
++  current=false; pending.resolve(page('Atrasado')); assert.equal(await result,null);
++});
 diff --git a/app/tests/participante02aFilaVisual.test.cjs b/app/tests/participante02aFilaVisual.test.cjs
 new file mode 100644
 index 0000000..3b3033b
@@ -1048,10 +1266,10 @@ index 0000000..740f64c
 +}
 diff --git a/docs/PARTICIPANTE_02A_FILA_VIRTUAL_VISUAL_IMPLEMENTACAO.md b/docs/PARTICIPANTE_02A_FILA_VIRTUAL_VISUAL_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000..bac54b4
+index 0000000..eefba91
 --- /dev/null
 +++ b/docs/PARTICIPANTE_02A_FILA_VIRTUAL_VISUAL_IMPLEMENTACAO.md
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,280 @@
 +# PARTICIPANTE-02A — Aprimoramento visual da fila virtual
 +
 +**Task:** PARTICIPANTE-02A, antecipação **parcial e somente visual** da PARTICIPANTE-02 para a captura do paper acadêmico. Não conclui a PARTICIPANTE-02.
@@ -1059,7 +1277,7 @@ index 0000000..bac54b4
 +**Módulo:** Participante (frontend Expo)
 +**Branch:** `feature/heliom-participante-ux`
 +**Base (SHA):** `94766a13c80bc3c91f0963c9db9acea35efac488` (local e `origin` sincronizados; último commit: registro da R02 da PARTICIPANTE-01)
-+**Estado atual:** entregue para validação. A documentação inicial (§1–§7) foi registrada **antes** de qualquer alteração de código, no commit próprio `43eb5fe` (ver §8.8). Implementação e resultados em §8.
++**Estado atual (01/12/2026):** refinamento visual implementado; regressão automatizada integrada aprovada (ver seção final). Homologação visual/física final e conferência da evidência cumulativa pendentes. Não conclui a PARTICIPANTE-02. A documentação inicial (§1–§7) foi registrada **antes** de qualquer alteração de código, no commit próprio `43eb5fe` (ver §8.8). Implementação e resultados em §8.
 +
 +> O documento indicado na task (`ProgramacaoMobile/docs/...`) corresponde, neste repositório, a `docs/PARTICIPANTE_02A_FILA_VIRTUAL_VISUAL_IMPLEMENTACAO.md` (não há pasta `ProgramacaoMobile`).
 +
@@ -1315,94 +1533,20 @@ index 0000000..bac54b4
 +
 +### Último ajuste do cabeçalho — título e logo alinhados, sem ATIVA
 +
++#### Adequação dos testes após regressão integrada A2
++
++Na campanha PARTICIPANTE-01 R03, nove testes de `autoQueueSync.test.cjs` falharam ao acessar o botão removido “Atualizar fila e experiências”; execução isolada anterior à correção: 49 testes, 40 aprovados, 9 falhos, 0 ignorados, 0 cancelados, exit 1. Os cenários de concorrência agora verificam ação disponível, timer único, nova leitura de polling, posição confirmada e bloqueio de leitura após finalização; o cenário de erro usa “Tentar novamente”, verifica leitura efetiva e preservação da mensagem. A tela e as regras operacionais não foram alteradas. Naquele momento a correção estava preparada e ainda não executada. A validação posterior por Luna Medium confirmou 49/49, seguida da regressão completa do app; ver seção final.
++
 +Removido integralmente o selo ATIVA da apresentação da RealArenaScreen, sem modificar o status da participação. Nome oficial e logo compartilham agora a primeira linha, com alinhamento vertical central; o subtítulo Sua participação em tempo real permanece à esquerda abaixo dessa linha. A imagem oficial existente continua em 96 × 32 dp, contain e sem tintColor/recorte/distorção. A altura do logo e os paddings existentes foram mantidos; eliminar a coluna logo+selo evita crescimento desnecessário do cabeçalho. Nome longo ocupa espaço flexível (minWidth:0) e pode quebrar, enquanto o logo não encolhe nem se sobrepõe. Fontes ampliadas e nomes extensos mantêm expansão natural para legibilidade, sem altura fixa limitante.
 +
 +O cabeçalho único permanece em todos os estados ativos e preserva a leitura autenticada do nome, fallback e subtítulo. Nenhum elemento restante da tela, cor ou regra operacional foi alterado. Adaptada a expectativa existente de teste para ausência do selo. Inspeção sintática, diff de código/documentação e consistência reversa do patch realizadas; nenhum teste ou build executado. Conferência visual com nome longo/fonte ampliada pendente no aparelho. Evidência única 02A atualizada na base e escopo acumulados, sem staging, commit ou push.
-diff --git a/app/tests/participante02aEventHeader.test.cjs b/app/tests/participante02aEventHeader.test.cjs
-new file mode 100644
-index 0000000..2f46fac
---- /dev/null
-+++ b/app/tests/participante02aEventHeader.test.cjs
-@@ -0,0 +1,82 @@
-+﻿const test = require('node:test');
-+const assert = require('node:assert/strict');
-+const { loadModule, nodes, textOf, createParticipantUiStubs, createParticipantThemeStub } = require('./helpers/questionnaireHarness.cjs');
-+const history = loadModule('services/participationHistoryService.js', require).exports;
-+const P = '22222222-2222-4222-8222-222222222222', E = '11111111-1111-4111-8111-111111111111';
-+const B = '33333333-3333-4333-8333-333333333333';
-+const page = (name, eventId = E, participationId = P) => ({ items: [{ participationId, event: { id: eventId, name }, status: 'active',
-+  joinedAt: '2026-11-17T10:00:00Z', arenaEnteredAt: '2026-11-17T10:00:00Z', finishedAt: null,
-+  completedServicesCount: 0, evaluation: { eligible: false, submitted: false, pending: false } }], nextCursor: null });
-+const defer = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-+function rig(get) {
-+  const hooks = [], effects = []; let cursor = 0, tree;
-+  let props = { participation: { id: P, eventId: E }, refreshParticipation() {} };
-+  const auth = { isAuthenticated: true, user: { id: 'A' }, getSessionEpoch: () => 1, httpClient: { get } };
-+  const memo = (factory, deps) => { const i = cursor++; if (!hooks[i] || deps.some((d,j) => !Object.is(d,hooks[i].deps[j]))) hooks[i] = { value: factory(), deps }; return hooks[i].value; };
-+  const screen = loadModule('screens/arena/RealArenaScreen.js', name => {
-+    if (name === 'react') return {
-+      useState: initial => { const i=cursor++; if (!(i in hooks)) hooks[i]={value:initial}; return [hooks[i].value, next => { hooks[i].value = typeof next === 'function' ? next(hooks[i].value) : next; }]; },
-+      useRef: initial => { const i=cursor++; if (!(i in hooks)) hooks[i]={current:initial}; return hooks[i]; },
-+      useCallback: (fn,deps) => memo(() => fn,deps), useMemo: memo,
-+      useEffect: (fn,deps) => { const i=cursor++; if (!hooks[i] || deps.some((d,j) => !Object.is(d,hooks[i].deps[j]))) effects.push(() => { hooks[i]?.cleanup?.(); hooks[i]={deps,cleanup:fn()}; }); },
-+    };
-+    if (name === '@react-navigation/native') return { useFocusEffect() {} };
-+    if (name === 'react-native') return { StyleSheet: { create: s => s }, View:'View',Text:'Text',ScrollView:'ScrollView', ActivityIndicator:'ActivityIndicator',AppState:{currentState:'active',addEventListener:()=>({remove(){}})} };
-+    if (name === 'expo-status-bar') return { StatusBar:'StatusBar' };
-+    if (name === 'expo-crypto') return {randomUUID:()=>B};
-+    if (name === '../../components/ui') return createParticipantUiStubs();
-+    if (name === '../../theme') return createParticipantThemeStub();
-+    if (name === '../../context/AuthContext') return {useAuth:()=>auth};
-+    if (name === '../../services/participationHistoryService') return history;
-+    if (name === '../../services/arenaQueueService') return {createArenaQueueCoordinator:()=>({}),describeArenaError:()=>''};
-+    if (name === '../../services/participationActionService') return {createParticipationActionCoordinator:()=>({})};
-+    if (name === '../../services/arenaQueueIntentStorage') return {defaultArenaQueueIntentStorage:{}};
-+    if (name === '../../services/queueAlertService') return {createQueueAlertManager:()=>({})};
-+    if (name === '../../utils/arenaQueuePresentation') return loadModule('utils/arenaQueuePresentation.js', require).exports;
-+    return require(name);
-+  }).exports.default;
-+  const render = () => { cursor=0; tree=screen(props); while(effects.length) effects.shift()(); return nodes(tree); };
-+  render();
-+  return { auth, render, title: () => textOf(render().find(n=>n.props?.testID==='arena-header')),
-+    setEvent: eventId => {props={...props,participation:{id:P,eventId}};render();},
-+    flush: async () => {await new Promise(r=>setImmediate(r));render();},
-+    unmount: () => hooks.forEach(h=>h?.cleanup?.()),
-+  };
-+}
-+test('02A-R01: nome oficial autenticado é consultado novamente após reabrir a tela', async () => {
-+  const requests=[];
-+  for(let restart=0;restart<2;restart++) {
-+    const h=rig(async (url,options)=>{requests.push([url,options]);return page('Evento oficial restaurado');});
-+    await h.flush(); assert.match(h.title(),/Evento oficial restaurado/); h.unmount();
-+  }
-+  assert.deepEqual(structuredClone(requests),Array.from({length:2},()=>['/participations/history?limit=50',{auth:true}]));
-+});
-+test('02A-R01: nome extenso completo e respostas atrasadas de conta/evento são isolados', async () => {
-+  const old=defer(), next=defer(); let count=0;
-+  const h=rig(()=>count++===0?old.promise:next.promise);
-+  assert.match(h.title(),/Carregando evento/);
-+  h.auth.user={id:'B'}; h.auth.getSessionEpoch=()=>2; h.setEvent(B);
-+  old.resolve(page('Nome antigo')); await h.flush(); assert.doesNotMatch(h.title(),/Nome antigo/);
-+  const long='Evento oficial com nome muito extenso para demonstrar a quebra natural do título';
-+  next.resolve(page(long,B)); await h.flush(); assert.ok(h.title().includes(long)); h.unmount();
-+});
-+test('02A-R01: indisponibilidade oferece recuperação contextual e preserva ações restantes', async () => {
-+  let failed=true;
-+  const h=rig(async()=>{if(failed)throw Error('offline');return page('Evento recuperado');});
-+  await h.flush(); assert.match(h.title(),/Evento indisponível/);
-+  const buttons=()=>h.render().filter(n=>n.props?.title);
-+  assert.equal(buttons().some(n=>n.props.title==='Atualizar fila e experiências'),false);
-+  assert.equal(buttons().some(n=>n.props.title==='Atualizar situação da participação'),false);
-+  assert.ok(buttons().some(n=>n.props.title==='Sair da Arena'));
-+  failed=false; buttons().find(n=>n.props.title==='Tentar novamente').props.onPress(); h.render(); await h.flush();
-+  assert.match(h.title(),/Evento recuperado/); h.unmount();
-+});
-+test('02A-R01: busca paginada valida participação/evento e descarta resposta invalidada', async () => {
-+  const requests=[];
-+  const client={get:async url=>{requests.push(url);return requests.length===1?{items:[],nextCursor:'next'}:page('Nome oficial');}};
-+  assert.equal(await history.fetchCurrentArenaEventName(client,P,E),'Nome oficial');
-+  assert.match(requests[1],/cursor=next/);
-+  await assert.rejects(history.fetchCurrentArenaEventName({get:async()=>page('Outro evento',B)},P,E),/não confirmado/);
-+  let current=true; const pending=defer(); const result=history.fetchCurrentArenaEventName({get:()=>pending.promise},P,E,{isCurrent:()=>current});
-+  current=false; pending.resolve(page('Atrasado')); assert.equal(await result,null);
-+});
++
++## Consolidação da regressão integrada A2 — 01/12/2026
++
++Na branch `feature/heliom-participante-ux`, HEAD `a91e47807a772446c34686ede8d061fe4d8fe8b7`, a Campanha A da PARTICIPANTE-01 R03, executada pelo Codex após confirmação de GPT-6 Luna Medium, validou a adequação dos nove casos de `autoQueueSync.test.cjs`. O comando `node --test --test-reporter=tap tests/autoQueueSync.test.cjs`, em `app`, concluiu **49/49**, zero falhas, ignorados ou cancelados, exit 0. A regressão completa `npm.cmd test` em `app` concluiu **1285/1285**, zero falhas, ignorados ou cancelados, exit 0. Os resultados anteriores de cada etapa são históricos; a suíte focada não é somada novamente ao total integrado.
++
++A adequação foi exclusivamente de testes, preservando a remoção dos dois botões permanentes de atualização, a recuperação contextual, o polling e os demais fluxos já implementados. Não foi realizada nova alteração da tela ou dos serviços nesta consolidação. A Campanha B de admissão real PostgreSQL pertence à PARTICIPANTE-01 e não constitui homologação específica da fila interna.
++
++Evidência ativa `qa-evidence/PARTICIPANTE_02A-changes.diff`: a versão local anexada à conferência documental foi reduzida a dois caminhos (`autoQueueSync.test.cjs` e este relatório), embora a versão registrada no HEAD abrangesse nove. A regeneração deve manter a base original `94766a13c80bc3c91f0963c9db9acea35efac488` e os nove caminhos da evidência versionada: `app/components/ui/LineIcon.js`, `app/screens/arena/RealArenaScreen.js`, `app/services/participationHistoryService.js`, `app/tests/autoQueueSync.test.cjs`, `app/tests/helpers/questionnaireHarness.cjs`, `app/tests/participante02aFilaVisual.test.cjs`, `app/utils/arenaQueuePresentation.js`, `app/tests/participante02aEventHeader.test.cjs` e este relatório. Arquivos compartilhados podem incluir alterações incorporadas de outras tasks/develop; não atribuí-las à 02A. Excluir os próprios patches. A regeneração e a conferência reversa atuais ainda precisam ser confirmadas no working tree local.
++
++**Estado:** regressão automatizada integrada aprovada; conferência final da evidência e homologação visual/física final pendentes. A PARTICIPANTE-02 completa não foi iniciada nem aprovada.

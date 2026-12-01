@@ -5,7 +5,7 @@
 **Módulo:** Participante (frontend Expo)
 **Branch:** `feature/heliom-participante-ux`
 **Base (SHA):** `94766a13c80bc3c91f0963c9db9acea35efac488` (local e `origin` sincronizados; último commit: registro da R02 da PARTICIPANTE-01)
-**Estado atual:** entregue para validação. A documentação inicial (§1–§7) foi registrada **antes** de qualquer alteração de código, no commit próprio `43eb5fe` (ver §8.8). Implementação e resultados em §8.
+**Estado atual (01/12/2026):** refinamento visual implementado; regressão automatizada integrada aprovada (ver seção final). Homologação visual/física final e conferência da evidência cumulativa pendentes. Não conclui a PARTICIPANTE-02. A documentação inicial (§1–§7) foi registrada **antes** de qualquer alteração de código, no commit próprio `43eb5fe` (ver §8.8). Implementação e resultados em §8.
 
 > O documento indicado na task (`ProgramacaoMobile/docs/...`) corresponde, neste repositório, a `docs/PARTICIPANTE_02A_FILA_VIRTUAL_VISUAL_IMPLEMENTACAO.md` (não há pasta `ProgramacaoMobile`).
 
@@ -261,6 +261,20 @@ Inspeção sintática e integridade Git/patch realizadas; nenhum teste ou build 
 
 ### Último ajuste do cabeçalho — título e logo alinhados, sem ATIVA
 
+#### Adequação dos testes após regressão integrada A2
+
+Na campanha PARTICIPANTE-01 R03, nove testes de `autoQueueSync.test.cjs` falharam ao acessar o botão removido “Atualizar fila e experiências”; execução isolada anterior à correção: 49 testes, 40 aprovados, 9 falhos, 0 ignorados, 0 cancelados, exit 1. Os cenários de concorrência agora verificam ação disponível, timer único, nova leitura de polling, posição confirmada e bloqueio de leitura após finalização; o cenário de erro usa “Tentar novamente”, verifica leitura efetiva e preservação da mensagem. A tela e as regras operacionais não foram alteradas. Naquele momento a correção estava preparada e ainda não executada. A validação posterior por Luna Medium confirmou 49/49, seguida da regressão completa do app; ver seção final.
+
 Removido integralmente o selo ATIVA da apresentação da RealArenaScreen, sem modificar o status da participação. Nome oficial e logo compartilham agora a primeira linha, com alinhamento vertical central; o subtítulo Sua participação em tempo real permanece à esquerda abaixo dessa linha. A imagem oficial existente continua em 96 × 32 dp, contain e sem tintColor/recorte/distorção. A altura do logo e os paddings existentes foram mantidos; eliminar a coluna logo+selo evita crescimento desnecessário do cabeçalho. Nome longo ocupa espaço flexível (minWidth:0) e pode quebrar, enquanto o logo não encolhe nem se sobrepõe. Fontes ampliadas e nomes extensos mantêm expansão natural para legibilidade, sem altura fixa limitante.
 
 O cabeçalho único permanece em todos os estados ativos e preserva a leitura autenticada do nome, fallback e subtítulo. Nenhum elemento restante da tela, cor ou regra operacional foi alterado. Adaptada a expectativa existente de teste para ausência do selo. Inspeção sintática, diff de código/documentação e consistência reversa do patch realizadas; nenhum teste ou build executado. Conferência visual com nome longo/fonte ampliada pendente no aparelho. Evidência única 02A atualizada na base e escopo acumulados, sem staging, commit ou push.
+
+## Consolidação da regressão integrada A2 — 01/12/2026
+
+Na branch `feature/heliom-participante-ux`, HEAD `a91e47807a772446c34686ede8d061fe4d8fe8b7`, a Campanha A da PARTICIPANTE-01 R03, executada pelo Codex após confirmação de GPT-6 Luna Medium, validou a adequação dos nove casos de `autoQueueSync.test.cjs`. O comando `node --test --test-reporter=tap tests/autoQueueSync.test.cjs`, em `app`, concluiu **49/49**, zero falhas, ignorados ou cancelados, exit 0. A regressão completa `npm.cmd test` em `app` concluiu **1285/1285**, zero falhas, ignorados ou cancelados, exit 0. Os resultados anteriores de cada etapa são históricos; a suíte focada não é somada novamente ao total integrado.
+
+A adequação foi exclusivamente de testes, preservando a remoção dos dois botões permanentes de atualização, a recuperação contextual, o polling e os demais fluxos já implementados. Não foi realizada nova alteração da tela ou dos serviços nesta consolidação. A Campanha B de admissão real PostgreSQL pertence à PARTICIPANTE-01 e não constitui homologação específica da fila interna.
+
+Evidência ativa `qa-evidence/PARTICIPANTE_02A-changes.diff`: a versão local anexada à conferência documental foi reduzida a dois caminhos (`autoQueueSync.test.cjs` e este relatório), embora a versão registrada no HEAD abrangesse nove. A regeneração deve manter a base original `94766a13c80bc3c91f0963c9db9acea35efac488` e os nove caminhos da evidência versionada: `app/components/ui/LineIcon.js`, `app/screens/arena/RealArenaScreen.js`, `app/services/participationHistoryService.js`, `app/tests/autoQueueSync.test.cjs`, `app/tests/helpers/questionnaireHarness.cjs`, `app/tests/participante02aFilaVisual.test.cjs`, `app/utils/arenaQueuePresentation.js`, `app/tests/participante02aEventHeader.test.cjs` e este relatório. Arquivos compartilhados podem incluir alterações incorporadas de outras tasks/develop; não atribuí-las à 02A. Excluir os próprios patches. A regeneração e a conferência reversa atuais ainda precisam ser confirmadas no working tree local.
+
+**Estado:** regressão automatizada integrada aprovada; conferência final da evidência e homologação visual/física final pendentes. A PARTICIPANTE-02 completa não foi iniciada nem aprovada.

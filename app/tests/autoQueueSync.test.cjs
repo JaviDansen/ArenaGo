@@ -2233,12 +2233,16 @@ for (const outcome of ['resolve', 'reject']) {
         await operation;
         await h.flush();
         assert.equal(h.button('Sair da Arena').props.disabled, false);
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
         // Resultado da geração antiga é descartado; uma leitura atual reconcilia a tela.
         if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
         else assert.equal(h.button('Entrar na fila').props.disabled, false);
         assert.equal(h.timers, 1);
+        const readsBeforeTick = h.reads;
+        h.tick(); await h.flush();
+        assert.equal(h.reads, readsBeforeTick + 1, 'polling retoma após a operação antiga');
+        if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
+        else assert.equal(h.button('Entrar na fila').props.disabled, false);
       } finally { h.unmount(); }
     });
   }
@@ -2298,10 +2302,18 @@ for (const outcome of ['resolve', 'reject']) {
         if (returnBeforeSettlement) h.focus();
         if (outcome === 'resolve') pending.resolve(); else pending.reject(new Error('saída interrompida'));
         await operation; await h.flush();
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
         assert.equal(h.refreshes, outcome === 'resolve' ? 1 : 0);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
+        assert.equal(h.timers, 1, 'um único timer após recuperação do foco');
+        const readsBeforeTick = h.reads;
+        h.tick(); await h.flush();
+        if (outcome === 'resolve') {
+          assert.equal(h.reads, readsBeforeTick, 'participação finalizada não volta a consultar a fila');
+          assert.equal(h.refreshes, 1);
+        } else {
+          assert.equal(h.reads, readsBeforeTick + 1, 'falha libera o polling');
+          assert.equal(h.button('Sair da Arena').props.disabled, false);
+        }
       } finally { h.unmount(); }
     });
   }
@@ -2391,7 +2403,12 @@ test('auditoria P2: leitura bem-sucedida preserva erro de ação pertinente', as
     assert.match(h.text(), /ingresso não confirmado/);
     h.tick(); await h.flush();
     assert.match(h.text(), /ingresso não confirmado/);
-    await h.button('Atualizar fila e experiências').props.onPress(); await h.flush();
+    const retry = h.button('Tentar novamente');
+    assert.ok(retry, 'erro de ação oferece recuperação contextual');
+    assert.equal(retry.props.disabled, false);
+    const readsBeforeRetry = h.reads;
+    retry.props.onPress(); await h.flush();
+    assert.equal(h.reads, readsBeforeRetry + 1, 'recuperação executa nova leitura');
     assert.match(h.text(), /ingresso não confirmado/);
   } finally { h.unmount(); }
 });
