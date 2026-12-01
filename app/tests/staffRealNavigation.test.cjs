@@ -1,7 +1,7 @@
 // Isolamento da navegação do participante com React Navigation REAL.
 // O app não tem renderizador de testes e não
 // ganha dependência nova: reaproveita, só para leitura, as dependências travadas
-// do qa/regression (mesmas versões do lockfile do app). Sem elas, o teste é pulado.
+// do qa/regression (mesmas versões do lockfile do app).
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
@@ -18,10 +18,9 @@ try {
     Navigation: qaRequire('@react-navigation/core'),
     StackRouter: qaRequire('@react-navigation/routers').StackRouter,
   };
-} catch {
-  deps = null;
+} catch (cause) {
+  throw new Error('Falha ao carregar o harness obrigatório de navegação Staff. Confira as dependências em qa/regression (npm ci).', { cause });
 }
-const skip = deps ? false : 'dependências do qa/regression não instaladas (npm ci em qa/regression)';
 
 function versionsMatchApp() {
   const locked = require('../package-lock.json').packages;
@@ -43,7 +42,7 @@ function createRealApp(initialAuth) {
     return React.createElement(NavigationContent, null, descriptors[state.routes[state.index].key].render());
   }
   const nativeStack = { createNativeStackNavigator: Navigation.createNavigatorFactory(FocusedStack) };
-  const native = Object.fromEntries(['ActivityIndicator', 'KeyboardAvoidingView', 'Pressable', 'ScrollView',
+  const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Pressable', 'ScrollView',
     'Text', 'TextInput', 'View'].map((name) => [name, name]));
   native.Modal = ({ visible, children }) => (visible ? React.createElement('Modal', null, children) : null);
   native.StyleSheet = { create: (styles) => styles };
@@ -87,6 +86,14 @@ function createRealApp(initialAuth) {
       }
       assert.ok(name.startsWith('.'), `import inesperado: ${name}`);
       const target = path.posix.normalize(path.posix.join(directory, name));
+      if (target === 'screens/admin/components/AdminLiveUI' || target === 'screens/admin/components/adminTheme') {
+        return load(`${target}.js`);
+      }
+      if (target === 'assets/images/logo-arenago-staff.png') {
+        return { uri: require.resolve(`../${target}`) };
+      }
+      assert.ok(!['screens/staff/components/StaffLiveScreen.js', 'screens/admin/components/AdminLiveUI.js']
+        .includes(relativePath), `import visual inesperado em ${relativePath}: ${name}`);
       if (target === 'theme') return createParticipantThemeStub();
       if (target === 'context/AuthContext') return authModule;
       if (target === 'context/ParticipationContext') return { ParticipationProvider: passthrough };
@@ -138,8 +145,7 @@ const accountA = { isAuthenticated: true, user: { id: 'a', name: 'Conta A', hasC
 const accountB = { isAuthenticated: true, user: { id: 'b', name: 'Conta B', hasCompletedQuestionnaire: true },
   getSessionEpoch: () => 2 };
 
-test('React Navigation real: participante não consegue navegar para StaffDemo',
-  { skip }, async () => {
+test('React Navigation real: participante não consegue navegar para StaffDemo', async () => {
     versionsMatchApp();
     const app = createRealApp(accountA);
     assert.deepEqual(app.rootRoutes(), ['MainTabs']);
@@ -154,7 +160,7 @@ test('React Navigation real: participante não consegue navegar para StaffDemo',
     app.dispose();
   });
 
-test('React Navigation real: troca direta A → B remonta a pilha e mantém StaffDemo inacessível', { skip }, async () => {
+test('React Navigation real: troca direta A → B remonta a pilha e mantém StaffDemo inacessível', async () => {
   const app = createRealApp(accountA);
   app.navigate('EventEntry');
   assert.deepEqual(app.rootRoutes(), ['MainTabs', 'EventEntry']);

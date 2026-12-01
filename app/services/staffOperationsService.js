@@ -1,4 +1,6 @@
 /** Operações reais de Staff. Sem navegação, estado fictício ou acesso direto ao banco. */
+import { parseEntryState } from './staffEntryService.js';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isUuid = (s) => typeof s === 'string' && UUID.test(s);
 const bad = (message) => new Error(message);
@@ -39,7 +41,23 @@ export function parseStaffStations(body, eventId) {
       availability: station.availability,
       pendingServiceSessionId: station.pendingServiceSessionId };
   });
-  return { eventId, stations };
+  let experienceQueues = null;
+  if (Object.prototype.hasOwnProperty.call(body, 'experienceQueues')) {
+    if (!Array.isArray(body.experienceQueues)) throw bad('Resumo de filas inválido.');
+    const experienceIds = new Set();
+    experienceQueues = body.experienceQueues.map((item) => {
+      if (!isUuid(item?.experienceId) || experienceIds.has(item.experienceId.toLowerCase())
+          || !Number.isSafeInteger(item.waitingCount) || item.waitingCount < 0) {
+        throw bad('Resumo de filas inválido.');
+      }
+      experienceIds.add(item.experienceId.toLowerCase());
+      return { experienceId: item.experienceId, waitingCount: item.waitingCount };
+    });
+    if (stations.some((station) => !experienceIds.has(station.experienceId.toLowerCase()))) {
+      throw bad('Resumo de filas incompatível com as estações.');
+    }
+  }
+  return { eventId, stations, experienceQueues };
 }
 
 export function parseStaffQueue(body, eventId, experienceId) {
@@ -57,6 +75,30 @@ export function parseStaffQueue(body, eventId, experienceId) {
   return { eventId, experienceId, waitingCount: body.waitingCount,
     canCallWaitingEntries: body.canCallWaitingEntries,
     firstWaitingQueueEntryId: body.firstWaitingQueueEntryId };
+}
+
+export function parseStaffEntrySummary(body, eventId) {
+  requireIds(eventId);
+  const entry = parseEntryState(body, eventId);
+  const call = entry.pendingCall;
+  return {
+    eventId: entry.eventId,
+    externalQueueEnabled: entry.externalQueueEnabled,
+    canManage: entry.canManage,
+    observedAt: entry.observedAt,
+    waitingCount: entry.waitingCount,
+    pendingCall: call ? {
+      id: call.id,
+      participationId: call.participationId,
+      displayName: call.displayName.trim(),
+      calledAt: call.calledAt,
+    } : null,
+  };
+}
+
+export async function fetchStaffEntrySummary(client, eventId) {
+  requireIds(eventId);
+  return parseStaffEntrySummary(await client.get(`/staff/events/${eventId}/entry-control`, { auth: true }), eventId);
 }
 
 export function parseCalledSession(body, { experienceId, stationId }) {
@@ -241,7 +283,14 @@ export function classifyStaffOperationError(error) {
   return { kind: 'pending_reconciliation', status, code };
 }
 
-export function createStaffOperationsCoordinator({ client, storage, createKey, isCurrent }) {
+export function createStaffOperationsCoordinator({
+  client,
+  storage,
+  createKey,
+  isCurrent,
+  onStage = null,
+  onAuthError = null,
+}) {
   if (typeof isCurrent !== 'function' || typeof createKey !== 'function' || storage?.isPersistent !== true ||
       ['get', 'reserve', 'dispatch', 'recordTerminal', 'cancelReserved', 'clear', 'acknowledge']
         .some((name) => typeof storage?.[name] !== 'function'))
@@ -261,6 +310,34 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
     alive(context);
     return intent;
   }
+  function createPreconditionAuthGuard(context, desired) {
+    let notified = false;
+    function reportIfAuthError(error) {
+      const status = Number.isInteger(error?.status) ? error.status : null;
+      if ((status !== 401 && status !== 403) || notified) return;
+      if (!isCurrent(context, desired)) return;
+      notified = true;
+      if (typeof onAuthError === 'function') {
+        try {
+          onAuthError({
+            kind: status === 401 ? 'session' : 'denied',
+            status,
+            code: typeof error?.code === 'string' ? error.code : null,
+            phase: 'precondition',
+            context,
+            desired,
+          });
+        } catch { /* Não mascarar a recusa prévia nem interromper observadores irmãos. */ }
+      }
+    }
+    function observe(promise) {
+      return Promise.resolve(promise).catch((error) => {
+        reportIfAuthError(error);
+        throw error;
+      });
+    }
+    return { observe, reportIfAuthError, wasNotified: () => notified };
+  }
   async function execute(context, desired, check, operation) {
     contextValid(context);
     const existing = await getIntent(context);
@@ -272,12 +349,31 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
       ? { kind: 'terminal_pending', outcome: existing.outcome, receiptId: existing.key }
       : { kind: existing.phase === 'reserved' ? 'reserved' : 'pending_reconciliation' };
     if (!existing) {
+      const preconditionGuard = createPreconditionAuthGuard(context, desired);
       let possible;
-      try { possible = await check(); }
+      try {
+        if (typeof onStage === 'function') onStage('precondition', context, desired);
+        possible = await check(preconditionGuard.observe);
+      }
       catch (error) {
-        alive(context, desired);
-        return { kind: 'rejected', phase: 'precondition', status: error?.status ?? null,
-          code: error?.code ?? null, network: Boolean(error?.isNetworkError) };
+        if (!preconditionGuard.wasNotified()) {
+          alive(context, desired);
+          preconditionGuard.reportIfAuthError(error);
+        }
+        const status = Number.isInteger(error?.status) ? error.status : null;
+        const timeout = Boolean(error?.isTimeout);
+        const network = Boolean(error?.isNetworkError || timeout);
+        const transient = network || status === null || status >= 500;
+        const code = typeof error?.code === 'string' ? error.code : null;
+        return {
+          kind: 'rejected',
+          phase: 'precondition',
+          status,
+          code,
+          network,
+          timeout,
+          transient,
+        };
       }
       alive(context, desired);
       if (!possible) return { kind: 'blocked' };
@@ -285,6 +381,7 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
     const intent = { ...desired, key: createKey(), phase: 'reserved' };
     requireIds(intent.key);
     alive(context, desired);
+    if (typeof onStage === 'function') onStage('preparing', context, desired);
     const reservation = await storage.reserve(intent);
     if (!isCurrent(context, desired)) {
       if (reservation?.created) { try { await storage.cancelReserved(context.userId, intent.key); } catch { /* ainda bloqueada ou removida */ } }
@@ -292,34 +389,58 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
     }
     if (!reservation?.created) return { kind: 'pending_reconciliation' };
     let dispatched;
-    try { dispatched = await storage.dispatch(context.userId, intent.key); }
+    try {
+      if (typeof onStage === 'function') onStage('dispatching', context, desired);
+      dispatched = await storage.dispatch(context.userId, intent.key);
+    }
     catch { return isCurrent(context, desired) ? { kind: 'storage_error' } : { kind: 'stale' }; }
     if (!isCurrent(context, desired)) return { kind: 'stale' };
     if (!dispatched) return { kind: 'pending_reconciliation' };
     let outcome;
+    let revokedByCurrentAuth = false;
     try {
+      if (typeof onStage === 'function') onStage('mutating', context, desired);
       const result = await operation(intent.key);
       outcome = { kind: 'confirmed', result };
     } catch (error) {
       const classification = classifyStaffOperationError(error);
       if (classification.kind !== 'rejected') return isCurrent(context, desired) ? classification : { kind: 'stale' };
       outcome = classification;
+      if ((outcome.status === 401 || outcome.status === 403) && isCurrent(context, desired)) {
+        revokedByCurrentAuth = true;
+        if (typeof onAuthError === 'function') {
+          try {
+            onAuthError({
+              kind: outcome.status === 401 ? 'session' : 'denied',
+              status: outcome.status,
+              code: outcome.code,
+              phase: 'mutating',
+              context,
+              desired,
+              receiptId: intent.key,
+            });
+          } catch { /* Não interromper persistência do resultado histórico. */ }
+        }
+      }
     }
-    // A resposta histórica pertence à intenção original mesmo após logout.
+    if (!revokedByCurrentAuth && typeof onStage === 'function' && isCurrent(context, desired)) {
+      onStage('persisting', context, desired);
+    }
+    // A resposta histórica pertence à intenção original mesmo após logout ou bloqueio imediato de autorização.
     try { await storage.recordTerminal(context.userId, intent.key, outcome); }
     catch {
-      if (!isCurrent(context, desired)) return { kind: 'stale' };
+      if (!revokedByCurrentAuth && !isCurrent(context, desired)) return { kind: 'stale' };
       return outcome.kind === 'confirmed' ? { kind: 'confirmed_cleanup_pending', result: outcome.result, receiptId: intent.key }
         : { kind: 'rejected_cleanup_pending', status: outcome.status, code: outcome.code, receiptId: intent.key };
     }
-    if (!isCurrent(context, desired)) return { kind: 'stale' };
+    if (!revokedByCurrentAuth && !isCurrent(context, desired)) return { kind: 'stale' };
     try { await storage.clear(context.userId, intent.key); }
     catch {
-      if (!isCurrent(context, desired)) return { kind: 'stale' };
+      if (!revokedByCurrentAuth && !isCurrent(context, desired)) return { kind: 'stale' };
       return outcome.kind === 'confirmed' ? { kind: 'confirmed_cleanup_pending', result: outcome.result, receiptId: intent.key }
         : { kind: 'rejected_cleanup_pending', status: outcome.status, code: outcome.code, receiptId: intent.key };
     }
-    return isCurrent(context, desired) ? { ...outcome, receiptId: intent.key } : { kind: 'stale' };
+    return (revokedByCurrentAuth || isCurrent(context, desired)) ? { ...outcome, receiptId: intent.key } : { kind: 'stale' };
   }
   function single(work, context, scope) {
     if (inflight) return Promise.resolve({ kind: 'busy' });
@@ -352,10 +473,10 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
         contextValid(context); requireIds(experienceId, stationId);
         const desired = { kind: 'call', userId: context.userId, eventId: context.eventId, sessionId: context.sessionId,
           experienceId, stationId, serviceSessionId: null };
-        return execute(context, desired, async () => {
+        return execute(context, desired, async (observe) => {
           const [queue, { stations }] = await Promise.all([
-            fetchStaffQueue(client, context.eventId, experienceId),
-            fetchStaffStations(client, context.eventId),
+            observe(fetchStaffQueue(client, context.eventId, experienceId)),
+            observe(fetchStaffStations(client, context.eventId)),
           ]);
           const station = stations.find((s) => s.id === stationId && s.experienceId === experienceId);
           return Boolean(queue.waitingCount > 0 && queue.canCallWaitingEntries && station
@@ -369,8 +490,8 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
         contextValid(context); requireIds(serviceSessionId, stationId);
         const desired = { kind: 'complete', userId: context.userId, eventId: context.eventId, sessionId: context.sessionId,
           experienceId: null, stationId, serviceSessionId };
-        return execute(context, desired, async () => {
-          const { stations } = await fetchStaffStations(client, context.eventId);
+        return execute(context, desired, async (observe) => {
+          const { stations } = await observe(fetchStaffStations(client, context.eventId));
           return stations.some((s) => s.id === stationId && s.pendingServiceSessionId === serviceSessionId);
         }, (key) => completeStaffService(client, { eventId: context.eventId, serviceSessionId, idempotencyKey: key }));
       }, context, { ...context, kind: 'complete', experienceId: null, stationId, serviceSessionId });
@@ -381,8 +502,8 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
         contextValid(context); requireIds(serviceSessionId, stationId);
         const desired = { kind: 'absent', userId: context.userId, eventId: context.eventId, sessionId: context.sessionId,
           experienceId: null, stationId, serviceSessionId };
-        return execute(context, desired, async () => {
-          const { stations } = await fetchStaffStations(client, context.eventId);
+        return execute(context, desired, async (observe) => {
+          const { stations } = await observe(fetchStaffStations(client, context.eventId));
           return stations.some((s) => s.id === stationId && s.pendingServiceSessionId === serviceSessionId);
         }, (key) => absentStaffService(client, { eventId: context.eventId, serviceSessionId, idempotencyKey: key }));
       }, context, { ...context, kind: 'absent', experienceId: null, stationId, serviceSessionId });
@@ -393,8 +514,8 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
         contextValid(context); requireIds(experienceId, stationId, serviceSessionId);
         const desired = { kind: 'remove_called', userId: context.userId, eventId: context.eventId,
           sessionId: context.sessionId, experienceId, stationId, serviceSessionId };
-        return execute(context, desired, async () => {
-          const { stations } = await fetchStaffStations(client, context.eventId);
+        return execute(context, desired, async (observe) => {
+          const { stations } = await observe(fetchStaffStations(client, context.eventId));
           return stations.some(s => s.id === stationId && s.experienceId === experienceId &&
             s.pendingServiceSessionId === serviceSessionId);
         }, key => removeCalledStaff(client, { eventId: context.eventId, serviceSessionId, idempotencyKey: key }));
@@ -406,8 +527,8 @@ export function createStaffOperationsCoordinator({ client, storage, createKey, i
         contextValid(context); requireIds(experienceId, stationId, queueEntryId);
         const desired = { kind: 'remove', userId: context.userId, eventId: context.eventId,
           sessionId: context.sessionId, experienceId, stationId, serviceSessionId: null, queueEntryId };
-        return execute(context, desired, async () => {
-          const state = await fetchStaffStationState(client, context.eventId, experienceId, stationId);
+        return execute(context, desired, async (observe) => {
+          const state = await observe(fetchStaffStationState(client, context.eventId, experienceId, stationId));
           return state.waiting.some(row => row.queueEntryId === queueEntryId);
         }, key => removeWaitingStaff(client, { eventId: context.eventId, experienceId, queueEntryId,
           idempotencyKey: key }));
