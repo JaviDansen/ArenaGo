@@ -12,7 +12,10 @@ const callResult=(participationId=id(4))=>({eventId:id(3),call:{id:id(60),partic
  participation:{id:participationId,status:'waiting',arenaEnteredAt:null,finishReason:null,externalQueueOrder:'1'},requeued:false});
 const defer = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 function adapter(values = new Map(), fault = {}) {
-  const secureStore = { getItemAsync: async key => { if (fault.read) throw new Error('read'); return values.get(key) ?? null; },
+  const secureStore = { getItemAsync: async key => {
+    if (fault.beforeRead) await fault.beforeRead();
+    if (fault.read) throw new Error('read'); return values.get(key) ?? null;
+  },
     setItemAsync: async (key, raw) => {
       const value = JSON.parse(raw), match = fault.phase === value.phase;
       if (match && fault.mode === 'before') throw new Error('before');
@@ -137,6 +140,80 @@ for (const mode of ['before', 'after']) test(`confirmação não perdida em mem�
   assert.equal(r.store.getSnapshot().knownOutcome.kind, 'confirmed');
   assert.equal(r.store.getSnapshot().pending.phase, mode === 'before' ? 'dispatching' : 'terminal');
   assert.equal((await r.store.mutate({ kind: 'toggle', enabled: false })).kind, 'blocked');
+});
+for (const mode of ['before', 'after']) test(`HOMOL-05 permanente: recupera persistência ${mode} sem repetir chamada`, async () => {
+  const r = await rig({ persisted: adapter(new Map(), { phase: 'terminal', mode }) });
+  await r.store.mutate({ kind: 'call' });
+  r.persisted.fault.phase = null;
+  assert.equal((await r.store.retryKnownOutcome()).kind, 'ready');
+  assert.equal(r.store.getSnapshot().pending.phase, 'terminal');
+  assert.equal((await r.store.acknowledge(id(20))).kind, 'done');
+  assert.equal(r.store.getSnapshot().pending, null);
+  assert.equal(r.store.getSnapshot().data.canConfirm, true);
+  assert.equal(r.store.getSnapshot().data.canMarkAbsent, true);
+  assert.equal(r.store.getSnapshot().data.canRemove, true);
+  assert.equal(r.calls.filter(c => c.method === 'POST').length, 1);
+  assert.equal(r.calls.some(c => c.method === 'PATCH'), false);
+});
+test('HOMOL-05 permanente: nova falha e leitura indisponível preservam resultado em memória', async () => {
+  const r = await rig({ persisted: adapter(new Map(), { phase: 'terminal', mode: 'before' }) });
+  await r.store.mutate({ kind: 'call' });
+  const raw = [...r.persisted.values.values()][0];
+  assert.equal((await r.store.retryKnownOutcome()).kind, 'blocked');
+  assert.equal([...r.persisted.values.values()][0], raw);
+  r.persisted.fault.read = true;
+  assert.equal((await r.store.retryKnownOutcome()).kind, 'storage_error');
+  assert.equal(r.store.getSnapshot().knownOutcome.kind, 'confirmed');
+  assert.equal((await r.store.acknowledge(id(20))).kind, 'blocked');
+  r.persisted.fault.read = false; r.persisted.fault.phase = null;
+  assert.equal((await r.store.retryKnownOutcome()).kind, 'ready');
+  assert.equal(r.calls.filter(c => c.method === 'POST').length, 1);
+});
+test('HOMOL-05 permanente: resultado desconhecido, inválido e reinício não fabricam recibo', async () => {
+  for (const post of [async () => { throw { isTimeout: true }; }, async () => ({}), async () => { throw new Error('leitura HTTP'); }]) {
+    const r = await rig({ post });
+    assert.equal((await r.store.mutate({ kind: 'call' })).kind, 'uncertain');
+    assert.equal((await r.store.retryKnownOutcome()).kind, 'blocked');
+    const reopened = r.make(r.persisted.reopen()); reopened.setContext(context); await reopened.refresh();
+    assert.equal((await reopened.retryKnownOutcome()).kind, 'blocked');
+    assert.equal((await reopened.mutate({ kind: 'call' })).kind, 'blocked');
+    assert.equal(r.calls.filter(c => c.method === 'POST').length, 1);
+  }
+});
+test('HOMOL-05 permanente: intenção substituída ou recibo divergente não são sobrescritos', async () => {
+  for (const replacement of [record => ({ ...record, key: id(99) }), record => ({ ...record, phase: 'terminal',
+    outcome: { kind: 'rejected', status: 409, code: 'ENTRY_QUEUE_EMPTY' } })]) {
+    const r = await rig({ persisted: adapter(new Map(), { phase: 'terminal', mode: 'before' }) });
+    await r.store.mutate({ kind: 'call' }); r.persisted.fault.phase = null;
+    const [slot, raw] = [...r.persisted.values.entries()][0];
+    const changed = JSON.stringify(replacement(JSON.parse(raw))); r.persisted.values.set(slot, changed);
+    assert.equal((await r.store.retryKnownOutcome()).kind, 'blocked');
+    assert.equal(r.persisted.values.get(slot), changed);
+    assert.equal(r.calls.filter(c => c.method === 'POST').length, 1);
+  }
+});
+for (const boundary of ['context', 'authorization']) test(`HOMOL-05 permanente: invalida retry enfileirado por ${boundary}`, async () => {
+  const r = await rig({ persisted: adapter(new Map(), { phase: 'terminal', mode: 'before' }) });
+  await r.store.mutate({ kind: 'call' }); r.persisted.fault.phase = null;
+  const denied = defer(), pollStarted = defer();
+  let poll;
+  if (boundary === 'authorization') {
+    r.client.get = () => { pollStarted.resolve(); return denied.promise; };
+    poll = r.store.poll(); await pollStarted.promise;
+  }
+  const entered = defer(), release = defer(), raw = [...r.persisted.values.values()][0];
+  r.persisted.fault.beforeRead = () => { entered.resolve(); return release.promise; };
+  const pending = r.store.retryKnownOutcome(); await entered.promise;
+  assert.equal((await r.store.retryKnownOutcome()).kind, 'blocked');
+  if (boundary === 'context') r.setContext({ ...context, sessionId: id(99), revision: 2 });
+  else {
+    r.persisted.fault.beforeRead = null;
+    denied.reject({ status: 403 }); await poll;
+  }
+  release.resolve(); await pending;
+  if (boundary === 'authorization') { r.client.get = async () => body(); await r.store.refresh(); }
+  assert.equal([...r.persisted.values.values()][0], raw);
+  assert.equal(r.calls.filter(c => c.method === 'POST').length, 1);
 });
 test('recibo atrasado A não reconhece B; gravação de reconhecimento pode ser repetida sem mutação', async () => {
   const r = await rig(); await r.store.mutate({ kind: 'call' });

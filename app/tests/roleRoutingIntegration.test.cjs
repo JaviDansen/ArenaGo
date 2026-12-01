@@ -248,6 +248,11 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
         : value && typeof value === 'object' ? flatten(value.props?.children) : String(value ?? '');
       return flatten(node.props.children) === String(text);
     }); },
+    exactTextCount(text) {
+      const flatten = value => Array.isArray(value) ? value.map(flatten).join('')
+        : value && typeof value === 'object' ? flatten(value.props?.children) : String(value ?? '');
+      return tree.root.findAllByType('Text').filter(node => flatten(node.props.children) === text).length;
+    },
     hasQueueRow(position, displayName, status = 'Aguardando') {
       const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
         : value && typeof value === 'object' ? flatten(value.props?.children) : String(value ?? '');
@@ -1345,6 +1350,63 @@ test('lista e painel exibem a fase efetiva em vez do status persistido', { skip 
 const realExperienceId = '33333333-3333-4333-8333-333333333333';
 const realStation = { id: '44444444-4444-4444-8444-444444444444', experienceId: realExperienceId,
   label: 'Estação real', availability: 'available', pendingServiceSessionId: null, pendingCalledAt: null };
+
+test('HOMOL-02/03 painel exibe fila por experiência e atendimento externo independentemente', { skip }, async () => {
+  const otherExperience = '55555555-5555-4555-8555-555555555555';
+  let summary = [{ experienceId: realExperienceId, waitingCount: 1 }, { experienceId: otherExperience, waitingCount: 0 }];
+  let entryCount = 2, pending = true, enabled = true, stationFailure = false;
+  const app = createIntegration({ initialUser: { ...participant, roles: ['staff'] }, control: {
+    realStaff: true, manualTimers: true, events: [staffEvent], experiences: [{ id: realExperienceId, name: 'Play' }, { id: otherExperience, name: 'Sem estação' }],
+    http(route) {
+      if (route.endsWith('/stations') && stationFailure) return { statusCode: 503, body: { code: 'SERVICE_UNAVAILABLE' } };
+      if (route.endsWith('/stations')) return { eventId: staffEvent.id,
+        stations: [realStation, { ...realStation, id: '66666666-6666-4666-8666-666666666666', label: 'Segunda estação' }],
+        ...(summary === undefined ? {} : { experienceQueues: summary }) };
+      if (route.endsWith('/entry-control')) return { eventId: staffEvent.id, externalQueueEnabled: enabled,
+        canManage: enabled, observedAt: '2026-11-10T15:00:00.000Z', waitingCount: entryCount,
+        waiting: Array.from({ length: entryCount }, (_, i) => ({
+          participationId: `77777777-7777-4777-8777-${String(i + 1).padStart(12, '0')}`, displayName: `Pessoa ${i}`, position: i + 1 })),
+        pendingCall: pending ? { id: '88888888-8888-4888-8888-888888888888',
+          participationId: '99999999-9999-4999-8999-999999999999', displayName: 'Ana', calledAt: '2026-11-10T15:00:00.000Z' } : null,
+        canCall: enabled && !pending && entryCount > 0, canConfirm: pending, canMarkAbsent: pending, canRemove: pending };
+      return undefined;
+    },
+  } });
+  try {
+    await app.mount(); await app.act(() => app.manager.login({ email: participant.email, password: 'password' }));
+    await app.press('Selecionar evento Evento autorizado');
+    assert.ok(app.hasExactText('1 aguardando'));
+    assert.equal(app.exactTextCount('1 aguardando'), 1, 'fila única não se repete nas duas estações');
+    assert.ok(app.hasExactText('0 aguardando'), 'experiência sem estação tem contagem própria');
+    assert.ok(app.hasExactText('Chamada pendente: Ana'));
+    assert.ok(app.hasExactText('2 aguardando na fila'), 'não soma o chamado');
+    assert.equal(app.metricValueFor('Fila externa'), '2');
+    const timerCount = app.pendingTimersCount();
+    summary = [{ experienceId: realExperienceId, waitingCount: 5 }, { experienceId: otherExperience, waitingCount: 0 }];
+    await app.tickTimers(5000);
+    assert.ok(app.hasExactText('5 aguardando'), 'resumo acompanha o polling de estações existente');
+    assert.equal(app.pendingTimersCount(), timerCount, 'nenhum agendador adicional');
+    stationFailure = true;
+    await app.tickTimers(5000);
+    assert.ok(app.hasExactText('5 aguardando · dados desatualizados'));
+    stationFailure = false;
+    for (const count of [0, 3]) {
+      pending = false; entryCount = count;
+      summary = [{ experienceId: realExperienceId, waitingCount: 5 }, { experienceId: otherExperience, waitingCount: 0 }];
+      await app.press('Atualizar estações');
+      assert.ok(app.hasExactText('Sem chamada pendente'));
+      assert.ok(app.hasExactText(`${count} aguardando na fila`));
+      assert.ok(app.hasExactText('5 aguardando'));
+    }
+    enabled = false; entryCount = 0;
+    await app.press('Atualizar estações');
+    assert.ok(app.hasExactText('Entrada direta — fila externa desativada'));
+    assert.ok(app.hasExactText('0 aguardando na fila'));
+    summary = undefined;
+    await app.press('Atualizar estações');
+    assert.ok(app.hasExactText('Fila indisponível'));
+  } finally { app.dispose(); }
+});
 
 test('tela real remove chamado somente após confirmação e atualiza estação sem reenvio', { skip }, async () => {
   const secure = new Map(); let posts = 0;
@@ -2880,7 +2942,8 @@ test('STAFF02-AUD-01: 404 contextual em operational-state protege cache nominal 
     await app.mount();
     await app.act(() => app.manager.login({ email: staffUser.email, password: 'ficticia' }));
     await app.press('Selecionar evento Torneio Primário');
-    assert.ok(app.hasText('Chamada pendente: JulianaEntrada · 2 aguardando'));
+    assert.ok(app.hasExactText('Chamada pendente: JulianaEntrada'));
+    assert.ok(app.hasExactText('2 aguardando na fila'));
     assert.equal(app.metricValueFor('Fila externa'), '2');
     assert.ok(app.hasText('Estação Alpha'));
     assert.equal(app.isDisabled('Controle de Entrada'), false);
@@ -3848,7 +3911,7 @@ test('STAFF-04 integração ponta a ponta: recuperação automática inicial (60
 
     await app.press('Voltar ao painel');
     assert.ok(!app.hasText('Chamada pendente: Ana'));
-    assert.ok(app.hasText('Sem atendimento pendente'));
+    assert.ok(app.hasText('Sem chamada pendente'));
 
     // 4. Estação falha na carga inicial (503) -> recupera automaticamente em 5s -> chamada/conclusão com mensagens específicas -> painel coerente
     stationOpFail = true;

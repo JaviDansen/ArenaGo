@@ -38,12 +38,13 @@ function ActionButton({ label, onPress, disabled = false, variant = 'primary' })
       onPress={disabled ? undefined : onPress}
       style={({ pressed }) => [
         styles.button,
+        variant === 'call' && styles.buttonCall,
         isSecondary && styles.buttonSecondary,
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
       ]}
     >
-      <Text style={[styles.buttonText, isSecondary && styles.buttonSecondaryText]}>{label}</Text>
+      <Text style={[styles.buttonText, variant === 'call' && styles.buttonCallText, isSecondary && styles.buttonSecondaryText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -796,6 +797,7 @@ export default function StaffStationOperationalScreen({
             <View style={styles.callBlock}>
               <ActionButton
                 label="Chamar próximo"
+                variant="call"
                 disabled={callDisabled}
                 onPress={() => dispatch({ action: { kind: 'call' }, context, readGen: generation.current })}
               />
@@ -916,6 +918,8 @@ const styles = StyleSheet.create({
   button: { backgroundColor: c.accentStrong, borderRadius: 14, minHeight: 52, paddingVertical: 14,
     paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   buttonSecondary: { backgroundColor: '#251A33', borderWidth: 1, borderColor: c.border, minHeight: 48, paddingVertical: 12 },
+  buttonCall: { backgroundColor: c.accent },
+  buttonCallText: { color: c.background },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.75 },
   buttonText: { color: c.onAccent, fontSize: 16, fontWeight: '700', textAlign: 'center' },

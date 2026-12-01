@@ -870,7 +870,8 @@ test('STAFF-01 UI (10.2): Painel Operacional exibe resumo real, Controle de Entr
 
     // 3. Controle de Entrada diferencia chamada pendente e fila ativa
     assert.ok(rig.hasText('Controle de Entrada'));
-    assert.ok(rig.hasText('Chamada pendente: Carlos Eduardo · 2 aguardando'));
+    assert.ok(rig.hasText('Chamada pendente: Carlos Eduardo'));
+    assert.ok(rig.hasText('2 aguardando na fila'));
     assert.ok(rig.hasText('FILA ATIVA'));
     assert.equal(rig.textOccurrences('Chamada pendente'), 1, 'badge específico de chamada pendente');
 
@@ -895,7 +896,7 @@ test('STAFF-01 UI (10.2): Painel Operacional exibe resumo real, Controle de Entr
     waitingCount = 0;
     await rig.press('Voltar ao painel');
     await rig.settle();
-    assert.ok(rig.hasText('Fila externa desativada · entrada direta'));
+    assert.ok(rig.hasText('Entrada direta — fila externa desativada'));
     assert.ok(rig.hasText('FILA INATIVA'));
     assert.equal(rig.metricValueFor('Fila externa'), '0');
 
@@ -1024,7 +1025,8 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
     // Quando o endpoint /entry-control volta (sem voltar /stations), polling recupera automaticamente
     entryMode = 'ready';
     await rig.triggerPolling(':entry:');
-    assert.ok(rig.hasText('1 pessoa aguardando na entrada'));
+    assert.ok(rig.hasText('Sem chamada pendente'));
+    assert.ok(rig.hasText('1 aguardando na fila'));
     assert.ok(rig.hasText('FILA ATIVA'));
     assert.equal(rig.metricValueFor('Fila externa'), '1');
 
@@ -1110,6 +1112,47 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
   } finally {
     rig.dispose();
   }
+});
+
+test('HOMOL-AUD-02 UI descobre experiência sem estação pelo resumo e retira grupo removido', async () => {
+  let include = false, catalogueIncludes = false, expCalls = 0;
+  const rig = createStaffUiHarness({ initialAuth: makeAuthIdentity('u-1', 1, 1), onGet: async url => {
+    if (url === '/staff/events') return { events: [{ id: EV_A, name: 'Arena catálogo', status: 'open', effectivePhase: 'open' }] };
+    if (url.endsWith('/experiences')) {
+      expCalls++;
+      return { eventId: EV_A, experiences: [{ id: EXP_1, name: 'Play' },
+        ...(catalogueIncludes ? [{ id: EXP_2, name: 'Sem estação nova' }] : [])] };
+    }
+    if (url.endsWith('/stations')) return { eventId: EV_A, stations: [],
+      experienceQueues: [{ experienceId: EXP_1, waitingCount: 0 }, ...(include ? [{ experienceId: EXP_2, waitingCount: 1 }] : [])] };
+    if (url.endsWith('/entry-control')) return { eventId: EV_A, externalQueueEnabled: true, canManage: true,
+      observedAt: '2026-11-17T15:00:00.000Z', waitingCount: 0, waiting: [], pendingCall: null,
+      canCall: false, canConfirm: false, canMarkAbsent: false, canRemove: false };
+    throw new Error('Leitura inesperada');
+  } });
+  try {
+    await rig.mount(); await rig.press('Selecionar evento Arena catálogo'); await rig.settle();
+    assert.ok(rig.hasText('Play'));
+    const initial = expCalls;
+    include = true; catalogueIncludes = true;
+    await rig.triggerPolling(':stations:'); await rig.settle();
+    assert.ok(rig.hasText('Sem estação nova'));
+    assert.equal(rig.textOccurrences('1 aguardando'), 1);
+    assert.equal(expCalls, initial + 1);
+    await rig.triggerPolling(':stations:'); await rig.settle();
+    assert.equal(expCalls, initial + 1);
+    include = false;
+    // Simula divergência temporária: catálogo ainda antigo; resumo completo já removeu EXP_2.
+    await rig.triggerPolling(':stations:'); await rig.settle();
+    assert.ok(!rig.hasText('Sem estação nova'), 'grupo removido não persiste diante de resumo completo recente');
+    assert.ok(rig.hasText('Resumo e catálogo de experiências divergentes'));
+    const verified = expCalls;
+    await rig.triggerPolling(':stations:'); await rig.settle();
+    assert.equal(expCalls, verified, 'divergência persistente não gera loop');
+    catalogueIncludes = false;
+    await rig.press('Atualizar estações'); await rig.settle();
+    assert.ok(!rig.hasText('Resumo e catálogo de experiências divergentes'));
+  } finally { rig.dispose(); }
 });
 
 test('STAFF-04: staffEventsService distingue 403/timeout/503 e recupera automaticamente via refreshSilent após falha inicial transitória', async () => {

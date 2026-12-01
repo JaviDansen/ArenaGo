@@ -58,6 +58,21 @@ export function createStaffEntryIntentStorage({ platformOS = Platform.OS, secure
       return { created: true, intent };
     }),
     dispatch: intent => transition(intent, 'dispatching'),
+    persistKnownOutcome: (intent, outcome, isAuthorized) => serialize(async () => {
+      const current = await read(intent.userId);
+      if (!same(current, intent) || !['dispatching', 'terminal'].includes(current.phase)) return false;
+      const terminal = { ...current, phase: 'terminal', outcome };
+      if (!valid(terminal, intent.userId)) throw new Error('Recibo de entrada inválido.');
+      if (current.phase === 'terminal' && JSON.stringify(current.outcome) !== JSON.stringify(outcome)) return false;
+      // Revalidar dentro da fila, depois da leitura assíncrona, antes da escrita.
+      if (!isAuthorized()) return false;
+      if (current.phase === 'dispatching') {
+        try { await write(terminal); } catch { /* a escrita pode ter ocorrido; conferir abaixo */ }
+      }
+      const persisted = await read(intent.userId);
+      return same(persisted, intent) && persisted.phase === 'terminal'
+        && JSON.stringify(persisted.outcome) === JSON.stringify(outcome);
+    }),
     async finish(intent, outcome) { if (!await transition(intent, 'terminal', outcome)) throw new Error('Recibo de entrada não persistido.'); },
     acknowledge: intent => transition(intent, 'acknowledged'),
     cancelReserved: intent => transition(intent, 'cancelled'),

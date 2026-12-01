@@ -1,5 +1,43 @@
 # ArenaGo — STAFF-03 | Controle de Entrada e Integração da Chamada Externa
 
+> Estado atual em 01/12/2026: restauracao administrativa concluida e fluxos manuais informados aprovados pelo responsavel; executor temporario retirado. Ver consolidacao final ao fim do documento.
+
+> **Estado vigente em 30/11/2026:** HOMOL-01/02/03 locais preservadas, HOMOL-04 implementado, diagnóstico temporário retirado; C2 suspensa. Última campanha reportada: 2.365/2.365, histórica para os ajustes atuais. Campanha final, decisão HOMOL-05, revalidação manual e aprovação formal pendentes. Ver consolidação pré-merge ao final.
+
+> HOMOL — Auditoria independente R1, plano anterior à correção: AUD-01 (P1) restaurar apenas a expectativa ADMIN-04 conforme AdminStructureScreen; AUD-02 (P2) comparar catálogo com referências de estações e resumo completo experienceQueues para descobrir inclusões/remoções, usando a mesma sincronização por assinatura, sem timer novo; AUD-03 (P2) restaurar o par stations/resumo após falha manual transitória somente com stale e guards atuais de contexto/geração/requisição/autorização. Em revalidação protegida ou revogação, descartar o snapshot anterior. Rever fixtures coerentes e roteiro de execução. Não executar testes; preservar contratos/SQL/cores aprovados estaticamente e as consolidações locais.
+
+> Conferência estática HOMOL: parser Babel (JS/JSX/TS, sem executar módulos) e git diff --check em app/backend/docs aprovados; git apply --stat e --reverse --check das duas evidências aprovados. Quatro hashes protegidos inalterados. Também adaptadas as expectativas da apresentação de Entrada em app/tests/staffEventDiscovery.test.cjs; incluir essa suíte na validação focada. Contraste calculado do botão 5,83:1; renderização nativa e testes continuam pendentes. O teste PostgreSQL preparado não está autorizado para execução nesta rodada.
+
+> Rodada de homologação HOMOL-01/02/03 (29/11/2026), aberta antes de alterar código, HEAD 4f5c9469bd8e1405755e91a2d2fab2433fbc3d71. Escopo: botão Chamar próximo da Estação com violeta local, resumo agregado de aguardando por experiência em GET stations e apresentação independente de chamada/fila externa no painel. Diagnóstico: primary local usa accentStrong; stations não projeta filas; o subtítulo de Entrada alterna informações. Decisão: acrescentar experienceQueues no mesmo snapshot read-only, parser compatível com ausência legada (null), publicar/limpar resumo junto com stations nas mesmas guards; reutilizar polling existente. Preservar consolidação documental anterior, contratos de mutação e patches protegidos. Novos testes serão preparados, sem execução; auditoria independente antecede Luna Medium.
+
+> **Registro histórico da primeira tentativa HOMOL:** campanha final HOMOL iniciada em 29/11/2026 após confirmação manual de GPT-6 Luna Medium. As oito suítes focadas do App passaram (233/233); a primeira suíte unitária de backend foi bloqueada na inicialização do `tsx` por `uv_os_get_passwd returned ENOMEM` (exit 1, antes dos cenários). A campanha foi interrompida conforme o critério. Etapas restantes e aprovação automatizada conjunta permanecem pendentes. A homologação manual anterior 36/36 é histórica e não valida estas alterações. Aprovação formal continua pendente; corte temporal, conferência HTTP manual independente de externalEntryCall e visual integrado do Heliom não foram aprovados por inferência.
+
+
+## HOMOL — Campanha automatizada final (29/11/2026)
+
+**Executor confirmado pelo responsável:** GPT-6 Luna, raciocínio Medium. **Branch/HEAD:** `feature/staff-operacional-v2` / `4f5c9469bd8e1405755e91a2d2fab2433fbc3d71`. Comandos configurados com `NODE_ENV=test`. Esta seção preserva a primeira tentativa; o status vigente está na consolidação pré-merge ao final.
+
+| Etapa/comando (cwd) | Aprovados | Falhos | Ignorados | Cancelados | Duração reportada | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| App: `node --test tests/staffHomologation.test.cjs` (`app/`) | 14 | 0 | 0 | 0 | 1.211,5842 ms | 0 |
+| App: `node --test tests/staffDashboard.test.cjs` (`app/`) | 25 | 0 | 0 | 0 | 819,2687 ms | 0 |
+| App: `node --test tests/staffEventDiscovery.test.cjs` (`app/`) | 15 | 0 | 0 | 0 | 3.939,1175 ms | 0 |
+| App: `node --test tests/staffOperationsService.integration.test.cjs` (`app/`) | 69 | 0 | 0 | 0 | 1.788,7795 ms | 0 |
+| App: `node --test tests/staffStationOperational.test.cjs` (`app/`) | 22 | 0 | 0 | 0 | 10.687,9555 ms | 0 |
+| App: `node --test tests/staffEntryControlScreen.test.cjs` (`app/`) | 17 | 0 | 0 | 0 | 6.121,2717 ms | 0 |
+| App: `node --test tests/roleRoutingIntegration.test.cjs` (`app/`, segunda execução com captura) | 65 | 0 | 0 | 0 | 49.334,5685 ms | 0 |
+| App: `node --test tests/staffPolling.test.cjs` (`app/`) | 6 | 0 | 0 | 0 | 683,4027 ms | 0 |
+| Backend: `node_modules/.bin/tsx.cmd --test test/unit/staff-queries.test.ts` (`backend/`) | — | — | — | — | ~166 ms até falhar | 1 |
+
+As oito suítes focadas do App somam **233 aprovados, 0 falhas, 0 ignorados e 0 cancelados** (sem duplicações). Na primeira invocação de `roleRoutingIntegration`, o processo terminou, mas a ferramenta não devolveu saída nem exit code; resultado e contagens são indeterminados e não contabilizados. O mesmo comando foi repetido uma vez para capturar a saída integral; apenas os 65/65 da execução capturada compõem o total.
+
+O comando backend encerrou antes da descoberta/inicialização dos testes com `SystemError [ERR_SYSTEM_ERROR]: uv_os_get_passwd returned ENOMEM` em `node:os.userInfo`, durante a inicialização do `tsx`. Nenhum cenário/assertion de `staff-queries.test.ts` executou; trata-se de bloqueio ambiental do runner, não de falha funcional observada. A campanha foi interrompida pelo critério: `staff-queries-http.test.ts`, typecheck, lint, build e regressões completas Backend/App/QA não foram executados. Nenhuma regressão funcional foi observada nas suítes App concluídas.
+
+Avisos não bloqueantes do App: depreciação de `react-test-renderer` em várias suítes e `MODULE_TYPELESS_PACKAGE_JSON` para `app/services/staffOperationsService.js`. PostgreSQL, Neon, migrations, seeds, preparação de dados e Expo não foram acessados. QA e seus relatórios existentes não foram executados ou alterados.
+
+**Parecer desta campanha:** **BLOQUEADA / INCONCLUSIVA** por falha de inicialização do runner backend. O resultado novo é 233 testes focados do App aprovados, não uma aprovação conjunta. As contagens históricas (inclusive 2.346/2.346) permanecem apenas como histórico; STAFF-03/04 não são declaradas aprovadas e a aprovação formal continua pendente.
+
+
 ## 1. Objetivo e Escopo da STAFF-03
 
 - **Projeto:** ArenaGo — ProgramacaoMobile (`JaviDansen/ArenaGo`)
@@ -9,7 +47,7 @@
 - **Branch obrigatória:** `feature/staff-operacional-v2`
 - **Commit-base de referência (`HEAD` original):** `efe21a8492a056d08a8c61799f7a66636c830a63` (`docs(staff): registra encerramento formal da STAFF-02`)
 - **Commits auditados:** `29029f0328ecb02bf6e016abda1b2c4ed371dffe` (Rodada 1) e `330cc28548234072891a4321be27f939ef8ab2eb` (Rodada 2)
-- **Status atual (27/11/2026):** campanha automatizada local conjunta STAFF-03/STAFF-04 aprovada conforme resultados finais registrados ao fim deste documento: Backend 1.299/1.299, App 995/995 e QA independente 51/51. Correções de VAL-09/VAL-10 e o bloqueio ambiental ENV-VAL-01 foram revalidados ou superados conforme a atribuição de cada resultado. Homologação Expo, validação PostgreSQL dedicada e aprovação formal permanecem pendentes.
+- **Status atual (29/11/2026):** campanha automatizada conjunta STAFF-03/STAFF-04 aprovada: Backend 1.299/1.299, App 995/995, QA independente 51/51 e integração PostgreSQL dedicada STAFF-03 1/1. Homologação Expo e aprovação formal das tasks permanecem pendentes.
 
 ### Objetivos principais
 1. **Entrega A — Reformulação do Controle de Entrada (App Staff):** modernizar visualmente e funcionalmente [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js) na identidade aprovada nas STAFF-01 e STAFF-02, preservando integralmente contratos HTTP, polling, autorização por evento, fila FIFO do servidor, modais responsivos e persistência de intenções no `SecureStore`.
@@ -893,6 +931,8 @@ const fail = (code) => { const e = new Error(); e.code = code; throw e; };
 
 O endereço é comparado por `host(inet_server_addr())`; o erro anterior não prova que a máscara tenha sido a causa. A URL é validada antes de `Client.connect()`. A flag `STAFF03_POSTGRES_PROJECTION_TEST` é removida temporariamente e restaurada, mas não é definida nem exigida para migrations; permanece exclusiva da execução posterior da fixture. O processo de migration só é alcançado após a confirmação literal manual. A captura chama o `.cmd` em primeiro plano com `2>&1` sob `ErrorActionPreference=Continue`; em PowerShell 7, `PSNativeCommandUseErrorActionPreference` é temporariamente desativada quando existir. Assim, stderr entra na coleção para sanitização, e `$LASTEXITCODE` é lido imediatamente após o comando sem deixar um erro nativo interromper a coleta. Só depois de sanitizar URLs/senhas a saída é exibida; não há arquivo de log bruto. `ErrorActionPreference` e a preferência nativa são restauradas em `finally`; as funções auxiliares estão em um scriptblock e não persistem na sessão. O bloco restaura as variáveis do processo e remove o dotenv temporário em `finally`; strings .NET não podem ser zeradas byte a byte, então não use transcript ou histórico persistente.
 
+
+
 Se o próprio `npm.cmd run db:migrate` falhar, parar e preservar somente saída já sanitizada para diagnóstico. Não repetir automaticamente, não usar `drizzle-kit push`, `db:generate`, seeds ou SQL manual. A role esperada não deve ser superuser nem ter `CREATEDB`; o preflight exige `CONNECT`, `CREATE` no banco (para o schema do journal Drizzle), `USAGE` e `CREATE` em `public`. As permissões das tabelas/funções após as migrations serão verificadas separadamente em read-only.
 
 ### Verificações read-only posteriores às migrations
@@ -970,3 +1010,434 @@ SELECT current_user,
 ```
 
 Consulta sem privilégios necessários, journal diferente de 8, ausência de tabela/constraint/index/trigger obrigatório ou identidade diferente bloqueia a integração. As consultas pós-migration são plano futuro, não executado. Só depois do preflight e da migration aprovados será solicitada nova autorização explícita para rodar o teste PostgreSQL transacional individual.
+
+### Fechamento da validação PostgreSQL e preparação Expo — 29/11/2026
+
+#### Evidências manuais fornecidas pelo responsável
+
+Os registros desta seção foram fornecidos pelo responsável após execução no PowerShell convencional do Windows; não foram executados nem observados pelo Codex.
+
+**Recuperação, migrations e schema (27/11/2026):** PostgreSQL 18.6, banco dedicado `arenago_staff_homolog_20261111`, role `arenago_staff_homolog`, host `127.0.0.1`, porta `55432`. O responsável confirmou o SHA-256 do procedimento, `PREFLIGHT_OK`, banco inicialmente vazio, autorização humana explícita e execução de `npm.cmd run db:migrate`, que retornou `MIGRATION_OK`. A causa específica do `CHECK_FAILED` anterior não foi comprovada. Verificação física posterior em transação read-only: journal 8/8, timestamps distintos 8/8, hashes locais 8/8, tabelas requeridas 6/6, 13 constraints em `external_entry_calls` (PK, 4 FKs, 2 checks, 5 NOT NULL e constraint trigger diferida), índices 4/4, triggers habilitadas 6/6, privilégios consultados 13/13; transação encerrada com `ROLLBACK`, exit 0.
+
+**Integração PostgreSQL STAFF-03 (29/11/2026):** o responsável executou exclusivamente `test/integration/staff03-external-call-projection.integration.test.ts` usando runner local `tsx`, `tsconfig.test.json` e concorrência 1. Confirmados `NODE_ENV=test`, URLs dedicadas idênticas, `MIGRATIONS_OK` 8/8, `TRIGGERS_OK` 6/6, autorização `RUN-STAFF03-POSTGRES-INTEGRATION` e `STAFF03_POSTGRES_PROJECTION_TEST=authorized-local`. Resultado do runner: 1 teste aprovado, 0 falhos, 0 cancelados, 0 ignorados, 0 todo, duração 2.440,539 ms, exit 0; duração individual 274,51 ms. Esse teste único contém 11 cenários internos (não são 11 testes independentes): participação sem chamada; chamada pendente/projeção/isolamento; confirmação; ausência com reinserção FIFO e nova chamada; ausência após corte; remoção; desistência; desativação D06; encerramento por prazo; encerramento administrativo controlado e imediato. O responsável também confirmou rollback e asserções da conexão observadora para ausência dos usuários, eventos e chamadas criados pela fixture. Essa evidência limita-se a essas entidades observadas e não comprova ausência de outros registros/tabelas que não foram consultados.
+
+#### Consolidação automatizada conjunta
+
+Resultados confirmados e acumulados sem somar novamente as suítes focadas: Backend 1.299/1.299; App 995/995; QA independente 51/51; integração PostgreSQL STAFF-03 1/1. Total aritmético dessas quatro regressões: **2.346/2.346**, zero falhas, ignorados ou cancelamentos. O teste PostgreSQL continua contabilizado como um único teste, embora valide os 11 cenários internos. Os resultados complementares de typecheck, lint, build e suítes focadas permanecem registrados em seus históricos, sem duplicação neste total. A campanha automatizada definida para STAFF-03/04 está aprovada. Isto não constitui homologação Expo nem aprovação formal das tasks. Não foram executadas as outras suítes PostgreSQL não autorizadas.
+
+#### Roteiro operacional conjunto de homologação Expo — proposta
+
+O roteiro abaixo consolida as verificações funcionais da Seção 12 deste documento e os fluxos de sincronização/feedback da STAFF-04. É uma preparação documental; nenhuma conta, evento ou registro foi criado nesta rodada e nenhum serviço foi iniciado.
+
+**Pré-requisitos:** usar somente API e Expo Go apontados ao ambiente de homologação dedicado, nunca produção; API acessível pela rede local do aparelho e URL/base configurada para o endereço alcançável pelo dispositivo; Expo Go instalado e aparelho/emulador na rede compatível com o servidor Expo. Preparar credenciais de teste por canais seguros, sem registrá-las no documento. Confirmar previamente saúde da API, versões/migrations esperadas e acesso do Staff e do Participante. Preparar um Staff com permissão no evento, dois Participantes distintos e, para a invalidação concorrente, dois dispositivos/sessões Staff. Não reutilizar registros históricos ou usuários reais.
+
+**Dados necessários:** evento de homologação em janela ativa com `externalQueueEnabled=true`; ao menos uma experiência externa aberta, uma estação disponível e Staff autorizado; Participante A e B com entradas controladas na fila; capacidade de fechar/reabrir ou desativar a fila e de avançar a janela/corte conforme os procedimentos do ambiente. Para testar substituição de chamada, devem existir duas entradas FIFO elegíveis. O caso de encerramento por prazo exige uma janela/dado especificamente configurado para esse cenário. Os dados precisam ser provisionados e revisados pelo responsável antes da sessão, com limpeza restrita e explicitamente planejada após a homologação.
+
+**Sequência proposta:** (1) confirmar login, evento e experiência no Expo Go; (2) no Staff, abrir Eventos → Painel → Controle de Entrada e verificar fase, fila FIFO, posição 1 e badge de próximo; (3) chamar o próximo e verificar participante, horário, estado pendente e ações permitidas; (4) no Participante, quando a entrega visual do Heliom estiver disponível, validar apresentação da chamada, estação/orientação e sincronização; em paralelo, uma leitura autenticada de `GET /api/v1/participations/current` pode verificar o contrato `externalEntryCall` sem depender da UI do Participante; (5) exercitar ausência antes do corte e confirmar reinserção FIFO, chamada removida e novo `callId`; (6) confirmar entrada e verificar `status=active`/ausência de chamada; (7) repetir com remoção e desistência, verificando estados terminais; (8) em dois dispositivos Staff, deixar um modal de confirmação aberto e resolver/substituir a chamada ou alterar a contagem pelo segundo dispositivo; o primeiro deve invalidar o diálogo, mostrar feedback contextual e não mutar a chamada seguinte; (9) verificar D06 (contagem observada inclui aguardando + chamada pendente e resultado usa `releasedCount` confirmado); (10) exercitar polling/retorno ao primeiro plano, reconexão, sessão/autorização revogada e feedback seguro sem replay de operação incerta; (11) testar janela residual/corte e encerramentos aplicáveis; (12) percorrer telas menores, escala de fonte e rolagem dos modais.
+
+**Dependência do Heliom versus contrato HTTP:** os estados visuais da chamada no app Participante, vibração e experiência conjunta ponta a ponta dependem da integração da frente do Heliom e devem ser marcados pendentes se essa versão não estiver disponível. Independentemente dessa UI, a resposta autenticada de `/api/v1/participations/current` pode confirmar os campos do contrato e o isolamento do titular. Os fluxos Staff, polling, invalidação, modais, permissões e resultados operacionais podem ser homologados no app Staff em separado; o comportamento do Participante não deve ser inferido a partir de uma resposta HTTP.
+
+**Critérios objetivos de aprovação por cenário:** identidade do evento/contas e autorização corretas; somente o participante titular recebe a chamada; `callId`, `participationId`, `eventId`, status e timestamp correspondem à operação corrente; FIFO e contagens conferem com estado do servidor; nenhuma chamada antiga permanece acionável; modal obsoleto fecha com aviso e produz zero mutações; transições de confirmação/ausência/remoção/desistência refletem os estados documentados; `401/403` limpam dados nominais e bloqueiam novas mutações; falhas transitórias preservam apenas dados já confirmados e recuperam por polling/ação prevista; nenhuma mutação incerta é repetida automaticamente; comportamento visual e acessibilidade ficam legíveis em viewport/escala suportados. Registrar por cenário aparelho/versão, conta pseudonimizada, horário, resultado esperado/observado e evidência autorizada, sem tokens, senhas ou dados pessoais.
+
+**Scripts de preparação inspecionados estaticamente, não executados:** `backend/scripts/prepare-staff-homologation.cjs` exige `NODE_ENV=test`, `--execute`, terminal interativo e ausência de várias variáveis de conexão; fixa outro destino (`arenago_staff_homolog_geral_20261111`/role `arenago_staff_homolog_geral`), exige banco vazio e cria sete contas sintéticas em transação. `prepare-staff-a4-homologation.cjs` aponta para `arenago_staff_a4_20261112`/role `arenago_staff_a4`, exige banco vazio e cria duas contas sintéticas. Ambos fazem escrita persistente após confirmação literal e não configuram o evento/experiências/estações deste roteiro. Portanto, **nenhum deles é diretamente reutilizável no banco recém-validado** `arenago_staff_homolog_20261111`; não executar contra ele. Para a homologação, a opção adequada é preparar os dados num ambiente dedicado e isolado, alinhado à identidade verificada, através dos fluxos administrativos existentes e plano de limpeza restrito; qualquer adaptação/execução de fixture exige revisão e autorização específica antes de gravar dados. Não reaproveitar scripts mudando variáveis/targets superficialmente.
+
+**Estado em 29/11/2026:** validação automatizada conjunta aprovada; recuperação/migrations/schema e integração PostgreSQL aprovados conforme evidência manual do responsável. Homologação Expo funcional/visual e aprovação formal de STAFF-03/04 continuam pendentes. Nenhum teste, script, serviço, banco, seed, migration ou operação Git foi executado nesta consolidação.
+
+### HOMOL-01/02/03 — implementação após homologação funcional manual
+
+O responsável informou homologação funcional no Expo Go com evento UNDB no banco Neon `arenago_develop_test`: A Navegação/sincronização 4/4; B Controle de Entrada 8/8; C Estações/atendimentos 10/10; D Sincronização entre dispositivos 6/6; E Reconexão/sessões/autorização 8/8. Total manual **36/36**, anterior às alterações desta rodada. Não foi execução do Codex. Isso não comprova cenários específicos de corte temporal, conferência HTTP manual independente de externalEntryCall nem homologação visual integrada do Heliom. Aprovação formal permanece pendente. O Codex não acessou Neon, PostgreSQL, dados UNDB ou arquivos .env.
+
+**HOMOL-01:** inspeção de StaffStationSections/AdminLiveUI revelou que o botão efetivamente exibido na Estação vem de ActionButton em StaffStationOperationalScreen. Aplicada variante local call, fundo c.accent (#b960f5) e texto c.background (#090412), preservando dimensões, pressionado, desabilitado, acessibilidade e handler. A relação de contraste calculada pela fórmula WCAG das cores sólidas é superior a 5:1. Não se alteraram tokens globais, Admin ou botões semânticos dos modais/confirmar/ausência/remoção.
+
+**HOMOL-02 — contrato definitivo:** GET /api/v1/staff/events/:eventId/stations preserva eventId/stations e acrescenta experienceQueues: Array<{experienceId: UUID, waitingCount: inteiro seguro não negativo}>. Uma ocorrência por experiência do evento, inclusive sem estação, sem dados nominais. Header no-store nessa rota. Após autorização vigente, uma consulta agregada LEFT JOIN de experiences com queue_entries (event_id/experience_id coincidentes, status waiting) usa GROUP BY e.id e count(q.id)::text; conversão para Number somente após validação. É uma consulta adicional por leitura, sem N+1, no mesmo snapshot repeatable read/read only das estações e da autorização. Chamados, serviços pendentes e terminais não entram na contagem; getQueue mantém o mesmo filtro oficial. Nenhuma migration ou contrato de mutação foi alterado.
+
+No parser, a ausência de experienceQueues representa null (desconhecido); campo presente malformado é rejeitado, incluindo null, UUID inválido, duplicidade sem diferenciar caixa, contagem insegura/negativa/fracionária e ausência do resumo da experiência de uma estação retornada. Escopo validado por eventId; pertencimento das experiências é garantido pela consulta autorizada no backend, não por um catálogo inventado no cliente. O resumo é independente da queue selecionada e acompanha stations em carga, refresh, pollStations, retorno, revalidação e limpeza por erro inicial, acesso incerto, revogação ou contexto. Falha transitória após leitura válida conserva o par sob stationError=stale. Guards de geração/contexto e barreira de autorização existentes permanecem. Não há novo timer ou GET por experiência. UI exibe uma contagem no cabeçalho de cada experiência, violeta quando positiva, discreta em zero e Fila indisponível quando desconhecida, incluindo experiência sem estação. Texto stale explícito acompanha contagem preservada. Cards de estação continuam mostrando atendimento e disponibilidade próprios.
+
+**HOMOL-03:** no painel, subtítulo da Entrada indica chamada pendente ou Sem chamada pendente; fila desativada mostra Entrada direta — fila externa desativada. Linha independente mostra waitingCount oficial com aguardando na fila; indisponibilidade não fabrica zero, e stale é indicado. O chamado não entra nessa contagem. A regra de impacto D06 (waitingCount + chamada pendente) e seus testes existentes permanecem intactos.
+
+**Arquivos e testes preparados:** três arquivos backend staff-queries (service/controller/types); staffDashboardService, staffOperationsService, StaffEventsNavigator e StaffStationOperationalScreen no app. Cobertura nova em app/tests/staffHomologation.test.cjs; testes de renderização/integrados em roleRoutingIntegration e staffStationOperational; backend unit staff-queries e staff-queries-http; adaptação e caso adicional em test/integration/staff-queries-http.integration.test.ts. Casos cobrem contrato legado/novo/inválido, contagem zero/um/vários, experiência sem estação, fila compartilhada, filtros e isolamento, autorização, publicação atômica, stale/recuperação, eventos/contas/epoch/revision, atraso após revogação, timers/GETs, layout independente e botão local. Teste SQL real foi apenas preparado: guards existentes preservados e execução depende de outra autorização PostgreSQL específica; não integra a campanha local proposta.
+
+**Evidências:** STAFF-HOMOL-changes.diff usa HEAD 4f5c9469bd8e1405755e91a2d2fab2433fbc3d71 para código/testes e somente os ajustes documentais desta rodada a partir do snapshot local anterior, excluindo a consolidação documental preexistente. Portanto, sua parte documental aplica-se sobre a consolidação anterior preservada; não é um patch integral de documentação desde HEAD. STAFF-04-changes.diff continua acumulado desde 6c77c3b515ef4ed47607250081055868cc803a30, limitado a app/ e aos dois documentos; exclui backend, patches e autorreferência. Patches históricos STAFF-03, STAFF-03-typecheck-fix, PREMERGE-VAL-01 e PREMERGE-VAL-02 preservados por SHA-256.
+
+**Validação preparada, não executada (diretórios esclarecidos na R1):** após nova auditoria e confirmação manual de Luna Medium, configurar NODE_ENV=test e inspecionar scripts. Executar cada suíte App da raiz com node --test app/tests/<arquivo>.test.cjs: staffHomologation, staffDashboard, staffEventDiscovery, staffOperationsService.integration, staffStationOperational, staffEntryControlScreen, roleRoutingIntegration e staffPolling. No backend, cwd backend/, usar runner local node_modules/.bin/tsx.cmd --test test/unit/staff-queries.test.ts e depois test/unit/staff-queries-http.test.ts; seguir com scripts oficiais typecheck:test, lint e build. Os comandos completos constam no roteiro R1 abaixo. Regressões completas App/QA e unitários backend somente após focadas aprovadas, sem PostgreSQL. Registrar códigos, contagens, duração e avisos; interromper ampliação se falhar. Revalidação Expo: conferir botão habilitado/pressionado/desabilitado, nomes longos/escala de fonte, experiências com múltiplas estações e sem estação, contagens após polling/retorno/refresh, stale e autorização revogada, além das duas linhas de Entrada e do impacto D06. Preparação de dados e acesso ao ambiente exigem autorização própria.
+
+**Limites desta entrega:** somente inspeção sintática e Git/evidências; nenhum teste, lint, typecheck ou build executado. Os 2.346 resultados anteriores e os 36 manuais são históricos e não aprovam HOMOL-01/02/03. Aguardar auditoria e campanha Luna Medium, revalidação visual e decisão formal do responsável. Sem staging, commit ou push.
+
+### Auditoria independente HOMOL — Rodada 1: correções preparadas
+
+| Achado | Causa confirmada e resolução local |
+|---|---|
+| HOMOL-AUD-01 (P1) | A expectativa ADMIN-04 havia sido trocada para Sem atendimento pendente, embora AdminStructureScreen exiba Sem chamada pendente. Restaurada somente após a abertura Mesa, Arena, Disponível. Conferidas as demais alterações textuais: mantidas as duas linhas legítimas de Entrada Staff e a expressão Sem atendimento pendente nos cards de estação. Produção Admin não alterada. |
+| HOMOL-AUD-02 (P2) | A assinatura e o efeito da UI só usavam estações. A função compartilhada staffExperienceCatalogSignature agora compara catálogo com a união de referências de stations e experienceQueues; resumo presente e recente também permite detectar remoções. UI e store usam a mesma assinatura estrutural por conta/evento/epoch/revision, incluindo os conjuntos ordenados, sem contagens ou IDs repetidos de estação. syncOrphanExperiences e sua deduplicação após 200 persistente continuam sendo o único mecanismo de descoberta. |
+| HOMOL-AUD-03 (P2) | refreshStations apagava o último par confirmado e devolvia erro sem snapshot. Captura local anterior somente em ready/granted, sem bloqueio/verificação/incerteza; em falha transitória ou payload inválido, restaura o par atomicamente como ready/stale somente se geração/contexto/requisição/rodada permanecem atuais e as barreiras continuam inativas. Resposta posterior válida substitui tudo. |
+
+**Descoberta e divergência temporária:** resumo completo não é fonte de nomes. Experiências sem correspondência continuam sem nome inventado; o painel informa divergência. Um grupo removido pelo resumo recente não permanece visível por um catálogo anterior, enquanto a busca controlada atualiza os nomes. Resumo legado null não é lista vazia: mantém o comportamento anterior de estações órfãs e não infere remoção. Resumo stale não provoca descoberta/remoção até leitura válida; sua apresentação segue a indicação existente de dados antigos. Divergência persistente após 200 é verificada uma vez por assinatura, sem GETs extras em ciclos estáveis. Alteração estrutural ou atualização manual permite nova conferência; falha transitória usa o polling de recuperação já existente. Não há timer/endpoint novo.
+
+**Autorização e limites da restauração:** 401/403/404 continuam limpando imediatamente. Revogação, verificação de acesso, acesso incerto, mudança de conta/evento/epoch/revision, requisição substituída ou rodada superada impedem o reaproveitamento. Em recuperação manual de acesso negado, a barreira conjunta prevalece: falha de qualquer domínio não restaura o snapshot anterior. Apenas uma captura feita no ready/granted da mesma requisição pode ser restaurada; não foi criado cache persistente para resgatar dados de requisições antigas. O stale preserva o bloqueio operacional já existente; navegar e fazer nova leitura na Estação não equivale a autorizar mutação com dados antigos, pois a própria tela/coordenador revalidam e aplicam seus bloqueios. Asserções originais de autorização e concorrência foram preservadas; duas expectativas de descarte manual transitório em staffDashboard foram adaptadas explicitamente ao novo contrato de preservação sob stale, mantendo as de negativa de acesso e fila limpa.
+
+**Cobertura preparada, não executada:** staffHomologation cobre descoberta sem estação, remoção, divergência persistente, múltiplas estações, ausência de GET extra, legado, troca de identidade/contexto e negativa durante descoberta; rede/timeout/503/malformada na atualização manual, recuperação, falha inicial, revogação concorrente (inclusive 200 tardio), verifyingAccess, accessUncertain e requisição substituída. staffEventDiscovery contém cenário UI que verifica o efeito de descoberta sem estação e a remoção visual durante divergência de snapshots. staffDashboard mantém a regressão original de órfãs e de respostas antigas, com as expectativas de stale corrigidas. Na fixture unitária backend staff-queries, resumo padrão passa a corresponder às experiências das estações, uma vez por experiência; vazio permanece apenas para coleção válida sem experiências. Nenhuma alteração em SQL/contrato HTTP, cores call ou guard PostgreSQL nesta correção.
+
+**Roteiro corrigido — executar somente após nova auditoria e confirmação Luna Medium:** todos os comandos App abaixo são separados e partem da raiz do repositório (não usar app/tests enquanto cwd for app):
+
+```powershell
+node --test app/tests/staffHomologation.test.cjs
+node --test app/tests/staffDashboard.test.cjs
+node --test app/tests/staffEventDiscovery.test.cjs
+node --test app/tests/staffOperationsService.integration.test.cjs
+node --test app/tests/staffStationOperational.test.cjs
+node --test app/tests/staffEntryControlScreen.test.cjs
+node --test app/tests/roleRoutingIntegration.test.cjs
+node --test app/tests/staffPolling.test.cjs
+```
+
+Backend: cwd backend/, executar separadamente node_modules/.bin/tsx.cmd --test test/unit/staff-queries.test.ts e node_modules/.bin/tsx.cmd --test test/unit/staff-queries-http.test.ts; depois scripts oficiais typecheck:test, lint, build. NODE_ENV=test, isolamento e inspeção dos scripts são obrigatórios. Regressões completas somente após focadas aprovadas. A suíte test/integration/staff-queries-http.integration.test.ts exige seu próprio destino arenago_events_test e nova autorização específica: guard intacto, não executada e fora da campanha local; autorização da fixture STAFF-03 não se transfere.
+
+**Evidências e limites R1:** mesmas bases e separação documental de STAFF-HOMOL/STAFF-04, quatro patches protegidos preservados por hash. Nesta rodada somente revisão estática, análise sintática e conferência Git/evidências; sem testes/lint/typecheck/build ou acesso ao banco. Correções implementadas localmente, ainda pendentes de nova auditoria independente, validação Luna Medium e revalidação funcional. Não declarar aprovação automatizada ou homologação dos ajustes.
+
+### HOMOL-05 — instrumentação temporária de diagnóstico local — 30/11/2026
+
+#### Auditoria direcionada R1 — achados registrados antes dos ajustes
+
+Em 30/11/2026, antes de alterar a instrumentação, registrados: **HOMOL-DIAG-AUD-01**, componente temporário ausente do inventário exato `realStaffScreens`; **HOMOL-DIAG-AUD-02**, Proxy SecureStore da fixture rejeita a consulta de interoperabilidade `__esModule` do Babel. As asserções de inventário e as restrições de escrita/dependências devem permanecer. Há também lacuna de cobertura visual e de invalidação por ciclo de autorização: uma perda seguida de recuperação no mesmo escopo, durante leitura assíncrona, precisa invalidar a tentativa anterior mesmo que os IDs voltem a coincidir. Previstas correções apenas no inventário, fixture, componente temporário e testes focados. Leitor, fórmula de hash e máquina operacional não serão reimplementados. Estado inicial R1: pendente de ajustes, nova auditoria e execução autorizada com Luna Medium; nenhum teste executado.
+
+**Ajustes R1 preparados, sem execução de testes:** componente registrado temporariamente em `realStaffScreens` de `app/tests/staffDemoState.test.cjs`, preservando a comparação exata do inventário. Inspeção do código gerado pelo Babel com os plugins do harness confirmou `_interopRequireWildcard(require("expo-secure-store"))` e a consulta `e.__esModule`. A fixture permite somente esse marcador adicional; propriedades desconhecidas, escritas e exclusões continuam rejeitadas, com imports restritos e asserções de sanitização/chamadas preservadas. Nenhum ajuste no leitor foi necessário.
+
+O componente temporário agora invalida a geração das leituras em `useLayoutEffect` na mudança de autorização, conta, sessão, evento, epoch/revision e na desmontagem. O resultado tem token de geração; uma autorização perdida e recuperada no mesmo escopo não reapresenta dados anteriores. O getter entregue ao leitor também invalida a tentativa ao observar divergência, e retornos antigos não liberam o controle de uma nova leitura. A invalidação abrange fronteiras efetivamente observadas pelo componente/getter; uma mudança transitória não publicada pelo contexto não pode ser inferida pela instrumentação. Não há alteração de arquitetura operacional.
+
+Nova cobertura preparada em `app/tests/staffEntryLocalDiagnosticScreen.test.cjs`: React/renderer reais, leitor sanitizado real e SecureStore sintético restritivo; painel ausente em produção, zero leitura ao montar, toque explícito, sanitização, perda/recuperação de autorização, troca e retorno de cada campo de contexto, leitura pendente após revogação/desmontagem e digest atrasado sem sobrescrever resultado de uma nova tentativa. As dependências de renderização ausentes causam falha explícita, sem skip. Nenhum desses cenários foi executado nesta rodada. Verificações permitidas: inspeção do transform Babel sem avaliar o módulo, parsing estático e integridade Git/patch. Aguardar nova auditoria direcionada e autorização Luna Medium para executar separadamente `node --test app/tests/staffDemoState.test.cjs`, `node --test app/tests/staffEntryLocalDiagnostic.test.cjs` e `node --test app/tests/staffEntryLocalDiagnosticScreen.test.cjs`, com NODE_ENV=test e inspeção prévia do ambiente.
+
+**Complemento obrigatório de remoção R1:** além dos pontos descritos adiante, remover a entrada temporária de `realStaffScreens` junto com o componente, sem flexibilizar o inventário; excluir ambos os testes temporários (`staffEntryLocalDiagnostic.test.cjs` e `staffEntryLocalDiagnosticScreen.test.cjs`). A fixture de interoperabilidade e a geração de ciclo de vida são exclusivas desses arquivos temporários e desaparecem com sua remoção. A evidência temporária foi regenerada cumulativamente contra o mesmo snapshot anterior à instrumentação; patches permanentes/históricos permanecem byte a byte preservados. Nenhum teste, dispositivo, Expo, banco, operação ou publicação foi executado.
+
+**Estado: preparada localmente; aguardar auditoria antes de utilizar no dispositivo.** Não é uma correção operacional nem aprovação da homologação. A causa concreta do incidente continua desconhecida. HOMOL-04 (cor do botão Chamar próximo do Controle de Entrada) não foi alterada.
+
+O diagnóstico estático anterior identificou que `dispatching` pode permanecer por timeout/transporte, resposta incompatível com o parser, falha ao persistir o resultado terminal ou interrupção de contexto antes do envio. Há teste sintético existente que mantém `dispatching` mesmo com zero POSTs após revogação concorrente. O polling recarrega a fila, mas não consulta um recibo idempotente; não existe procedimento implementado que resolva essa fase pela orientação “verificação pelo responsável”. O fluxo histórico das estações serve como referência de recibo terminal durável e reconhecimento, sem autorizar replay nem transposição automática de contratos.
+
+Evidências fornecidas pelo responsável, sem consulta pelo Codex: chamada às 23:21:46 confirmada às 23:21:57; nova chamada às 23:25:01 permanece pending, participação waiting sem arena_entered_at; registro idempotente de chamada completed/HTTP 200 e ausência de confirmação persistida posterior observada. Não se sabe qual intenção está no dispositivo nem qual resposta chegou ao app. O erro do scheduler às 23:02:29 não tem relação causal demonstrada. Os resultados HOMOL informados pelo responsável (Backend 1.302, App 1.012, QA 51; total 2.365 aprovados e typecheck/lint/build sem erros reportados) são contexto anterior, não validação desta instrumentação.
+
+**Implementação isolada e temporária:** `app/services/staffEntryLocalDiagnostic.js`, `app/screens/staff/components/StaffEntryLocalDiagnostic.js` e `app/tests/staffEntryLocalDiagnostic.test.cjs`. Pontos de ligação marcados HOMOL-05 TEMP em `StaffEntryControlRealScreen.js`, uma prop exclusivamente diagnóstica no JSX de `StaffEventsNavigator.js` (`isDiagnosticAccessAuthorized`) e exportação do validador existente em `staffEntryIntentStorage.js`. Nenhuma transição, contrato HTTP ou política de idempotência foi modificada. A leitura consulta diretamente o mesmo slot SecureStore, `arenago.staff.entry.<conta atual em minúsculas>`, para poder distinguir JSON inválido de registro estruturalmente inválido; a validação reutiliza a função real do armazenamento. O valor bruto nunca vai para UI, console, rede ou patch.
+
+**Campos permitidos:** `exists`, `phase`, `kind`, `matchesAccount`, `matchesSession`, `matchesEvent`, `hasTerminalOutcome`, `structurallyValid`, `readFailure` e, somente sob correspondência integral, `keyFingerprintSha256`. Ausência de registro produz `exists=false`, validade estrutural não aplicável (`null`), sem inventar fase/tipo. Registro inválido não expõe valores arbitrários de fase/tipo. Divergência expõe apenas existência, validade e os três booleanos de correspondência; fase, tipo, resultado e hash são omitidos. Acesso incerto/revogado ou contexto alterado devolve somente a categoria de falha. Categorias fixas: `development_only`, `context_unavailable`, `context_mismatch`, `storage_unavailable`, `storage_read_failed`, `invalid_json`, `invalid_record`, `crypto_failed`; mensagens de exceção não são apresentadas.
+
+**Guardas:** `__DEV__ === true` no carregamento da UI e no leitor; usuário autenticado, identidade verificada, perfil Staff sem Admin, evento atual, acesso do navegador granted sem verifyingAccess/accessUncertain/revogação, tela focada e app ativo, snapshot do Controle de Entrada ready sem erro/operação em andamento e canManage=true. Conta/sessão/evento/epoch/revision são conferidos novamente após cada await. Resultado é ocultado ao perder contexto. A geração do hash exige registro válido e igualdade exata de conta/sessão/evento; um contexto divergente nunca inicia o digest. Em produção não há leitura nem UI diagnóstica. O componente não executa leitura ao montar: exige toque explícito. Não há novo timer, endpoint ou dependência.
+
+**Fórmula exata de correlação (v1):**
+
+```text
+prefixo = "ArenaGo/HOMOL-05/staff-entry-idempotency/v1\n"
+fingerprint = lowercase(hex(SHA256(UTF8(prefixo + chave_idempotente_original))))
+```
+
+`\n` representa um byte LF (0A), não os caracteres barra e n. Não há normalização da chave, trim, alteração de caixa, NUL ou newline final adicional. Usa `expo-crypto.digestStringAsync(CryptoDigestAlgorithm.SHA256, prefixo + record.key, { encoding: CryptoEncoding.HEX })`. O responsável poderá calcular a mesma fórmula sobre a chave já existente no registro do banco, em procedimento controlado posteriormente autorizado, e comparar os 64 caracteres. O fingerprint é um identificador de correlação sensível, não autorização, recibo, prova de execução ou mecanismo de recuperação. A chave nunca deve ser enviada a ferramentas externas; esta rodada não consulta banco.
+
+**Coleta no Expo Go, somente depois da auditoria e autorização de uso:**
+
+1. Antes de recarregar, registrar por meio autorizado os avisos já visíveis e o estado da tela, sem IDs, nomes ou credenciais. Fast Refresh, recarga e encerramento podem perder `knownOutcome` e outras evidências apenas em memória. Não sair da conta, reinstalar, limpar dados nem operar chamadas para preparar a coleta.
+2. Disponibilizar este código pelo servidor de desenvolvimento já utilizado, no mesmo Expo Go, dispositivo, conta, sessão e projeto. Não iniciar ambiente novo nem mudar armazenamento. A inclusão do código poderá provocar recarga; preservar primeiro o que já estiver visível. Nesta rodada nenhum serviço foi iniciado ou acessado.
+3. No contexto Staff autorizado, abrir/manter Controle de Entrada do evento atual. Aguardar ready e autorização integral sem acionar botões operacionais. Ao final da tela, localizar “HOMOL-05 · diagnóstico temporário somente leitura”. Se não aparecer, não contornar as guardas; registrar a indisponibilidade. Não usar Atualizar, descartar ou reconhecer como forma de obter o diagnóstico.
+4. Tocar uma vez em “Ler diagnóstico local HOMOL-05”. O JSON selecionável contém somente os campos permitidos. Registrar apenas esse bloco por canal controlado; não copiar registros SecureStore, logs completos, chaves ou payloads. Não há captura automática nem console.log.
+5. Em `context_mismatch`, não trocar sessão/conta/evento para tentar revelar o hash sem análise posterior. Em erro de leitura, conservar a categoria sanitizada. O estado original continua bloqueado; não repetir POST/PATCH nem limpar a intenção.
+
+**Garantias e limitações:** o leitor chama apenas `isAvailableAsync`, `getItemAsync`, o validador puro e o digest local. Não recebe cliente HTTP nem acessa reserve/dispatch/finish/acknowledge/cancel/setItem/delete. O fluxo operacional preexistente, inclusive polling e reconhecimento automático de terminal, continua existindo: a instrumentação não congela o aplicativo nem impede efeitos preexistentes de uma recarga; ela própria não os dispara. A leitura é um snapshot, não uma trava ou prova de envio/commit. Mesmo um hash correspondente não explica sozinho a falha de transporte/parser/persistência. A implementação depende do armazenamento e Crypto disponíveis no Expo Go; a ausência do painel em contexto incerto é intencional.
+
+Evidências ainda necessárias: fase e tipo locais sanitizados; correspondência integral de escopo; comparação controlada do fingerprint com o registro idempotente; evidência da resposta efetivamente recebida e do resultado da persistência terminal, se disponível. Não ampliar as conclusões do banco para o dispositivo sem correlação. Nenhuma consulta, limpeza, recuperação, reconhecimento ou operação de domínio foi realizada.
+
+**Validação preparada, não executada:** `app/tests/staffEntryLocalDiagnostic.test.cjs` usa registros sintéticos e valida sanitização/allowlist, fórmula do hash, produção/DEV ausente, contexto ausente/divergente/trocado durante leitura ou digest, dados inválidos, erros sanitizados e resultado terminal sem payload. Adapter restritivo falha para capacidades de escrita e imports inesperados, sem cliente de mutação. Após auditoria, Luna Medium poderá executar a suíte focada com NODE_ENV=test; integração visual das guardas no Expo permanece pendente. Nesta rodada somente inspeção e parsing estáticos e verificações Git da evidência.
+
+**Evidência e remoção:** `qa-evidence/HOMOL-05-local-diagnostic-temporary.diff` contém exclusivamente o delta desta rodada contra snapshot do working tree anterior, incluindo estas adições documentais. Não integra STAFF-04-changes.diff nem STAFF-HOMOL-changes.diff, que permanecem intactos, assim como os patches históricos protegidos. Não incluir a instrumentação como solução definitiva no merge. Para remoção, após a coleta: revisar a reversão somente dos hunks desse patch (não reverter arquivos inteiros com mudanças HOMOL), retirar a prop `isDiagnosticAccessAuthorized`, os blocos TEMP na tela e a exportação do validador; excluir os dois módulos temporários e seu teste. Preservar o histórico documental da investigação, ajustando seu status para removida e arquivando a evidência conforme revisão. Não alterar SecureStore durante a remoção. Auditar o diff resultante e validar com Luna Medium em etapa própria. Não executar reversão automática se houver alterações posteriores conflitantes.
+
+## Fechamento prioritário pré-merge — plano registrado antes das alterações (30/11/2026)
+
+Branch `feature/staff-operacional-v2`, HEAD `4f5c9469bd8e1405755e91a2d2fab2433fbc3d71`.
+O responsável suspendeu a execução física C2 por priorização. R2 considerou tratados
+os seis achados do procedimento: Markdown conferido independentemente, patch R1
+com conferência local; nenhuma aprovação física ou recuperação HOMOL-05 decorre disso.
+
+Plano desta rodada: preservar alterações permanentes HOMOL-01/02/03 e todos os
+patches existentes; implementar HOMOL-04 somente na variante visual do botão
+Chamar próximo da Entrada, com cobertura preparada; retirar módulos, hooks,
+export e inventário exclusivos do diagnóstico temporário após preservar o snapshot;
+consolidar a evidência local/independente já fornecida da intenção `call/dispatching`;
+manter o bloqueio conservador sem limpar armazenamento nem inventar recibo;
+preparar campanha única e decisão objetiva sobre o encerramento. Não há fundamento
+comprovado para corrigir transporte/parser/storage de forma especulativa.
+
+Esta implementação não autoriza testes, banco, serviços, preparo/campanha C2 ou
+publicação Git. Resultados históricos não aprovam os ajustes/remissões desta rodada.
+
+### Consolidação vigente e correções desta rodada — 30/11/2026
+
+Esta seção prevalece para o status atual; registros anteriores são históricos.
+Nenhuma campanha foi executada nesta rodada. Alterações permanentes locais antes
+desta rodada: HOMOL-01 botão da Estação; HOMOL-02 resumo agregado experienceQueues
+no GET stations, parsers/stores/descoberta por assinatura e cobertura App/backend;
+HOMOL-03 duas linhas independentes da Entrada. O working tree inicial continha
+20 caminhos rastreados modificados e artefatos não rastreados HOMOL/C2/diagnóstico;
+não houve publicação desde HEAD. Não foram descartadas alterações dos responsáveis.
+
+| Item | Situação efetiva e próxima condição |
+| --- | --- |
+| HOMOL-01 | Implementado localmente: chamar próximo da Estação violeta; resultado automatizado HOMOL fornecido pelo responsável é histórico; conferir visual final |
+| HOMOL-02 | Implementado localmente e corrigido pela auditoria HOMOL R1: resumo agregado, órfãs, stale e isolamento. Teste SQL real preparado em staff-queries-http.integration.test.ts não executado/autorizado; não inferir aprovação física desse agregado |
+| HOMOL-03 | Implementado localmente: chamada pendente e aguardando na fila apresentados independentemente, sem mudar impacto D06; revalidar visual com resumo |
+| HOMOL-04 | Implementado nesta rodada: variante local call de EntryActionButton, somente Chamar próximo da Entrada; fundo c.accent (#b960f5), texto c.background (#090412), conforme Estação. Mantidos handler, minHeight 48, pressionado/desabilitado, acessibilidade e semântica dos outros botões/modais. Teste focado preparado, não executado |
+| HOMOL-05 | Incidente correlacionado à intenção original; bloqueio conservador preservado. Causa da perda do resultado e recuperação operacional permanecem sem solução confirmada; decisão de encerramento descrita abaixo |
+
+#### Resultados efetivos, sem duplicação
+
+- Campanha conjunta anterior: Backend 1.299/1.299, App 995/995, QA 51/51 e
+  PostgreSQL STAFF-03 1/1 = 2.346/2.346; proveniência e limites preservados nas
+  seções anteriores. O único teste PostgreSQL contém 11 cenários internos e não
+  equivale a 11 testes independentes.
+- Campanha HOMOL mais recente informada pelo responsável: Backend 1.302/1.302,
+  App 1.012/1.012, QA 51/51 = 2.365/2.365, typecheck/lint/build sem erros
+  reportados. Não atribuir essas regressões ao Codex nem somar a campanha anterior
+  ou a integração PostgreSQL novamente a este total. É resultado anterior à nova
+  variante HOMOL-04 e à remoção da instrumentação, não validação do working tree atual.
+- Homologação Expo Go anterior informada: 36/36 (navegação 4, Entrada 8, Estações
+  10, dois dispositivos 6, reconexão/autorização 8). Esse histórico não resolve o
+  incidente posterior e não comprova corte temporal, contrato HTTP independente
+  ou visual integrado do Participante/Heliom não explicitamente registrados.
+- Diagnóstico no Expo e correlação independente foram fornecidos pelo responsável.
+  Não há contagens efetivas de uma campanha adicional do diagnóstico disponíveis
+  para inventar aqui. As auditorias estáticas não substituem execução dos testes.
+
+#### HOMOL-05: incidente, comportamento atual e arquitetura futura
+
+**A — Incidente observado:** a última leitura informada do dispositivo encontrou
+exists/structurallyValid/matchesAccount/matchesSession/matchesEvent=true,
+phase=dispatching, kind=call, hasTerminalOutcome=false, readFailure=null.
+A consulta independente R2 usando a fórmula correta (domínio e LF) encontrou
+exatamente um registro com fingerprint correspondente, ator/evento/chamada/
+participação correspondentes, operação staff_call_event_entry, completed e HTTP
+200. Chamada de 29/11/2026 às 23:25:01 permaneceu pending; participação waiting.
+A expiração informada foi 30/11/2026 às 23:25:01 (Fortaleza). Não consultar nem
+inferir retenção/eligibilidade atual depois disso. Nove verificações do payload
+persistido contra o parser publicado passaram segundo o responsável. A primeira
+comparação SHA sem domínio estava errada e foi superada pela correspondência R2;
+não há evidência restante de divergência/substituição de chave neste incidente.
+Não registrar aqui a chave, o fingerprint correlacionável ou dados nominais.
+
+**B — Comportamento atual:** a operação original foi concluída no servidor segundo
+a evidência independente; o dispositivo não possui recibo terminal persistido.
+Isso não demonstra que a resposta HTTP chegou ao cliente nem que storage.finish
+foi alcançado. A causa permanece entre transporte/timeout após commit, interpretação
+da resposta efetivamente recebida, persistência terminal ou interrupção do contexto;
+o payload armazenado válido reduz a hipótese de contrato persistido inválido, sem
+provar os bytes entregues ao app. Nenhum nexo causal com EventClosureScheduler
+às 23:02:29 foi estabelecido. Estações funcionando não prova recuperação da Entrada.
+
+O bloqueio de dispatching é a proteção conservadora prevista, não evidência por
+si só de falha adicional da guarda. Falta de recuperação é uma limitação operacional
+real: polling lê a fila, não o resultado da chave original. `resolveLocal` aceita
+somente terminal para reconhecer e reserved para cancelar; não há recuperação
+implementada para dispatching. Chamada pending sozinha não é recibo da intenção.
+A leitura atual do dispositivo/banco não foi repetida: estes são os últimos
+estados informados, não prova de que continuam iguais neste instante.
+
+Não há correção pontual comprovadamente segura que restaure esse slot sem prova
+terminal autenticada e preservação da identidade/sessão/contexto. Não implementar
+replay, cancelamento, expiração local, reconhecimento artificial ou transposição
+do protocolo das Estações. Não alterar parser/storage/HTTP por hipótese. Cobertura
+existente em staffEntryControl.test.cjs inclui timeout/reabertura sem novo POST,
+falhas antes/depois da gravação, recibo terminal falho, troca de contexto e revogação
+entre reserve/dispatch; staffEntryControlScreen cobre persistência, bloqueio e UI.
+Esses testes provam regras sintéticas quando executados, não a causa do incidente.
+
+**C — Evolução futura:** C2 fica suspensa por priorização, sem aprovação física,
+sem abandono definitivo e sem solucionar HOMOL-05. B1 consolidada; R2 aprovou
+estaticamente os seis tratamentos do procedimento C2.2-B, confirmou Markdown e
+preservação C2.2-A; conferência do patch R1 continua local. B2/B3 e campanha não
+executadas. A futura recuperação requer prova ligada à operação/chave/ator/sessão/
+evento, autorização vigente, validade/retenção e persistência terminal segura;
+infraestrutura de credenciais/recibo merece task própria quando retomada.
+
+**Decisão objetiva para o responsável:** o Controle de Entrada permanece inutilizável
+para mutações da conta com intenção incerta; a preservação dos dados/idempotência
+continua obrigatória. Não declarar recuperação, homologação integral ou resolução
+HOMOL-05. Se recuperar essa mesma conta for requisito da entrega, o encerramento
+fica bloqueado até solução segura validada. Se for aceita formalmente a limitação
+operacional de resultado desconhecido, registrar o risco e postergar a recuperação
+como evolução separada, mantendo o incidente e o bloqueio intactos. Essa aceitação
+não está presumida. Homologar os fluxos normais com dados/contas sintéticas limpos
+já autorizados é possível como evidência adicional, nunca como prova de recuperação
+ou tentativa de contornar a intenção preservada.
+
+#### Remoção integral do diagnóstico temporário e preservação
+
+A coleta necessária para correlacionar o incidente está concluída conforme as
+informações do responsável; logs de resposta/storage que não foram coletados não
+são recuperáveis retrospectivamente por esse painel. Nenhuma nova coleta no
+dispositivo é necessária para retirar essa instrumentação somente leitura.
+Foram removidos: app/services/staffEntryLocalDiagnostic.js;
+app/screens/staff/components/StaffEntryLocalDiagnostic.js;
+app/tests/staffEntryLocalDiagnostic.test.cjs e staffEntryLocalDiagnosticScreen.test.cjs.
+Retirados require guardado, prop/liveRef, getDiagnosticContext e JSX da tela;
+prop isDiagnosticAccessAuthorized do navegador; export isValidStaffEntryIntentRecord
+do storage; entrada temporária em realStaffScreens. A função interna valid e as
+transições do storage permanecem. Busca estática em app/ não encontra referências
+remanescentes. Nenhuma leitura/escrita de SecureStore ou alteração de sessão foi
+realizada para a remoção. Recarga/Fast Refresh futuro ainda pode perder informações
+mantidas apenas em memória; a intenção persistida não foi apagada ou reconhecida.
+
+O snapshot anterior foi copiado e conferido por hash em diretório temporário
+externo ao repositório; sua localização será entregue no relatório. Os 96 patches
+preexistentes (inclusive diagnóstico temporário/C2) são protegidos e não regenerados.
+A evidência desta rodada registra também a remoção, permitindo reconstrução com a
+evidência temporária original. Não reverter patch inteiro sobre telas com HOMOL.
+
+Para publicação posterior, usar inventário explícito das alterações permanentes.
+Não incluir C2 (qa/prototypes/staff-idempotency), módulos/testes de diagnóstico ou
+sua evidência na seleção definitiva de código. Proposta de custódia antes de qualquer
+operação Git: responsável arquiva C2, documento e patches isolados em diretório
+externo durável, com manifesto SHA-256 e acesso restrito; conferir restauração;
+publicar apenas artefatos permanentes e suas evidências. Nesta rodada os artefatos
+C2 e patches continuam locais intactos; não foram movidos, descartados ou publicados.
+O snapshot em TEMP não é arquivo durável e não substitui essa custódia.
+
+#### Campanha final única preparada — execução posterior com Luna Medium
+
+Confirmar manualmente Luna Medium; inspecionar novamente scripts e dependências;
+NODE_ENV=test; preservar working tree e manter URLs/segredos fora da saída.
+Registrar comando, cwd, exit code, aprovados/falhos/ignorados/cancelados, duração,
+avisos e proveniência. Primeira falha interrompe a ampliação e gera diagnóstico,
+sem corrigir expectativas automaticamente. Nenhum comando abaixo foi executado.
+
+1. Raiz: executar separadamente `node --test app/tests/staffDemoState.test.cjs`,
+   `node --test app/tests/staffEntryControlScreen.test.cjs` (inclui HOMOL-04),
+   `node --test app/tests/staffEntryControl.test.cjs`,
+   `node --test app/tests/staffHomologation.test.cjs`,
+   `node --test app/tests/staffDashboard.test.cjs`,
+   `node --test app/tests/staffEventDiscovery.test.cjs`,
+   `node --test app/tests/staffOperationsService.integration.test.cjs`,
+   `node --test app/tests/staffStationOperational.test.cjs`,
+   `node --test app/tests/roleRoutingIntegration.test.cjs`,
+   `node --test app/tests/staffPolling.test.cjs`. Dependências críticas devem estar
+   instaladas; nenhum skip/cancelamento inesperado é aceite de renderização.
+2. Cwd backend/: executar separadamente
+   `node_modules/.bin/tsx.cmd --test test/unit/staff-queries.test.ts` e
+   `node_modules/.bin/tsx.cmd --test test/unit/staff-queries-http.test.ts`;
+   `node_modules/.bin/tsc.cmd --project tsconfig.json --noEmit --incremental false`
+   (typecheck produção), `npm.cmd run typecheck:test`, `npm.cmd run lint` e
+   `npm.cmd run build` (build local). Scripts atuais inspecionados: testes usam
+   test/unit, lint sem fix; não chamar test:integration/db:* nem C2. App e QA não
+   possuem scripts typecheck/lint/build: não inventar verificações equivalentes.
+3. Somente se as focadas e checks passarem: `npm.cmd --prefix backend test`,
+   `npm.cmd --prefix app test`, `npm.cmd --prefix qa/regression test` na raiz.
+   Não fixar total esperado em 1.012/2.365: testes temporários foram retirados e
+   cobertura HOMOL-04 adicionada; comparar resultados por cenário, sem inventar
+   contagens. QA usa concorrência 1 e runner Node; backend usa somente unitários.
+4. ENOMEM em os.userInfo/tsx antes dos testes foi bloqueio ambiental anterior,
+   superado manualmente no PowerShell convencional com Node 24.15.0/tsx local.
+   Se reaparecer no Codex, preservar saída sanitizada e transferir os mesmos
+   comandos ao responsável no runner já utilizado; não repetir campanhas sem
+   hipótese, mudar dependências ou confundir falha de bootstrap com teste falho.
+5. Depois: homologação manual autorizada no Expo, conferindo HOMOL-04 habilitado,
+   pressionado/desabilitado, contraste/acessibilidade; HOMOL-02/03 contagens por
+   experiência (incluindo órfã), duas linhas da Entrada, stale/retorno e autorização;
+   fluxo normal FIFO/chamada/confirmação/ausência/remoção/D06; modais obsoletos com
+   dois dispositivos Staff; sessão/conta/evento sem exposição nominal ou replay.
+   Corte temporal e contrato HTTP independente ainda precisam resultado registrado.
+   Visual integrado do Participante depende da versão entregue pelo Heliom;
+   resposta HTTP pode comprovar contrato, nunca aprovação visual. Não usar a intenção
+   preservada para repetir mutação; nenhum preparo de dados/serviço está autorizado
+   nesta implementação. Não inferir iOS/dispositivo físico de resultados Expo genéricos.
+
+#### Condições de encerramento e pendências para integração
+
+Bloqueiam a declaração de encerramento: campanha do working tree definitivo ainda
+pendente; revalidação manual dos ajustes/contratos indispensáveis não registrada;
+decisão explícita sobre a limitação operacional HOMOL-05; aprovação formal das
+tasks pelo responsável. Se a recuperação da conta afetada for requisito, ela também
+bloqueia entrega até resolução segura. Não classificar execução física C2 como
+pré-requisito automático do merge: trata-se de evolução arquitetural suspensa.
+A integração SQL real do agregado HOMOL-02 não foi comprovada; responsável/revisão
+precisam decidir se cobertura unitária/HTTP simulada e homologação autorizada
+satisfazem o aceite; nenhum novo acesso PostgreSQL é implicitamente autorizado.
+
+Podem ser postergadas mediante registro: arquitetura definitiva C2, causa histórica
+irrecuperável de transporte/storage e instrumentação permanente adicional. Não podem
+ser postergadas preservação de idempotência/autorização, segurança dos dados e a
+correção de qualquer regressão encontrada. Não há aceite tácito dessas limitações.
+
+Fluxo Git somente após aceite: publicar alterações permanentes, incorporar develop
+na feature, resolver conflitos preservando demais entregas, validar integrado e só
+então merge à develop. Nenhuma dessas operações foi realizada nesta rodada.
+A nova evidência incremental é qa-evidence/STAFF-03-04-premerge-consolidation.diff,
+contra o snapshot local anterior desta rodada; não substitui/regenera patches
+históricos nem prova aplicação diretamente sobre HEAD sem suas pré-condições.
+
+#### Verificações estáticas efetivamente realizadas nesta rodada
+
+Parsing Babel dos seis arquivos JS/JSX/CJS afetados: sem erros, sem avaliar os
+módulos/testes. `git diff --check -- app backend docs`: exit 0; somente avisos
+preexistentes de conversão LF/CRLF nos documentos. Busca em app/ sem referências
+à instrumentação removida. Evidência incremental: `git apply --stat`, aplicação
+em modo check e efetiva em cópia temporária, comparação exata dos arquivos após
+aplicação, reversa em modo check e efetiva, todos aprovados. Os finais de linha
+foram preservados; conferir o patch com core.autocrlf=false e cr-at-eol na inspeção
+de whitespace para não confundir CRLF nativo com trailing whitespace. Todos os
+96 patches preexistentes e demais arquivos locais fora do escopo mantêm SHA-256.
+Nenhum teste, lint, typecheck, build ou acesso a banco foi executado. O snapshot
+externo desta rodada permite reconstrução local, mas requer custódia durável
+posterior pelo responsável. A nova campanha preparada permanece pendente.
+
+## Consolidação da campanha final e homologação manual — 30/11/2026
+
+### Validação automatizada
+
+As dez suítes focadas do App foram executadas pelo Codex, GPT-6 Luna Medium, com `NODE_ENV=test` e cwd `app/`. Resultado: 292/292 aprovados, zero falhas, ignorados ou cancelados. A execução inicial a partir da raiz havia falhado no carregamento do plugin Babel; a causa foi o `cwd` usado na resolução dos plugins. Reexecutada dentro de `app/`, a campanha passou. Avisos não bloqueantes incluíram depreciação do react-test-renderer, updates React fora de `act()` e carregamento ESM de staffOperationsService.js.
+
+O runner do Codex voltou a falhar em `tsx` com `uv_os_get_passwd returned ENOMEM` antes dos testes. O responsável executou manualmente no PowerShell convencional: staff-queries 14/14 (2041 ms), staff-queries-http 15/15 (4059 ms), typecheck de produção, typecheck de testes, lint e build com exit 0. Regressões completas Backend, App e QA terminaram com exit 0. O responsável informou 7/7 etapas restantes aprovadas e total de 19/19 etapas com sucesso reportado. As contagens individuais das regressões completas não foram fornecidas e permanecem sem contagem documentada. Não inferir zero skips/cancelamentos ou total de testes nessas três regressões.
+
+### Decisão formal HOMOL-05
+
+O responsável aceita formalmente a limitação operacional de resultado desconhecido para a entrega acadêmica atual, condicionada à aprovação desta campanha automatizada e da homologação manual dos fluxos normais. HOMOL-05 permanece aberta como pendência técnica independente e não impede por si só o encerramento de STAFF-03/04. Essa decisão não resolve a falha, não aprova a arquitetura C2 e não comprova prontidão para eventos reais.
+
+O incidente original deixou no dispositivo uma intenção de chamada em `dispatching`, sem recibo terminal. O diagnóstico local mostrou correspondência de conta, sessão e evento. A correlação criptográfica corrigida encontrou exatamente um registro de idempotência `staff_call_event_entry` concluído com HTTP 200 no servidor, associado à chamada ainda `pending` e à participação ainda `waiting`. Não foi comprovado por que o dispositivo não persistiu o recibo terminal. O bloqueio conserva a conta/contexto contra novas mutações quando o resultado é incerto, com impacto de impedir a operação naquela participação e risco de recorrência em falhas de transporte, resposta ou persistência.
+
+A reserva idempotente, os bloqueios conservadores e a proibição de replay foram preservados. Não há mecanismo seguro implementado para recuperar a intenção original sem reenviar a operação. Não limpar, reconhecer ou repetir a intenção incidente. A HOMOL-05 permanece aberta.
+
+### Estado C1/C2 e custódia
+
+O diagnóstico C1 identificou que as credenciais administrativas atuais do Neon não permitem criar a infraestrutura de idempotência protegida pretendida. O protótipo C2.1 foi preparado e auditado estaticamente, com limites de cobertura registrados no documento C2. A aprovação do provisionamento local dedicado C2.2-A comprova somente aquela instância e configuração. O procedimento C2.2-B foi auditado, mas não executado fisicamente. Nenhuma dessas etapas comprova viabilidade no Neon ou adequação da arquitetura definitiva.
+
+Futuras etapas exigem instalação controlada do protótipo e inspeção do catálogo, campanha física dedicada, avaliação de viabilidade no Neon, revisão dos contratos das cinco operações Staff, eventual integração no backend e desenho/validação da recuperação segura no aplicativo. Antes de adoção definitiva, avaliar se C2 é a solução mais adequada. A solução arquitetural definitiva permanece suspensa.
+
+Preservar fora do merge definitivo, em arquivo durável restrito com manifesto SHA-256 e restauração conferida: os quatro arquivos de `qa/prototypes/staff-idempotency/`; `docs/HOMOL_05_C2_VIABILIDADE_INFRAESTRUTURA.md`; evidências `qa-evidence/HOMOL-05-C2.1-changes.diff`, `HOMOL-05-C2.2-A-provisioning.diff`, `HOMOL-05-C2.2-B-B1-preparation.diff` e `HOMOL-05-local-diagnostic-temporary.diff`; snapshot/manifestos e conteúdo de diagnóstico temporário recuperável pelo patch incremental premerge. Não usar cópia em TEMP como custódia durável. Registrar hashes e base antes de qualquer integração. Nenhum desses artefatos foi removido nesta atualização.
+
+### Homologação manual restante
+
+Executar no Expo Go com contas e registros sintéticos autorizados, sem tocar na intenção preservada. Cobrir somente itens ainda sem resultado registrado ou afetados pelas mudanças: (1) botão Chamar próximo nos estados habilitado, pressionado e desabilitado, com contraste/acessibilidade e uma única chamada; (2) painel agregado por experiência, incluindo zero, órfã, stale, recuperação e revogação de acesso; (3) linhas de Entrada e chamadas sincronizadas, sem expor dados nominais indevidos; (4) fluxo normal FIFO de chamar, confirmar, ausência, remoção e desativação D06; (5) dois dispositivos Staff para confirmar descarte de modais/respostas obsoletos após mudança de contexto; (6) corte temporal e contrato HTTP independente se ainda não registrados. Para cada ação, registrar estado inicial, ação, resultado esperado e observado, conta/evento sintéticos e evidência visual ou resposta contratual sanitizada. Aprovar somente se os dados/contagens coincidirem com o contrato, nenhuma ação duplicada ocorrer, contexto revogado bloquear a mutação e os estados de carregamento/erro forem explícitos. Cenários visuais do Participante continuam dependentes da entrega Heliom. Não repetir os 36 cenários já homologados sem relação com mudanças.
+
+STAFF-03/04 seguem pendentes da homologação manual e aprovação formal do responsável.
+
+
+## Encerramento administrativo informado pelo responsavel -- 01/12/2026
+
+Estado atual: restauracao administrativa concluida no dispositivo original; homologacao manual dos fluxos abaixo aprovada pelo responsavel. Este registro prevalece sobre instrucoes e status pendentes das secoes historicas. Nao executar novamente o procedimento administrativo.
+
+O responsavel confirmou: desbloqueio do Controle de Entrada; confirmacao da chamada original pendente; nova chamada seguida de confirmacao; nova chamada seguida de ausencia; nova chamada seguida de remocao da fila; saida e retorno ao Controle de Entrada; fechamento e reabertura do Expo sem retorno do bloqueio. Aceitou expressamente a divergencia entre sessoes e a intervencao exclusiva neste incidente. Proveniencia: execucao fisica e confirmacao pelo responsavel, nao pelo Codex. Nao foram inferidos aparelho, plataforma adicional ou cenarios nao informados.
+
+O Codex retirou seletivamente os dois modulos app/administration, a suite homol05Maintenance.test.cjs, a consulta homol05-read-original-current-session.sql e somente o wrapper administrativo de StaffEventsNavigator. A consulta e os arquivos removidos permanecem em custodia restrita em .codex/homol05-custody/20261201-administrative-closure/before, com SHA-256 no manifesto manifest-before.json. Os 105 patches preexistentes foram inventariados para conferencia. A pasta permanece ignorada pelo Git e nao deve ser publicada. Backup e marcador do dispositivo devem ser preservados; o Codex nao os acessou. HOMOL-01 a HOMOL-04, STAFF-03/04 e a correcao permanente permaneceram intactos.
+
+Preservados como campanhas distintas: 128 testes aprovados da correcao permanente e 24 do ultimo executor temporario. Nao somar esses totais aos testes finais como se fossem cenarios independentes. A campanha completa anterior teve sucesso reportado em 19/19 etapas; contagens individuais das regressoes completas ainda nao foram fornecidas e nao sao substituidas por numeros historicos.
+
+A restauracao encerra a intervencao administrativa e remove o bloqueio deste ambiente academico. A causa historica da ausencia do recibo terminal permanece desconhecida. A melhoria permanente repete exclusivamente a persistencia de resultado definitivo conhecido em memoria; nao resolve perda de resposta HTTP ou reinicio com dispatching. Recuperacao automatica permanece pendente, com risco de bloqueio conservador recorrente. O aceite academico dessas limitacoes foi dado pelo responsavel. C2 e recuperacao excepcional continuam suspensas.
+
+Situacao STAFF-03/04: os fluxos manuais explicitamente relacionados acima foram homologados e aprovados; a frente administrativa esta encerrada. Isso nao atribui execucao a outros itens historicamente pendentes (agregados, dois dispositivos, corte temporal ou contrato HTTP independente), nem declara aprovacao formal integral das tasks que nao tenha sido expressamente fornecida. Revisao/selecao do conteudo e decisao final de integracao pertencem ao responsavel. Nao ha exigencia de reabrir HOMOL-05 para o aceite academico registrado.
+
+
+### Validacao permanente apos retirada -- 01/12/2026
+
+Execucao pelo Codex autorizada na campanha com confirmacao manual de Luna Medium ja registrada. Diretorio C:/DoJob/ProgramacaoMobile/app; NODE_ENV=test; branch feature/staff-operacional-v2; HEAD 4f5c9469bd8e1405755e91a2d2fab2433fbc3d71. Comandos executados separadamente, sequenciais, com interrupcao em exit nao zero:
+
+| Comando | Exit | Aprovados | Falhos | Ignorados | Cancelados | Duracao runner ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| node --test tests/staffDemoState.test.cjs | 0 | 22 | 0 | 0 | 0 | 580,5216 |
+| node --test tests/staffEntryControl.test.cjs | 0 | 44 | 0 | 0 | 0 | nao preservada na saida truncada |
+| node --test tests/staffEntryControlScreen.test.cjs | 0 | 19 | 0 | 0 | 0 | 5358,6554 |
+| node --test tests/roleRoutingIntegration.test.cjs | 0 | 65 | 0 | 0 | 0 | 38453,5702 |
+
+Total desta validacao focada: 150 aprovados; zero falhas, ignorados ou cancelados. Nao somar aos 128/24 historicos ou as regressoes completas. Avisos nao bloqueantes: react-test-renderer depreciado, nomes default nas telas simuladas e atualizacoes fora de act. Nao houve acesso a banco, dispositivo, SecureStore real ou nova intervencao. As suites completas nao foram repetidas.
+
+Parecer: GO tecnico para revisao e integracao da entrega academica com a limitacao HOMOL-05 aceita. A retirada nao introduziu regressao observada nas suites afetadas. Selecionar somente implementacoes permanentes e documentacao sanitizada; manter artefatos C2/diagnosticos/administrativos em custodia separada. A publicacao e o aceite formal integral das tasks permanecem decisao do responsavel.

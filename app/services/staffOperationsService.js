@@ -41,7 +41,23 @@ export function parseStaffStations(body, eventId) {
       availability: station.availability,
       pendingServiceSessionId: station.pendingServiceSessionId };
   });
-  return { eventId, stations };
+  let experienceQueues = null;
+  if (Object.prototype.hasOwnProperty.call(body, 'experienceQueues')) {
+    if (!Array.isArray(body.experienceQueues)) throw bad('Resumo de filas inválido.');
+    const experienceIds = new Set();
+    experienceQueues = body.experienceQueues.map((item) => {
+      if (!isUuid(item?.experienceId) || experienceIds.has(item.experienceId.toLowerCase())
+          || !Number.isSafeInteger(item.waitingCount) || item.waitingCount < 0) {
+        throw bad('Resumo de filas inválido.');
+      }
+      experienceIds.add(item.experienceId.toLowerCase());
+      return { experienceId: item.experienceId, waitingCount: item.waitingCount };
+    });
+    if (stations.some((station) => !experienceIds.has(station.experienceId.toLowerCase()))) {
+      throw bad('Resumo de filas incompatível com as estações.');
+    }
+  }
+  return { eventId, stations, experienceQueues };
 }
 
 export function parseStaffQueue(body, eventId, experienceId) {

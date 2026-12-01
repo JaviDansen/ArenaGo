@@ -207,7 +207,7 @@ export function EntryCurrentCallCard({
 
           <EntryActionButton
             label="Chamar próximo"
-            variant="primary"
+            variant="call"
             disabled={disabled || !canCall}
             onPress={onCallNext}
           />
@@ -477,6 +477,11 @@ export function EntryConfirmModal({ visible, dialog, pendingCall, waitingCount, 
 }
 
 const SEMANTIC_BUTTONS = {
+  call: {
+    box: { backgroundColor: c.accent, borderWidth: 1, borderColor: c.accent },
+    text: { color: c.background },
+    iconColor: c.background,
+  },
   primary: {
     box: { backgroundColor: c.accentStrong, borderWidth: 1, borderColor: c.accent },
     text: { color: c.onAccent },

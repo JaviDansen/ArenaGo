@@ -5,7 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../../context/AuthContext';
 import { createStaffEventsStore } from '../../services/staffEventsService';
-import { createStaffDashboardStore } from '../../services/staffDashboardService';
+import { createStaffDashboardStore, staffExperienceCatalogSignature } from '../../services/staffDashboardService';
 import StaffEntryControlRealScreen from './StaffEntryControlRealScreen';
 import StaffStationOperationalScreen from './StaffStationOperationalScreen';
 import { useStaffPolling } from './useStaffPolling';
@@ -171,11 +171,10 @@ function describeEntrySummary(snapshot) {
   }
   const { entry } = snapshot;
   const waitingCount = entry.waitingCount;
-  const waitingSuffix = waitingCount > 0 ? ` · ${waitingCount} aguardando` : '';
 
   if (entry.pendingCall) {
     return {
-      subtitle: `Chamada pendente: ${entry.pendingCall.displayName}${waitingSuffix}`,
+      subtitle: `Chamada pendente: ${entry.pendingCall.displayName}`,
       badgeLabel: entry.externalQueueEnabled ? 'FILA ATIVA' : 'FILA INATIVA',
       badgeTone: entry.externalQueueEnabled ? 'success' : 'muted',
       waitingText: String(waitingCount),
@@ -184,7 +183,7 @@ function describeEntrySummary(snapshot) {
   }
   if (!entry.externalQueueEnabled) {
     return {
-      subtitle: 'Fila externa desativada · entrada direta',
+      subtitle: 'Entrada direta — fila externa desativada',
       badgeLabel: 'FILA INATIVA',
       badgeTone: 'muted',
       waitingText: String(waitingCount),
@@ -193,7 +192,7 @@ function describeEntrySummary(snapshot) {
   }
   if (waitingCount > 0) {
     return {
-      subtitle: `${waitingCount} ${waitingCount === 1 ? 'pessoa aguardando na entrada' : 'pessoas aguardando na entrada'}`,
+      subtitle: 'Sem chamada pendente',
       badgeLabel: 'FILA ATIVA',
       badgeTone: 'success',
       waitingText: String(waitingCount),
@@ -201,7 +200,7 @@ function describeEntrySummary(snapshot) {
     };
   }
   return {
-    subtitle: 'Sem atendimento pendente',
+    subtitle: 'Sem chamada pendente',
     badgeLabel: 'FILA ATIVA',
     badgeTone: 'success',
     waitingText: '0',
@@ -577,12 +576,11 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
   const orphanStations = ready
     ? snapshot.stations.filter((item) => !experiencesById.has(item.experienceId))
     : [];
-  const missingExperienceIds = orphanStations.length > 0
-    ? [...new Set(orphanStations.map((item) => item.experienceId))].sort()
-    : [];
-  const orphanSignature = missingExperienceIds.length > 0
-    ? `${event.id}:${epoch}:${revision}:${missingExperienceIds.join(',')}`
-    : null;
+  const orphanSignature = staffExperienceCatalogSignature(snapshot);
+  const catalogIds = snapshot.stationError !== 'stale' && Array.isArray(snapshot.experienceQueues)
+    ? new Set(snapshot.experienceQueues.map(item => item.experienceId.toLowerCase())) : null;
+  const panelExperiences = catalogIds
+    ? snapshot.experiences.filter(item => catalogIds.has(item.id.toLowerCase())) : snapshot.experiences;
   useEffect(() => {
     if (section !== 'panel' || !ready || snapshot.accessLocked || !orphanSignature) return;
     void store.syncOrphanExperiences();
@@ -847,6 +845,10 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
               <View style={styles.cardBody}>
                 <Text style={styles.eventName}>Controle de Entrada</Text>
                 <Text style={styles.cardSubtitle}>{entrySummary.subtitle}</Text>
+                <Text style={styles.cardSubtitle}>
+                  {entrySummary.waitingText === '—' ? 'Contagem de aguardando indisponível' : `${entrySummary.waitingText} aguardando na fila`}
+                  {snapshot.entryError === 'stale' && entrySummary.waitingText !== '—' ? ' · dados desatualizados' : ''}
+                </Text>
                 <View style={styles.operationBadges}>
                   <StatusPill label={entrySummary.badgeLabel} tone={entrySummary.badgeTone} uppercase />
                   {entrySummary.hasPendingCall && (
@@ -884,17 +886,27 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
               <Text style={styles.message}>Nenhuma estação encontrada neste evento.</Text>
             </View>
           )}
-          {ready && snapshot.experiences.length === 0 && (
+          {ready && panelExperiences.length === 0 && !orphanSignature && (
             <View style={styles.emptyCard}>
               <Text style={styles.message}>Nenhuma experiência encontrada neste evento.</Text>
             </View>
           )}
 
-          {ready && snapshot.experiences.map((experience) => {
+          {ready && orphanSignature && (
+            <Text style={styles.helperNote}>Resumo e catálogo de experiências divergentes. Atualize as estações para conferir.</Text>
+          )}
+          {ready && panelExperiences.map((experience) => {
             const groupStations = snapshot.stations.filter((item) => item.experienceId === experience.id);
+            const count = snapshot.experienceQueues?.find((item) => item.experienceId.toLowerCase() === experience.id.toLowerCase())?.waitingCount;
             return (
               <View key={experience.id} style={styles.experienceGroup}>
-                <Text style={styles.experienceGroupTitle}>{experience.name}</Text>
+                <View style={styles.experienceTitleRow}>
+                  <Text style={styles.experienceGroupTitle}>{experience.name}</Text>
+                  <Text style={[styles.experienceCount, count > 0 && styles.experienceCountActive]}>
+                    {count === undefined ? 'Fila indisponível' : `${count} aguardando`}
+                    {snapshot.stationError === 'stale' && count !== undefined ? ' · dados desatualizados' : ''}
+                  </Text>
+                </View>
                 {groupStations.length === 0 && (
                   <View style={styles.emptyCard}>
                     <Text style={styles.message}>Nenhuma estação associada.</Text>
@@ -1093,7 +1105,10 @@ const styles = StyleSheet.create({
   statusPillText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
   uppercase: { textTransform: 'uppercase' },
   experienceGroup: { gap: 10 },
-  experienceGroupTitle: { color: c.text, fontSize: 16, fontWeight: '700', marginTop: 2 },
+  experienceTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  experienceGroupTitle: { color: c.text, fontSize: 16, fontWeight: '700', marginTop: 2, flexShrink: 1 },
+  experienceCount: { color: c.muted, fontSize: 14, flexShrink: 1 },
+  experienceCountActive: { color: c.accent },
   scannerFrame: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, borderColor: c.accent,
     alignItems: 'center', justifyContent: 'center' },
   scannerLine: { width: 10, height: 2, backgroundColor: c.accent, borderRadius: 1 },

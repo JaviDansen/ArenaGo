@@ -8,7 +8,7 @@ const empty = () => ({
   accessLocked: false,
   verifyingAccess: false,
   accessUncertain: false,
-  stationStatus: 'idle', stations: [], stationError: null,
+  stationStatus: 'idle', stations: [], experienceQueues: null, stationError: null,
   experienceStatus: 'idle', experiences: [], experienceError: null,
   entryStatus: 'idle', entry: null, entryError: null,
   experienceId: null, queueStatus: 'idle', queue: null, queueError: null,
@@ -16,6 +16,23 @@ const empty = () => ({
 const errorKind = (error) => error?.status === 401 ? 'session' :
   (error?.status === 403 || error?.status === 404) ? 'denied' : (error?.isNetworkError || error?.isTimeout) ? 'network' : 'unavailable';
 const isRecoverableError = (kind) => kind === 'network' || kind === 'unavailable';
+
+// Um resumo presente é o conjunto completo de experiências; legado null não é catálogo vazio.
+export function staffExperienceCatalogSignature(st) {
+  if (!st.context || st.accessLocked || st.verifyingAccess || st.accessUncertain
+      || st.stationStatus !== 'ready' || st.experienceStatus !== 'ready'
+      || st.stationError === 'stale') return null;
+  const known = new Set(st.experiences.map(exp => (exp.id ?? exp.experienceId).toLowerCase()));
+  const references = new Set(st.stations.map(item => item.experienceId.toLowerCase()));
+  const complete = Array.isArray(st.experienceQueues);
+  const queueIds = new Set((st.experienceQueues ?? []).map(item => item.experienceId.toLowerCase()));
+  for (const id of queueIds) references.add(id);
+  const missing = [...references].some(id => !known.has(id));
+  const removed = complete && [...known].some(id => !queueIds.has(id));
+  if (!missing && !removed) return null;
+  return JSON.stringify([st.context.userId, st.context.eventId, st.context.epoch, st.context.revision,
+    [...known].sort(), [...references].sort(), complete ? [...queueIds].sort() : null]);
+}
 
 // O contexto é conferido novamente antes de publicar qualquer resultado.
 export function createStaffDashboardStore({ client, getContext }) {
@@ -50,27 +67,7 @@ export function createStaffDashboardStore({ client, getContext }) {
   }
 
   function computeOrphanSignature(st = state) {
-    if (
-      accessLocked
-      || !st.context
-      || st.stationStatus !== 'ready'
-      || st.experienceStatus !== 'ready'
-      || !Array.isArray(st.stations)
-      || st.stations.length === 0
-    ) {
-      return null;
-    }
-    const knownIds = new Set((st.experiences ?? []).map((exp) => exp.id ?? exp.experienceId));
-    const missingIds = [
-      ...new Set(
-        st.stations
-          .filter((item) => !knownIds.has(item.experienceId))
-          .map((item) => item.experienceId)
-          .filter(Boolean),
-      ),
-    ].sort();
-    if (missingIds.length === 0) return null;
-    return `${st.context.eventId}:${st.context.epoch}:${st.context.revision}:${missingIds.join(',')}`;
+    return accessLocked ? null : staffExperienceCatalogSignature(st);
   }
 
   function recordOrphanVerification(orphanSigAtStart, nextState = state) {
@@ -123,7 +120,7 @@ export function createStaffDashboardStore({ client, getContext }) {
       accessLocked: true,
       verifyingAccess: false,
       accessUncertain: false,
-      stationStatus: 'error', stationError: lockedKind, stations: [],
+      stationStatus: 'error', stationError: lockedKind, stations: [], experienceQueues: null,
       experienceStatus: 'error', experienceError: lockedKind, experiences: [],
       entryStatus: 'error', entryError: lockedKind, entry: null,
       experienceId: null, queueStatus: 'idle', queue: null, queueError: null,
@@ -163,7 +160,7 @@ export function createStaffDashboardStore({ client, getContext }) {
       accessLocked,
       verifyingAccess: false,
       accessUncertain,
-      stations: [],
+      stations: [], experienceQueues: null,
       experiences: [],
       entry: null,
       experienceId: null,
@@ -399,18 +396,21 @@ export function createStaffDashboardStore({ client, getContext }) {
 
   async function refreshStations() {
     if (!isCurrent()) return;
+    const previous = !accessLocked && !verifyingAccess && !accessUncertain
+      && state.accessStatus === 'granted' && state.stationStatus === 'ready'
+      ? { stations: state.stations, experienceQueues: state.experienceQueues } : null;
     const context = state.context, revision = generation, request = ++stationGeneration;
     silentStations = false;
     queueGeneration += 1;
     silentQueue = false;
     const round = beginRevalidation('stations', {
-      stationStatus: 'loading', stationError: null, stations: [],
+      stationStatus: 'loading', stationError: null, stations: [], experienceQueues: null,
       experienceId: null, queueStatus: 'idle', queue: null, queueError: null,
     });
     try {
-      const { stations } = await fetchStaffStations(client, context.eventId);
+      const { stations, experienceQueues } = await fetchStaffStations(client, context.eventId);
       if (revision !== generation || request !== stationGeneration || !isCurrent(context)) return;
-      finishRevalidationSuccess('stations', round, { stationStatus: 'ready', stations, stationError: null });
+      finishRevalidationSuccess('stations', round, { stationStatus: 'ready', stations, experienceQueues, stationError: null });
       if (!accessLocked && !accessUncertain && !computeOrphanSignature(state)) {
         orphanCheckedSignatures.clear();
       }
@@ -419,7 +419,14 @@ export function createStaffDashboardStore({ client, getContext }) {
       const kind = errorKind(error);
       if (kind === 'denied' || kind === 'session') return denied(kind);
       if (request !== stationGeneration) return;
-      finishRevalidationError('stations', round, kind, { stationStatus: 'error', stationError: kind, stations: [] });
+      if (previous && round === revalidationRound && !accessLocked && !verifyingAccess && !accessUncertain
+          && isRecoverableError(kind)) {
+        finishRevalidationError('stations', round, kind, {
+          stationStatus: 'ready', stationError: 'stale', ...previous,
+        });
+        return;
+      }
+      finishRevalidationError('stations', round, kind, { stationStatus: 'error', stationError: kind, stations: [], experienceQueues: null });
     }
   }
 
@@ -430,9 +437,9 @@ export function createStaffDashboardStore({ client, getContext }) {
     const hadReady = state.stationStatus === 'ready';
     silentStations = true;
     try {
-      const { stations } = await fetchStaffStations(client, context.eventId);
+      const { stations, experienceQueues } = await fetchStaffStations(client, context.eventId);
       if (revision === generation && request === stationGeneration && isCurrent(context) && !accessLocked && !verifyingAccess && !accessUncertain) {
-        const nextState = { ...state, stationStatus: 'ready', stations, stationError: null, accessStatus: 'granted', accessLocked: false, verifyingAccess: false, accessUncertain: false };
+        const nextState = { ...state, stationStatus: 'ready', stations, experienceQueues, stationError: null, accessStatus: 'granted', accessLocked: false, verifyingAccess: false, accessUncertain: false };
         if (!computeOrphanSignature(nextState)) {
           orphanCheckedSignatures.clear();
         }
@@ -444,7 +451,7 @@ export function createStaffDashboardStore({ client, getContext }) {
       if (kind === 'denied' || kind === 'session') return denied(kind);
       if (request !== stationGeneration || accessLocked || verifyingAccess || accessUncertain) return;
       if (hadReady) publish({ ...state, stationError: 'stale' });
-      else publish({ ...state, stationStatus: 'error', stationError: kind, stations: [] });
+      else publish({ ...state, stationStatus: 'error', stationError: kind, stations: [], experienceQueues: null });
     } finally {
       if (revision === generation && request === stationGeneration) silentStations = false;
     }
@@ -557,7 +564,7 @@ export function createStaffDashboardStore({ client, getContext }) {
       verifyingAccess: true,
       accessUncertain: true,
       stationStatus: 'idle',
-      stations: [],
+      stations: [], experienceQueues: null,
       stationError: null,
       experienceStatus: 'idle',
       experiences: [],
@@ -618,7 +625,7 @@ export function createStaffDashboardStore({ client, getContext }) {
         verifyingAccess: false,
         accessUncertain: true,
         stationStatus: 'error',
-        stations: [],
+        stations: [], experienceQueues: null,
         stationError: verifyKind,
         experienceStatus: 'error',
         experiences: [],

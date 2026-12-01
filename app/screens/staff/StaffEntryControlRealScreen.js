@@ -462,7 +462,7 @@ export default function StaffEntryControlRealScreen({
       {snapshot.knownOutcome?.kind === 'confirmed' && pending?.phase !== 'terminal' && (
         <View style={styles.successCard}>
           <Text style={styles.successMessage}>
-            O servidor confirmou a alteração, mas o registro local não foi confirmado. Não repita a operação; procure o responsável.
+            O servidor confirmou a alteração. Tente salvar o resultado local sem repetir a operação.
           </Text>
         </View>
       )}
@@ -470,9 +470,18 @@ export default function StaffEntryControlRealScreen({
       {snapshot.knownOutcome?.kind === 'rejected' && pending?.phase !== 'terminal' && (
         <View style={styles.warningCard}>
           <Text accessibilityRole="alert" style={styles.warningMessage}>
-            O servidor recusou a alteração, mas o registro local não foi confirmado. Não repita a operação; atualize ou procure o responsável.
+            O servidor recusou a alteração, mas o registro local não foi confirmado. Tente salvar o resultado local sem repetir a operação.
           </Text>
         </View>
+      )}
+
+      {snapshot.knownOutcome && pending?.phase !== 'terminal' && (
+        <EntryActionButton
+          label="Tentar salvar resultado local"
+          variant="secondary"
+          disabled={snapshot.busy || snapshot.status !== 'ready' || Boolean(snapshot.error)}
+          onPress={() => store.retryKnownOutcome()}
+        />
       )}
 
       {!defaultStaffEntryIntentStorage.isPersistent && (
@@ -494,7 +503,9 @@ export default function StaffEntryControlRealScreen({
       {pending?.phase === 'dispatching' && (
         <View style={styles.warningCard}>
           <Text accessibilityRole="alert" style={styles.warningMessage}>
-            O resultado de uma solicitação ainda não foi confirmado. Não repita a operação. As alterações estão bloqueadas até verificação pelo responsável.
+            {snapshot.knownOutcome
+              ? 'O resultado recebido aguarda registro seguro neste dispositivo. Tente salvar o resultado local; a operação não será reenviada.'
+              : 'O resultado de uma solicitação ainda não foi confirmado. Não repita a operação. As alterações estão bloqueadas até verificação pelo responsável.'}
           </Text>
         </View>
       )}

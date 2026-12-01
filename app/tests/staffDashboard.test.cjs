@@ -62,7 +62,7 @@ test('consulta estações e fila reais com cliente autenticado e somente experi�
   assert.ok(calls.every((item) => item.options.auth === true));
 });
 
-test('lista vazia, rede, 401 e 403 limpam dados e permitem nova leitura', async () => {
+test('rede manual preserva dados confirmados sob stale; 401 e 403 limpam e permitem revalidação', async () => {
   const current = context(); let result = stations();
   const store = createStaffDashboardStore({ getContext: () => current, client: { get: async () => {
     if (result instanceof Error) throw result; return result;
@@ -71,8 +71,8 @@ test('lista vazia, rede, 401 e 403 limpam dados e permitem nova leitura', async 
   await store.refreshStations();
   result = Object.assign(new Error('offline'), { isNetworkError: true });
   await store.refreshStations();
-  assert.equal(store.getSnapshot().stationError, 'network');
-  assert.equal(store.getSnapshot().stations.length, 0);
+  assert.equal(store.getSnapshot().stationError, 'stale');
+  assert.equal(store.getSnapshot().stations.length, 1);
   result = Object.assign(new Error('401'), { status: 401 });
   await store.refreshStations();
   assert.equal(store.getSnapshot().stationError, 'session');
@@ -1044,8 +1044,9 @@ test('verificação positiva após abandonar a fila preserva a fila limpa e o er
   setStations({ eventId, stations: null });
   await store.refreshStations();
   const snapshot = store.getSnapshot();
-  assert.equal(snapshot.stationStatus, 'error');
-  assert.equal(snapshot.stationError, 'unavailable');
+  assert.equal(snapshot.stationStatus, 'ready');
+  assert.equal(snapshot.stationError, 'stale');
+  assert.equal(snapshot.stations.length, 1);
   assert.equal(snapshot.queueStatus, 'idle');
   assert.equal(snapshot.experienceId, null);
   assert.equal(snapshot.queue, null);

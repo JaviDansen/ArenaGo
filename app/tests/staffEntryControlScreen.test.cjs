@@ -92,6 +92,43 @@ test('STAFF03-AUD-03: getDisableAffectedCount soma waitingCount e eventual chama
   assert.equal(pureEntrySections.getDisableAffectedCount(0, { id: CALL_1 }), 1);
 });
 
+test('HOMOL-04: chamada externa usa violeta aprovado e preserva acessibilidade e bloqueios', () => {
+  const flat = styles => Object.assign({}, ...styles.flat(Infinity).filter(Boolean));
+  const findCall = node => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === pureEntrySections.EntryActionButton && node.props.label === 'Chamar próximo') return node;
+    for (const child of [node.props?.children].flat(Infinity)) {
+      const found = findCall(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  let calls = 0;
+  const onCallNext = () => { calls += 1; };
+  for (const [canCall, disabled] of [[true, false], [false, false], [true, true]]) {
+    const card = pureEntrySections.EntryCurrentCallCard({
+      pendingCall: null, hasWaiting: true, externalQueueEnabled: true,
+      canCall, disabled, onCallNext,
+    });
+    const action = findCall(card);
+    assert.ok(action, 'card real deve oferecer a ação de chamada');
+    const button = pureEntrySections.EntryActionButton(action.props);
+    const blocked = disabled || !canCall;
+    assert.equal(button.props.accessibilityRole, 'button');
+    assert.equal(button.props.accessibilityLabel, 'Chamar próximo');
+    assert.equal(button.props.accessibilityState.disabled, blocked);
+    assert.equal(button.props.disabled, blocked);
+    assert.equal(flat(button.props.style({ pressed: false })).backgroundColor, '#b960f5');
+    assert.equal(flat(button.props.style({ pressed: false })).minHeight, 48);
+    assert.equal(flat(button.props.style({ pressed: true })).opacity, blocked ? 0.45 : 0.75);
+    const label = [button.props.children].flat(Infinity).find(child => child?.type === 'Text');
+    assert.equal(flat(label.props.style).color, '#090412');
+    assert.equal(button.props.onPress, blocked ? undefined : onCallNext);
+    if (!blocked) button.props.onPress();
+  }
+  assert.equal(calls, 1, 'callback preservado somente para a ação habilitada');
+});
+
 // ============================================================================
 // 2. Harness real React + React Test Renderer para StaffEntryControlRealScreen
 // ============================================================================
@@ -470,6 +507,35 @@ test('STAFF-03 tela Controle de Entrada: fila vazia, fila inativa, resumo e poll
   assert.equal(h.isDisabled('Chamar próximo'), true);
   assert.equal(h.isDisabled('Reativar fila externa'), false);
   h.unmount();
+});
+
+test('HOMOL-05 permanente: tela repete somente registro local e libera ações após reconhecimento', { skip }, async () => {
+  let failed = false, posts = 0, pendingCall = null;
+  const h = createEntryScreenHarness({
+    onGet: async () => buildState({ enabled: true, pendingCall,
+      waiting: pendingCall ? [] : [{ participationId: PART_1, displayName: 'Participante sintético', position: 1 }] }),
+    onPost: async route => {
+      assert.ok(route.endsWith('/call-next')); posts++;
+      pendingCall = { id: CALL_1, participationId: PART_1, displayName: 'Participante sintético', calledAt: AT };
+      return { eventId: EV_A, call: { id: CALL_1, participationId: PART_1, status: 'pending', calledAt: AT, resolvedAt: null },
+        participation: { id: PART_1, status: 'waiting', arenaEnteredAt: null, finishReason: null, externalQueueOrder: '1' }, requeued: false };
+    },
+    onPatch: () => assert.fail('PATCH inesperado'),
+    onSecureSet: (_, raw) => {
+      if (JSON.parse(raw).phase === 'terminal' && !failed) { failed = true; throw new Error('falha sintética'); }
+    },
+  });
+  try {
+    await h.mount(); await h.press('Chamar próximo');
+    assert.equal(posts, 1);
+    assert.equal(h.hasButton('Tentar salvar resultado local'), true);
+    assert.equal(h.isDisabled('Confirmar entrada'), true);
+    await h.press('Tentar salvar resultado local');
+    assert.equal(h.hasButton('Tentar salvar resultado local'), false);
+    for (const label of ['Confirmar entrada', 'Marcar ausência', 'Remover da fila']) assert.equal(h.isDisabled(label), false);
+    assert.equal(posts, 1);
+    assert.equal(h.getDeleteCalls(), 0);
+  } finally { await h.act(async () => h.unmount()); }
 });
 
 test('STAFF-03 tela Controle de Entrada: chamada destacada sem duplicidade, clique duplo e confirmação', { skip }, async () => {

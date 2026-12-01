@@ -514,6 +514,30 @@ test('STAFF-02: apresentação dos Estados A/B, ordem FIFO exata com linhas posi
   }
 });
 
+test('HOMOL-01 chamar próximo usa violeta local, contraste escuro e preserva bloqueio/pressionado', { skip }, async () => {
+  let response = { eventId: EV_A, experienceId: EXP_1, stationId: ST_1, availability: 'available',
+    canCall: true, waitingCount: 1, waiting: [{ queueEntryId: ENTRY_1, displayName: 'Ana', position: 1 }], pending: null };
+  const h = createStationHarness({ onGet: async () => response });
+  const flat = values => Object.assign({}, ...values.flat(Infinity).filter(Boolean));
+  try {
+    await h.mount();
+    const button = h.pressables('Chamar próximo')[0];
+    assert.equal(h.isDisabled('Chamar próximo'), false);
+    const normal = flat(button.props.style({ pressed: false }));
+    const pressed = flat(button.props.style({ pressed: true }));
+    assert.equal(normal.backgroundColor, '#b960f5');
+    assert.equal(normal.minHeight, 52);
+    assert.equal(pressed.opacity, 0.75);
+    assert.equal(flat(button.findByType('Text').props.style).color, '#090412');
+    assert.equal(typeof button.props.onPress, 'function');
+    response = { ...response, canCall: false };
+    await h.triggerPoll();
+    assert.equal(h.isDisabled('Chamar próximo'), true);
+    assert.equal(h.handler('Chamar próximo'), undefined);
+    assert.equal(flat(h.pressables('Chamar próximo')[0].props.style({ pressed: true })).opacity, 0.45);
+  } finally { h.dispose(); }
+});
+
 test('STAFF-02 + STAFF02-AUD-01/05: troca de estação/evento, stale/erro no indicador, verificação contextual 404 (200 vs 403/404/401/500), modal aberto e SecureStore', { skip }, async () => {
   const reqs = [];
   let postCount = 0;
