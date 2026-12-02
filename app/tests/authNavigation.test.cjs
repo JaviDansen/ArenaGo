@@ -365,7 +365,7 @@ test('ProfileScreen logout calls auth.logout once and leaves navigation to AuthS
   let logoutPromise;
   h.act(() => {
     const button = h.nodes.find(
-      (node) => node.type === 'Pressable' && textOf(node) === 'SAIR DA CONTA'
+      (node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Sair da conta'
     );
     assert.ok(button);
     logoutPromise = button.props.onPress();

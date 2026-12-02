@@ -512,7 +512,7 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
       };
     }
     if (name === '../../services/participationHistoryService') {
-      return { fetchPendingEvaluationHistoryItem: async () => null };
+      return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
     }
     if (name === '../../services/queueAlertService') {
       return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
@@ -527,11 +527,11 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
 
   const texts = nodes(tree).filter((n) => n.type === 'Text').map(textOf);
   assert.ok(
-    texts.some((t) => t.includes('A posição e a chamada são atualizadas automaticamente a cada 5 segundos.')),
+    texts.some((t) => t.includes('Sua posição e chamada são atualizadas automaticamente.')),
     'deve exibir a nota de atualização automática a cada 5 segundos'
   );
   assert.ok(
-    texts.some((t) => t.includes('Posição 3º')),
+    nodes(tree).some(n => n.props?.testID === 'arena-position-text' && textOf(n) === 'Posição 3º'),
     'deve exibir a posição do participante na fila interna'
   );
 });
@@ -600,7 +600,7 @@ test('RealArenaScreen (Cenário 8): useFocusEffect inicializa timer de 5s e limp
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -718,7 +718,7 @@ test('RealArenaScreen (Cenário 1): respostas fora de ordem entre gerações de 
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -824,7 +824,7 @@ test('RealArenaScreen (Cenário 2): atualização manual não sobrepõe com poll
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -940,7 +940,7 @@ test('RealArenaScreen (Cenário 3): resposta tardia após logout ou troca de par
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -1051,7 +1051,7 @@ test('RealArenaScreen (Cenários 9 e 10): falha temporária no polling preserva 
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -1160,13 +1160,18 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
-      if (name === '../../services/participationHistoryService') return {
+      if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
+    if (name === '../../services/participationHistoryService') return {
         fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
       };
       if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
       if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
       if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
       if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
+      if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
       return require(name);
     });
 
@@ -1197,68 +1202,18 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
   }
 });
 
-test('HomeFlowScreen (Cenário 9): ExternalQueueScreen exibe aviso discreto de conexão instável sem desmontar nem apagar posição', () => {
-  const participation = { source: 'server', status: 'waiting', eventId: 'event-x', externalQueue: { position: 7 } };
-
-  const auth = {
-    isAuthenticated: true, identityStatus: 'verified', isInitializing: false,
-    user: { id: 'participant-home' }, getSessionEpoch: () => 1, isIdentityVerified: () => true,
-    httpClient: { get() { assert.fail('Consulta HTTP inesperada na fila externa.'); } },
-  };
-
-  const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
-    if (name === 'react') {
-      return {
-        useContext: () => ({
-          participation,
-          status: 'ready',
-          syncStale: true, // Conexão instável durante polling
-          refreshParticipation: () => {},
-          syncCurrentParticipation: () => {},
-        }),
-        useEffect: () => {},
-        useRef: (val) => ({ current: val }),
-        useState: (initial) => [initial, () => {}],
-      };
-    }
-    if (name === '@react-navigation/native') return { useIsFocused: () => true };
-    if (name === 'react-native') {
-      return {
-        AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
-        Pressable: 'Pressable',
-        StyleSheet: { create: (s) => s },
-        Text: 'Text',
-        View: 'View',
-      };
-    }
-    if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
-    if (name === '../../components/ui') return createParticipantUiStubs();
-    if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
-    if (name === '../../context/AuthContext') return { useAuth: () => auth };
-    if (name === '../../services/participationHistoryService') return {
-      fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
-    };
-    if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
-    if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
-    if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
-    if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
-    return require(name);
-  });
-
-  const rendered = screen.exports.default({ navigation: {} });
-  assert.equal(rendered.type.name, 'ExternalQueueScreen');
-
-  const externalQueueElement = rendered.type(rendered.props);
-  const texts = nodes(externalQueueElement).filter((n) => n.type === 'Text').map(textOf);
-
-  // Posição deve estar presente e intacta
-  assert.ok(texts.some((t) => t.includes('Sua posição atual é 7º.')), 'posição deve permanecer visível');
-
-  // Aviso discreto de conexão instável deve ser exibido
-  assert.ok(
-    texts.some((t) => t.includes('Conexão instável. Exibindo as últimas informações confirmadas.')),
-    'deve exibir aviso discreto de conexão instável'
-  );
+test('HomeFlowScreen (Scenario 9): real effects preserve position and contextual synchronization recovery', async () => {
+  const { createExternalRig, waiting } = require('./helpers/externalQueueR01Harness.cjs');
+  const h = await createExternalRig({ syncStale: true });
+  try {
+    assert.equal(h.tree.root.findByProps({ accessibilityLabel: 'Posição 7 na fila' }).props.children.join(''), '7º');
+    assert.match(h.text(), /Evento real/);
+    assert.match(h.text(), /Conex\u00e3o inst\u00e1vel/);
+    assert.doesNotMatch(h.text(), new RegExp(waiting.eventId));
+    await h.retry();
+    assert.equal(h.refreshes, 1);
+    assert.equal(h.tree.root.findAllByType('RealArena').length, 0);
+  } finally { await h.dispose(); }
 });
 
 // ============================================================================
@@ -1398,7 +1353,7 @@ test('RealArenaScreen: atualizações sucessivas de posição NÃO recriam o tim
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return {
           createQueueAlertManager: () => ({
@@ -1539,13 +1494,18 @@ test('HomeFlowScreen: ExternalQueueScreen suspende polling ao perder foco e reto
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
-      if (name === '../../services/participationHistoryService') return {
+      if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
+    if (name === '../../services/participationHistoryService') return {
         fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
       };
       if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
       if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
       if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
       if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
+      if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
       return require(name);
     });
 
@@ -1711,7 +1671,7 @@ test('RealArenaScreen (P1 - Concorrência join vs syncSilent): consulta antiga p
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -1879,7 +1839,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager };
       }
@@ -2014,7 +1974,7 @@ test('RealArenaScreen (Regressão - Foco com Consulta Pendente): perda e recuper
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return {
           createQueueAlertManager: () => ({
@@ -2161,7 +2121,7 @@ function createArenaAuditRig({ initialRead } = {}) {
       createParticipationActionCoordinator: () => ({ finish: (...args) => finish(...args) }),
       describeParticipationActionError: error => error.message,
     };
-    if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+    if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
     if (name === '../../services/queueAlertService') return { createQueueAlertManager };
     return require(name);
   });
@@ -2230,12 +2190,16 @@ for (const outcome of ['resolve', 'reject']) {
         await operation;
         await h.flush();
         assert.equal(h.button('Sair da Arena').props.disabled, false);
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
         // Resultado da geração antiga é descartado; uma leitura atual reconcilia a tela.
         if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
         else assert.equal(h.button('Entrar na fila').props.disabled, false);
         assert.equal(h.timers, 1);
+        const readsBeforeTick = h.reads;
+        h.tick(); await h.flush();
+        assert.equal(h.reads, readsBeforeTick + 1, 'polling retoma após a operação antiga');
+        if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
+        else assert.equal(h.button('Entrar na fila').props.disabled, false);
       } finally { h.unmount(); }
     });
   }
@@ -2295,10 +2259,18 @@ for (const outcome of ['resolve', 'reject']) {
         if (returnBeforeSettlement) h.focus();
         if (outcome === 'resolve') pending.resolve(); else pending.reject(new Error('saída interrompida'));
         await operation; await h.flush();
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
         assert.equal(h.refreshes, outcome === 'resolve' ? 1 : 0);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
+        assert.equal(h.timers, 1, 'um único timer após recuperação do foco');
+        const readsBeforeTick = h.reads;
+        h.tick(); await h.flush();
+        if (outcome === 'resolve') {
+          assert.equal(h.reads, readsBeforeTick, 'participação finalizada não volta a consultar a fila');
+          assert.equal(h.refreshes, 1);
+        } else {
+          assert.equal(h.reads, readsBeforeTick + 1, 'falha libera o polling');
+          assert.equal(h.button('Sair da Arena').props.disabled, false);
+        }
       } finally { h.unmount(); }
     });
   }
@@ -2317,7 +2289,8 @@ test('auditoria P2: leitura anterior à suspensão não consome referência vál
     assert.equal(h.vibrations, 0);
     resumed.resolve(auditArena(auditCalled()));
     await h.flush();
-    assert.match(h.text(), /Dirija-se à estação: Estação 1/);
+    assert.match(h.text(), /Dirija-se à estação/);
+    assert.match(h.text(), /Estação 1/);
     assert.equal(h.vibrations, 0);
     h.read(() => Promise.resolve(auditArena(auditCalled(auditIds.nextCall))));
     h.tick(); await h.flush(); h.tick(); await h.flush();
@@ -2387,7 +2360,12 @@ test('auditoria P2: leitura bem-sucedida preserva erro de ação pertinente', as
     assert.match(h.text(), /ingresso não confirmado/);
     h.tick(); await h.flush();
     assert.match(h.text(), /ingresso não confirmado/);
-    await h.button('Atualizar fila e experiências').props.onPress(); await h.flush();
+    const retry = h.button('Tentar novamente');
+    assert.ok(retry, 'erro de ação oferece recuperação contextual');
+    assert.equal(retry.props.disabled, false);
+    const readsBeforeRetry = h.reads;
+    retry.props.onPress(); await h.flush();
+    assert.equal(h.reads, readsBeforeRetry + 1, 'recuperação executa nova leitura');
     assert.match(h.text(), /ingresso não confirmado/);
   } finally { h.unmount(); }
 });

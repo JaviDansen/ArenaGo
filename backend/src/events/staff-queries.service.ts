@@ -112,11 +112,25 @@ export class StaffQueriesService {
         ORDER BY e.id, s.id
       `);
       // O índice único parcial garante no máximo um pending por estação.
+      const queues = await tx.execute<{ experienceId: string; waitingCount: string } & Record<string, unknown>>(sql`
+        SELECT e.id AS "experienceId", count(q.id)::text AS "waitingCount"
+        FROM experiences e
+        LEFT JOIN queue_entries q ON q.experience_id=e.id AND q.event_id=e.event_id AND q.status='waiting'
+        WHERE e.event_id=${eventId}
+        GROUP BY e.id
+        ORDER BY e.id
+      `);
+      const experienceQueues = queues.rows.map(({ experienceId, waitingCount }) => {
+        if (!/^(0|[1-9]\d*)$/.test(waitingCount) || !Number.isSafeInteger(Number(waitingCount))) {
+          throw new Error("Contagem da fila Staff fora do contrato numérico seguro.");
+        }
+        return { experienceId, waitingCount: Number(waitingCount) };
+      });
       return { kind: "ok", eventId, stations: result.rows.map(row => ({
         id: row.id, experienceId: row.experienceId, label: row.label, availability: row.availability,
         pendingServiceSessionId: row.pendingServiceSessionId,
         pendingCalledAt: row.pendingCalledAtMs === null ? null : instant(row.pendingCalledAtMs),
-      })) };
+      })), experienceQueues };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 

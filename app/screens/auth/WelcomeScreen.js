@@ -1,5 +1,6 @@
+import participantColors from '../../theme/participantColors';
 import { StatusBar } from 'expo-status-bar';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground } from '../../components/ui/AuthBackground';
 import { Button } from '../../components/ui/Button';
@@ -17,9 +18,8 @@ export default function WelcomeScreen({ navigation }) {
         bounces={false}
       >
         <View style={styles.header}>
-          <Text style={styles.srOnly} accessibilityRole="header">
-            ArenaGO
-          </Text>
+          <Image source={require('../../assets/images/logo-arenago.png')} style={styles.logo}
+            resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel="ArenaGO" />
         </View>
 
         {/* Área central livre para valorizar a composição artística de fundo */}
@@ -28,15 +28,14 @@ export default function WelcomeScreen({ navigation }) {
         {/* Bloco editorial e ações principais na metade inferior */}
         <View style={styles.bottomSection}>
           <View style={styles.editorialBlock}>
-            <Text style={styles.kicker}>EXPERIÊNCIA OFICIAL</Text>
-            <Text style={styles.title}>Viva a experiência ArenaGO.</Text>
+            <Text style={styles.title} accessibilityRole="header">Sua próxima experiência começa aqui.</Text>
             <Text style={styles.subtitle}>
-              Entre nos eventos, acompanhe suas filas em tempo real e registre todo o seu histórico na arena.
+              Participe de eventos, acompanhe suas filas em tempo real e tenha seu histórico em um só lugar.
             </Text>
           </View>
 
           <View style={styles.actions}>
-            <Button
+            <Button palette={participantColors}
               title="Criar minha conta"
               variant="primary"
               size="lg"
@@ -46,7 +45,7 @@ export default function WelcomeScreen({ navigation }) {
               testID="welcome-register-button"
             />
 
-            <Button
+            <Button palette={participantColors}
               title="Já possuo uma conta"
               variant="secondary"
               size="lg"
@@ -75,19 +74,12 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
-  srOnly: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0,
-    overflow: 'hidden',
-  },
   header: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     paddingVertical: spacing.sm,
   },
+  logo: { width: 180, height: 60, maxWidth: '75%' },
   artworkStage: {
     flex: 1,
     minHeight: 120,
@@ -98,10 +90,6 @@ const styles = StyleSheet.create({
   },
   editorialBlock: {
     gap: spacing.sm,
-  },
-  kicker: {
-    ...typography.tag,
-    color: colors.brand.primaryLight,
   },
   title: {
     ...typography.hero,

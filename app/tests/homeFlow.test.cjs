@@ -20,6 +20,10 @@ function renderHomeFlow(participation, extra = {}) {
     };
     if (name === '@react-navigation/native') return { useIsFocused: () => false };
     if (name === '../../context/AuthContext') return { useAuth: () => null };
+    if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
     if (name === '../../services/participationHistoryService') return { fetchReturnEvaluationHistoryItem() { assert.fail('unexpected read'); } };
     if (name === 'react-native') return {
       Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: (styles) => styles },
@@ -38,6 +42,7 @@ function renderHomeFlow(participation, extra = {}) {
       return { __esModule: true, default: 'ArenaQueueScreen' };
     }
     if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
+    if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
     return require(name);
   });
   const rendered = screen.exports.default({ navigation });

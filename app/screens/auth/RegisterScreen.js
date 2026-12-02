@@ -1,3 +1,4 @@
+import participantColors from '../../theme/participantColors';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -14,7 +15,7 @@ import { AuthBackground } from '../../components/ui/AuthBackground';
 import { Button, MIN_TOUCH_TARGET } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { InputField } from '../../components/ui/InputField';
-import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { AuthBrandHeader } from './AuthBrandHeader';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { validateRegisterForm } from '../../utils/validation';
@@ -185,11 +186,10 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
   );
 
   return (
-    <AuthBackground variant="register" testID="register-background">
+    <AuthBackground variant="register" logoTopScrim testID="register-background">
       <StatusBar style="light" />
 
-      <ScreenHeader
-        title="ArenaGO"
+      <AuthBrandHeader
         onBack={() => navigation.goBack()}
         testID="register-header"
       />
@@ -216,7 +216,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
           {/* Superfície de formulário com contraste refinado sobre os inputs */}
           <View style={styles.formSurface}>
               {timeoutNotice ? (
-                <Card
+                <Card palette={participantColors}
                   variant="default"
                   padding={spacing.md}
                   style={styles.timeoutCard}
@@ -224,7 +224,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
                 >
                   <Text style={styles.timeoutTitle}>Resultado do cadastro não confirmado</Text>
                   <Text style={styles.timeoutText}>{timeoutNotice}</Text>
-                  <Button
+                  <Button palette={participantColors}
                     title="Verificar fazendo Login"
                     variant="secondary"
                     size="md"
@@ -238,7 +238,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
               ) : null}
 
               {formError ? (
-                <Card
+                <Card palette={participantColors}
                   variant="default"
                   padding={spacing.md}
                   style={styles.formErrorCard}
@@ -250,7 +250,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
                 </Card>
               ) : null}
 
-              <InputField
+              <InputField palette={participantColors}
                 label="Nome completo"
                 required
                 placeholder="Como quer ser chamado?"
@@ -271,7 +271,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
                 testID="register-name-input"
               />
 
-              <InputField
+              <InputField palette={participantColors}
                 label="E-mail"
                 required
                 placeholder="seu.email@exemplo.com"
@@ -293,7 +293,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
                 testID="register-email-input"
               />
 
-              <InputField
+              <InputField palette={participantColors}
                 label="Senha"
                 required
                 placeholder="Crie uma senha de acesso"
@@ -315,7 +315,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
                 testID="register-password-input"
               />
 
-              <InputField
+              <InputField palette={participantColors}
                 label="Confirmar senha"
                 required
                 placeholder="Digite a mesma senha novamente"
@@ -336,7 +336,7 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
                 testID="register-confirm-password-input"
               />
 
-              <Button
+              <Button palette={participantColors}
                 title={isSubmitting ? 'Criando sua conta...' : 'Criar minha conta'}
                 variant="primary"
                 size="lg"
@@ -398,7 +398,7 @@ const styles = StyleSheet.create({
   },
   kicker: {
     ...typography.tag,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     marginBottom: spacing.xxs,
   },
   title: {
@@ -432,7 +432,7 @@ const styles = StyleSheet.create({
   },
   visibilityButtonText: {
     ...typography.caption,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.bold,
   },
   formErrorCard: {
@@ -483,7 +483,7 @@ const styles = StyleSheet.create({
   },
   switchAuthText: {
     ...typography.body,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.bold,
     textAlign: 'center',
   },

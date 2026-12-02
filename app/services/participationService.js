@@ -1,6 +1,20 @@
 import { httpClient } from './httpClient';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PRECISE_UTC_INSTANT_RE = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const EXTERNAL_CALL_KEYS = new Set(['callId', 'participationId', 'eventId', 'kind', 'status', 'calledAt']);
+
 const empty = () => ({ userId: null, epoch: null, status: 'idle', participation: null, returnState: null, returnStateVersion: 0, demoParticipation: null, error: null, syncStale: false });
+
+function isValidUuid(value) {
+  return typeof value === 'string' && UUID_RE.test(value);
+}
+
+function isValidPreciseUtcInstant(value) {
+  if (typeof value !== 'string' || !PRECISE_UTC_INSTANT_RE.test(value)) return false;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 23) === value.slice(0, 23);
+}
 
 function validateReturnState(returned) {
   if (!returned || !Array.isArray(returned.pendingEvaluationParticipationIds) ||
@@ -8,6 +22,46 @@ function validateReturnState(returned) {
       !Object.prototype.hasOwnProperty.call(returned, 'recentFinalization')) {
     throw new Error('Resposta inválida de estado de retorno.');
   }
+}
+
+function isValidExternalEntryCall(call, participation) {
+  if (call === undefined || call === null) return true;
+  if (!call || typeof call !== 'object' || Array.isArray(call)) return false;
+  const keys = Object.keys(call);
+  if (keys.length !== EXTERNAL_CALL_KEYS.size || !keys.every((key) => EXTERNAL_CALL_KEYS.has(key))) {
+    return false;
+  }
+  if (participation.status !== 'waiting') return false;
+  if (!isValidUuid(call.callId) || !isValidUuid(call.participationId) || !isValidUuid(call.eventId)) {
+    return false;
+  }
+  if (call.participationId !== participation.id || call.eventId !== participation.eventId) {
+    return false;
+  }
+  if (call.kind !== 'external_entry' || call.status !== 'pending') return false;
+  return isValidPreciseUtcInstant(call.calledAt);
+}
+
+function isValidCurrentParticipationResponse(current) {
+  if (!current || !Object.prototype.hasOwnProperty.call(current, 'participation')) return false;
+  const participation = current.participation;
+  if (participation === null) return true;
+  if (!participation || typeof participation.id !== 'string' ||
+      typeof participation.eventId !== 'string' ||
+      !['waiting', 'active'].includes(participation.status)) {
+    return false;
+  }
+  if (participation.status === 'waiting' &&
+      (!Number.isSafeInteger(participation.externalQueue?.position) || participation.externalQueue.position < 1)) {
+    return false;
+  }
+  return isValidExternalEntryCall(participation.externalEntryCall, participation);
+}
+
+function externalCallSignature(participation) {
+  const call = participation?.externalEntryCall;
+  if (!call) return null;
+  return `${call.callId}:${call.status}:${call.calledAt}`;
 }
 
 export function createParticipationStore({ client = httpClient, getIdentity }) {
@@ -61,26 +115,35 @@ export function createParticipationStore({ client = httpClient, getIdentity }) {
     const identity = state.userId === null ? null : { userId: state.userId, epoch: state.epoch };
     if (!matches(identity)) return;
     const requestGeneration = ++generation;
-    publish({ ...state, status: 'loading', error: null, participation: null, returnState: null, demoParticipation: null });
+    publish({ ...state, status: 'loading', error: null, participation: null, returnState: null, demoParticipation: null, syncStale: false });
     try {
       const [current, returned] = await Promise.all([
         client.get('/participations/current', { auth: true }),
         client.get('/participations/return-state', { auth: true }),
       ]);
       if (requestGeneration !== generation || !matches(identity)) return;
-      const participation = current?.participation;
-      if (!current || !Object.prototype.hasOwnProperty.call(current, 'participation') ||
-          (participation !== null && (!participation || typeof participation.id !== 'string' ||
-            typeof participation.eventId !== 'string' || !['waiting', 'active'].includes(participation.status) ||
-            (participation.status === 'waiting' && (!Number.isSafeInteger(participation.externalQueue?.position) || participation.externalQueue.position < 1))))) {
+      if (!isValidCurrentParticipationResponse(current)) {
         throw new Error('Resposta inválida de participação.');
       }
+      const participation = current.participation;
       validateReturnState(returned);
       publish({ ...state, status: 'ready', participation, returnState: returned, returnStateVersion: requestGeneration, demoParticipation: null, error: null, syncStale: false });
     } catch (error) {
       if (requestGeneration !== generation || !matches(identity)) return;
-      publish({ ...state, status: 'error', participation: null, returnState: null, demoParticipation: null, syncStale: false,
-        error: error?.status === 401 || error?.status === 403 ? 'authorization' : error?.isNetworkError ? 'network' : 'unavailable' });
+      const isAuthorizationError = error?.status === 401 || error?.status === 403;
+      if (isAuthorizationError) {
+        generation += 1;
+        presentedReturnEvaluations.clear();
+      }
+      publish({
+        ...state,
+        status: 'error',
+        participation: null,
+        returnState: null,
+        demoParticipation: null,
+        syncStale: false,
+        error: isAuthorizationError ? 'authorization' : error?.isNetworkError ? 'network' : 'unavailable',
+      });
     }
   }
 
@@ -96,20 +159,23 @@ export function createParticipationStore({ client = httpClient, getIdentity }) {
         const current = await client.get('/participations/current', { auth: true });
         if (requestGeneration !== generation || !matches(identity)) return;
 
-        const participation = current?.participation;
-        if (!current || !Object.prototype.hasOwnProperty.call(current, 'participation') ||
-            (participation !== null && (!participation || typeof participation.id !== 'string' ||
-              typeof participation.eventId !== 'string' || !['waiting', 'active'].includes(participation.status) ||
-              (participation.status === 'waiting' && (!Number.isSafeInteger(participation.externalQueue?.position) || participation.externalQueue.position < 1))))) {
+        if (!isValidCurrentParticipationResponse(current)) {
+          if (!state.syncStale) {
+            publish({
+              ...state,
+              syncStale: true,
+            });
+          }
           return;
         }
+        const participation = current.participation;
 
         const prev = state.participation;
         let returned = state.returnState;
         let returnStateVersion = state.returnStateVersion;
         if (prev && participation === null) {
           // Publicação atômica: se esta leitura falhar, manter a participação confirmada
-          // e tentar reconciliar a transição novamente no próximo ciclo.
+          // (salvo em negativa 401/403) e tentar reconciliar a transição novamente no próximo ciclo.
           returned = await client.get('/participations/return-state', { auth: true });
           if (requestGeneration !== generation || !matches(identity)) return;
           validateReturnState(returned);
@@ -117,9 +183,13 @@ export function createParticipationStore({ client = httpClient, getIdentity }) {
           // posição não altera a versão nem o conjunto de avaliações consumidas.
           returnStateVersion = requestGeneration;
         }
-        const changed = !prev || prev.id !== participation?.id ||
-          prev.status !== participation?.status ||
-          prev.externalQueue?.position !== participation?.externalQueue?.position;
+        const changed = Boolean(prev) !== Boolean(participation)
+          || (Boolean(prev) && (
+            prev.id !== participation.id
+            || prev.status !== participation.status
+            || prev.externalQueue?.position !== participation.externalQueue?.position
+            || externalCallSignature(prev) !== externalCallSignature(participation)
+          ));
 
         if (changed || state.status !== 'ready' || state.syncStale) {
           publish({
@@ -132,9 +202,24 @@ export function createParticipationStore({ client = httpClient, getIdentity }) {
             syncStale: false,
           });
         }
-      } catch {
-        // Preserva o último estado válido se a conexão falhar e sinaliza instabilidade temporária
-        if (requestGeneration === generation && matches(identity) && state.participation && !state.syncStale) {
+      } catch (error) {
+        if (requestGeneration !== generation || !matches(identity)) return;
+        if (error?.status === 401 || error?.status === 403) {
+          generation += 1;
+          presentedReturnEvaluations.clear();
+          publish({
+            ...state,
+            status: 'error',
+            participation: null,
+            returnState: null,
+            demoParticipation: null,
+            syncStale: false,
+            error: 'authorization',
+          });
+          return;
+        }
+        // Falha transitória ou resposta inválida de retorno: preserva último estado confirmado e sinaliza syncStale.
+        if (!state.syncStale) {
           publish({
             ...state,
             syncStale: true,

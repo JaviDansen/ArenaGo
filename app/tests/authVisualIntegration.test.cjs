@@ -6,7 +6,7 @@ const {
 
 test('auth and questionnaire screens use the intended shared and welcome backgrounds', () => {
   const screens = [
-    ['screens/auth/WelcomeScreen.js', 'welcome-background', 'welcome-background.png'],
+    ['screens/auth/WelcomeScreen.js', 'welcome-background', 'welcome-art.png'],
     ['screens/auth/LoginScreen.js', 'login-background', 'shared-background.png'],
     ['screens/auth/RegisterScreen.js', 'register-background', 'shared-background.png'],
     ['screens/auth/ForgotPasswordScreen.js', 'forgot-password-background', 'shared-background.png'],
@@ -27,6 +27,40 @@ test('auth and questionnaire screens use the intended shared and welcome backgro
   assert.ok(edit.nodes.some((node) => node.props?.accessibilityRole === 'alert'));
 });
 
+test('welcome presents the participant brand and preserves both entry actions', () => {
+  const h = createHarness('screens/auth/WelcomeScreen.js');
+  assert.ok(h.nodes.some((node) => node.type === 'Image'
+    && node.props?.source?.uri?.endsWith('/logo-arenago.png')
+    && node.props?.accessibilityLabel === 'ArenaGO'));
+  assert.ok(h.nodes.some((node) => node.type === 'Text'
+    && textOf(node).includes('Sua próxima experiência começa aqui.')));
+  assert.ok(h.nodes.some((node) => node.type === 'Text'
+    && textOf(node).includes('Participe de eventos, acompanhe suas filas em tempo real')));
+  h.act(() => h.press('Criar minha conta'));
+  h.act(() => h.press('Já possuo uma conta'));
+  assert.deepEqual(h.navigationCalls.filter((call) => call.type === 'navigate').map((call) => call.name),
+    ['Register', 'Login']);
+});
+
+test('participant background stays visible through the bottom while welcome keeps its own shading', () => {
+  for (const [screen, id] of [
+    ['screens/auth/LoginScreen.js', 'login-background'],
+    ['screens/auth/RegisterScreen.js', 'register-background'],
+    ['screens/auth/ForgotPasswordScreen.js', 'forgot-password-background'],
+    ['screens/profile/ProfileQuestionnaireScreen.js', 'questionnaire-background'],
+  ]) {
+    const h = createHarness(screen);
+    const image = h.nodes.find((node) => node.props?.testID === `${id}-image`);
+    const bottom = h.nodes.find((node) => node.props?.testID === `${id}-overlay-bottom-end`);
+    assert.equal(image.props.resizeMode, 'cover');
+    assert.equal(image.props.style[1].opacity, 1);
+    assert.equal(bottom.props.style[1].opacity, 0);
+  }
+  const welcome = createHarness('screens/auth/WelcomeScreen.js');
+  const bottom = welcome.nodes.find((node) => node.props?.testID === 'welcome-background-overlay-bottom-end');
+  assert.equal(bottom.props.style[1].opacity, 0.55);
+});
+
 test('login and registration password controls preserve the entered values', () => {
   for (const [screen, inputId] of [
     ['screens/auth/LoginScreen.js', 'login-password-input'],
@@ -45,6 +79,44 @@ test('login and registration password controls preserve the entered values', () 
     h.act(() => h.press('Mostrar senha'));
     h.setFocused(false);
     assert.equal(input().props.secureTextEntry, true, `${screen}: password is hidden on blur`);
+  }
+});
+
+test('password recovery accepts an email while submission remains unavailable', () => {
+  const h = createHarness('screens/auth/ForgotPasswordScreen.js');
+  const input = () => h.nodes.find((node) => node.type === 'TextInput'
+    && node.props?.testID === 'forgot-password-email-input');
+  const submit = () => h.nodes.find((node) => node.type === 'Pressable'
+    && node.props?.testID === 'forgot-password-submit-button');
+  assert.ok(input());
+  h.act(() => input().props.onChangeText('pessoa@example.com'));
+  assert.equal(input().props.value, 'pessoa@example.com');
+  assert.equal(submit().props.disabled, true);
+  assert.equal(submit().props.onPress, undefined);
+  assert.ok(h.nodes.some((node) => node.type === 'Text'
+    && textOf(node).includes('A recuperação de senha ainda não está disponível.')));
+  assert.ok(h.nodes.some((node) => node.type === 'Pressable'
+    && node.props?.testID === 'forgot-password-return-button' && !node.props.disabled));
+});
+
+test('authentication headers share a centered logo and preserve the back action', () => {
+  for (const [screen, id] of [
+    ['LoginScreen', 'login-header'],
+    ['RegisterScreen', 'register-header'],
+    ['ForgotPasswordScreen', 'forgot-password-header'],
+  ]) {
+    const h = createHarness(`screens/auth/${screen}.js`);
+    assert.ok(h.nodes.some((node) => node.props?.testID === `${id.replace('-header', '-background')}-logo-scrim`));
+    const logo = h.nodes.find((node) => node.type === 'Image' && node.props?.testID === `${id}-logo`);
+    const overlay = h.nodes.find((node) => node.type === 'View' && node.props?.testID === `${id}-logo-container`);
+    assert.ok(logo?.props.source?.uri?.endsWith('/logo-arenago.png'));
+    assert.equal(logo.props.resizeMode, 'contain');
+    assert.equal(overlay.props.style.position, 'absolute');
+    assert.equal(overlay.props.style.left, 0);
+    assert.equal(overlay.props.style.right, 0);
+    assert.equal(overlay.props.pointerEvents, 'none');
+    h.act(() => h.press('Voltar'));
+    assert.ok(h.navigationCalls.some((call) => call.type === 'back'));
   }
 });
 

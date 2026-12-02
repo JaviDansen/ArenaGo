@@ -24,14 +24,14 @@ function harness({
   migrations?: typeof migrationRows;
   ready?: boolean;
   occupied?: boolean;
-  failAt?: string;
+  failAt?: string | string[];
 } = {}) {
   const env = { NODE_ENV: "test", DATABASE_URL: uri, DATABASE_DIRECT_URL: uri,
     EVENTS_TEST_DATABASE_URL: uri, DOTENV_CONFIG_PATH: "development.env", ...envOverrides };
   const calls: string[] = [];
   const fail = (step: string) => {
     calls.push(step);
-    if (step === failAt) throw new Error(`Driver interno: ${uri}`);
+    if (Array.isArray(failAt) ? failAt.includes(step) : step === failAt) throw new Error(`Driver interno: ${uri}`);
   };
   const hooks = adminEventOperationsTestHooks(async target => {
     assert.equal(target, uri);
@@ -143,5 +143,25 @@ for (const enabled of [undefined, "false"]) {
     await hooks.finish();
     assert.deepEqual(calls, ["pool", "connect", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
       "identity", "tables", "migrations", "initial", "ROLLBACK", "release", "end", "bootstrap", "cleanup"]);
+  });
+}
+
+for (const failAt of [["release", "end"], ["identity", "ROLLBACK", "release", "end"]]) {
+  test(`ADMIN-07 guarda preserva falhas simult?neas em ${failAt.join(", ")} e tenta todas as libera??es`, async () => {
+    const { hooks, calls } = harness({ failAt });
+    await assert.rejects(hooks.start, error => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.errors.length, failAt.length);
+      for (const item of error.errors) {
+        assert.ok(item instanceof Error);
+        assert.match(item.message, /SEGURAN\u00C7A BLOQUEADA/);
+        assert.equal(String(item).includes(secret), false);
+        assert.equal(item.cause, undefined);
+      }
+      return true;
+    });
+    await hooks.finish();
+    assert.deepEqual(calls.slice(-3), ["ROLLBACK", "release", "end"]);
+    assert.equal(calls.includes("bootstrap") || calls.includes("cleanup"), false);
   });
 }

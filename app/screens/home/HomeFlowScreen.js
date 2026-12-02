@@ -1,9 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { AuthBackground, Badge, Button, Card, ScreenHeader } from '../../components/ui';
+import { AuthBackground, Badge, Button, Card, LineIcon, ScreenHeader } from '../../components/ui';
 import { ParticipationContext } from '../../context/ParticipationContext';
 import ActiveArenaScreen from '../arena/ActiveArenaScreen';
 import RealArenaScreen from '../arena/RealArenaScreen';
@@ -11,11 +11,53 @@ import ArenaQueueScreen from '../arena/ArenaQueueScreen';
 import HomeScreen from './HomeScreen';
 import { useAuth } from '../../context/AuthContext';
 import { fetchReturnEvaluationHistoryItem } from '../../services/participationHistoryService';
+import { fetchWaitingEventName } from '../../utils/waitingEventName';
+import participantColors from '../../theme/participantColors';
+import { useHomeOverview } from './useHomeOverview';
 
 function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
   const { syncCurrentParticipation } = useContext(ParticipationContext) || {};
+  const auth = useAuth();
+  const userId = auth?.user?.id;
+  const client = auth?.httpClient;
+  const epoch = auth?.getSessionEpoch?.();
+  const verified = auth?.isAuthenticated === true && auth?.isIdentityVerified?.() === true;
+  const context = useRef(null);
+  const pendingNameReads = useRef(new Map());
+  const [eventName, setEventName] = useState(null);
+  const [nameAttempt, setNameAttempt] = useState(0);
+  const [nameError, setNameError] = useState(false);
+  const key = `${userId ?? ''}:${epoch ?? ''}:${participation.id}:${participation.eventId}`;
+  const displayedName = verified && eventName?.key === key && eventName.client === client ? eventName.name : null;
+  const called = participation.status === 'waiting' && participation.externalEntryCall?.status === 'pending'
+    && participation.externalEntryCall?.kind === 'external_entry'
+    && participation.externalEntryCall?.participationId === participation.id
+    && participation.externalEntryCall?.eventId === participation.eventId;
   const isFocused = useIsFocused();
+  context.current = { userId, client, epoch, verified, isFocused, status: participation.status,
+    participationId: participation.id, eventId: participation.eventId };
   const appStateRef = useRef(typeof AppState !== 'undefined' && AppState?.currentState ? AppState.currentState : 'active');
+
+  useEffect(() => {
+    if (!isFocused || participation.status !== 'waiting' || !verified || !client || !userId
+      || epoch == null || !participation.id || !participation.eventId) return undefined;
+    let active = true;
+    const controller = new AbortController();
+    const isCurrent = () => active && context.current?.verified && context.current.isFocused
+      && context.current.status === 'waiting' && context.current.userId === userId
+      && context.current.client === client && context.current.epoch === epoch
+      && auth.getSessionEpoch?.() === epoch && context.current.participationId === participation.id
+      && context.current.eventId === participation.eventId;
+    setNameError(false);
+    fetchWaitingEventName(client, participation.id, participation.eventId, {
+      expectedStatus: 'waiting', isCurrent, signal: controller.signal,
+      pendingReads: pendingNameReads.current, contextKey: key,
+    }).then(name => {
+      if (isCurrent() && name) setEventName({ key, client, name });
+    }).catch(() => { if (isCurrent()) setNameError(true); });
+    return () => { active = false; controller.abort(); };
+  }, [verified, client, userId, epoch, participation.id, participation.eventId, participation.status,
+    isFocused, key, nameAttempt]);
 
   useEffect(() => {
     if (typeof AppState?.addEventListener !== 'function') return;
@@ -47,7 +89,7 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
     <AuthBackground variant="login" overlayOpacity={0.68} testID="external-queue-background">
       <StatusBar style="light" />
       <ScreenHeader title="Fila do evento" showBack={false} />
-      <View style={styles.externalQueueContent}>
+      <ScrollView contentContainerStyle={styles.externalQueueContent}>
         {syncStale ? (
           <View style={styles.syncWarningBanner} accessibilityRole="alert">
             <Text style={styles.syncWarningText}>
@@ -55,23 +97,29 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
             </Text>
           </View>
         ) : null}
-        <Card variant="highlight" style={styles.externalQueueCard}>
-          <Badge label="AGUARDANDO NA FILA" variant="brand" />
-          <Text style={styles.externalQueueTitle}>Sua participação está confirmada</Text>
-          <Text style={styles.externalQueueText}>
-            {participation.externalQueue?.position
-              ? `Sua posição atual é ${participation.externalQueue.position}º.`
-              : 'Aguarde a chamada da equipe do evento.'}
-          </Text>
+        <Text style={styles.eventName} accessibilityRole="header">{displayedName || 'Evento indisponível'}</Text>
+        <Card palette={participantColors} variant="highlight" style={styles.externalQueueCard}>
+          <Badge palette={participantColors} label={called ? 'VOCÊ FOI CHAMADO' : 'AGUARDANDO NA FILA'} variant="brand" style={styles.queueBadge} />
+          {called ? <>
+            <LineIcon name="bell" size={28} color={participantColors.accent} style={styles.callIcon} />
+            <Text style={styles.calledTitle}>Chegou sua vez!</Text>
+            <Text style={styles.callInstruction}>Dirija-se à entrada do evento.</Text>
+            <Text style={styles.externalQueueText}>A equipe realizará a confirmação da sua entrada.</Text>
+          </> : <>
+            <Text style={styles.externalQueueTitle}>Sua posição na fila</Text>
+            {Number.isSafeInteger(participation.externalQueue?.position) && participation.externalQueue.position > 0
+              ? <Text style={styles.position} accessibilityLabel={`Posição ${participation.externalQueue.position} na fila`}>{participation.externalQueue.position}º</Text>
+              : <Text style={styles.externalQueueText}>Aguarde a chamada da equipe do evento.</Text>}
+          </>}
           <Text style={styles.externalQueueAutoUpdate}>
             {syncStale
               ? 'Tentando restabelecer conexão automaticamente...'
               : 'A posição na fila é atualizada automaticamente a cada 5 segundos.'}
           </Text>
-          <Text style={styles.externalQueueMeta}>Evento: {participation.eventId}</Text>
         </Card>
-        <Button title="Atualizar participação" variant="secondary" onPress={onRefresh} />
-      </View>
+        {syncStale || nameError ? <Button palette={participantColors} title="Tentar novamente" variant="secondary"
+          onPress={() => { if (syncStale && typeof onRefresh === 'function') onRefresh(); if (nameError) setNameAttempt(n => n + 1); }} /> : null}
+      </ScrollView>
     </AuthBackground>
   );
 }
@@ -106,7 +154,7 @@ export default function HomeFlowScreen({ navigation }) {
           if (!claimReturnEvaluation(returnState, returnStateVersion)) return;
           root.navigate('RealEvaluation', { participationId: item.participationId, historyItem: item });
         }
-        setReturnCheck({ returned: returnState, version: returnStateVersion, status: 'ready', unavailable: !item });
+        setReturnCheck({ returned: returnState, version: returnStateVersion, status: 'ready', unavailable: !item, item: item ?? null });
       }).catch(() => {
         if (isCurrent()) setReturnCheck({ returned: returnState, version: returnStateVersion, status: 'error' });
       });
@@ -115,6 +163,21 @@ export default function HomeFlowScreen({ navigation }) {
   }, [focused, participation, status, returnState, returnStateVersion, auth?.user?.id, auth?.httpClient, epoch,
     auth?.isAuthenticated, auth?.identityStatus, auth?.isInitializing,
     canPresentReturnEvaluation, claimReturnEvaluation, navigation]);
+
+  const visibleReturnState = returnCheck && returnState && returnCheck.returned === returnState && returnCheck.version === returnStateVersion
+    && returnCheck.unavailable ? { ...returnState, pendingEvaluationParticipationIds:
+      returnState.pendingEvaluationParticipationIds.filter(id => id !== returnState.recentFinalization?.participationId) }
+    : returnState;
+  // Leitura já confirmada pela retomada C-04/D09 nesta versão do retorno: a Home a reaproveita.
+  const knownPending = returnCheck?.item && returnCheck.returned === returnState && returnCheck.version === returnStateVersion
+    ? { version: returnStateVersion, participationId: returnCheck.item.participationId, item: returnCheck.item } : null;
+  const returnCheckPending = Boolean(canPresentReturnEvaluation?.(returnState, returnStateVersion))
+    && (!returnCheck || returnCheck.returned !== returnState || returnCheck.version !== returnStateVersion
+      || returnCheck.status === 'loading');
+  const overview = useHomeOverview({
+    auth, enabled: status === 'ready' && !participation, focused,
+    returnState: visibleReturnState, returnStateVersion, knownPending, pendingDeferred: returnCheckPending,
+  });
 
   if (status === 'loading') {
     return <HomeScreen mode="loading" />;
@@ -144,11 +207,7 @@ export default function HomeFlowScreen({ navigation }) {
         message="Não foi possível confirmar a avaliação da participação encerrada. Tente novamente."
         onRetry={refreshParticipation} />;
     }
-    const visibleReturnState = returnCheck && returnState && returnCheck.returned === returnState && returnCheck.version === returnStateVersion
-      && returnCheck.unavailable ? { ...returnState, pendingEvaluationParticipationIds:
-        returnState.pendingEvaluationParticipationIds.filter(id => id !== returnState.recentFinalization?.participationId) }
-      : returnState;
-    return <HomeScreen navigation={navigation} returnState={visibleReturnState} />;
+    return <HomeScreen navigation={navigation} returnState={visibleReturnState} overview={overview} />;
   }
 
   if (participation.status === 'waiting') {
@@ -164,9 +223,11 @@ export default function HomeFlowScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   externalQueueContent: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 52,
   },
   syncWarningBanner: {
     backgroundColor: '#2D2013',
@@ -185,23 +246,37 @@ const styles = StyleSheet.create({
   },
   externalQueueCard: {
     marginBottom: 20,
+    borderColor: participantColors.primary,
+    minHeight: 336,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 28,
   },
+  queueBadge: { alignSelf: 'center' },
+  eventName: { color: '#FFFFFF', fontSize: 22, fontWeight: '700', marginBottom: 16, textAlign: 'center' },
+  position: { color: participantColors.accent, fontSize: 78, lineHeight: 94, fontWeight: '800', textAlign: 'center', marginTop: 18 },
+  callIcon: { alignSelf: 'center', marginTop: 16 },
+  calledTitle: { color: participantColors.accent, fontSize: 24, fontWeight: '700', textAlign: 'center', marginTop: 8 },
+  callInstruction: { color: '#FFFFFF', fontSize: 16, textAlign: 'center', marginTop: 12 },
   externalQueueTitle: {
     color: '#FFFFFF',
     fontSize: 22,
     fontWeight: '700',
-    marginTop: 18,
+    marginTop: 24,
+    textAlign: 'center',
   },
   externalQueueText: {
     color: '#A0A0B8',
     fontSize: 16,
     lineHeight: 23,
     marginTop: 10,
+    textAlign: 'center',
   },
   externalQueueAutoUpdate: {
     color: '#8282A8',
     fontSize: 13,
-    marginTop: 8,
+    marginTop: 22,
+    textAlign: 'center',
   },
   externalQueueMeta: {
     color: '#A0A0B8',

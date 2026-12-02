@@ -116,34 +116,47 @@ async function verify(client: PreflightClient, role: string, expected: ReturnTyp
 }
 
 async function preflight(pool: PreflightPool, role: string, expected: ReturnType<typeof checkoutMigrations>) {
+  const errors: unknown[] = [];
   try {
     let client: PreflightClient;
     try {
       client = await pool.connect();
     } catch {
-      throw blocked("Não foi possível conectar para pré-verificar o PostgreSQL dedicado.");
+      throw blocked("N?o foi poss?vel conectar para pr?-verificar o PostgreSQL dedicado.");
     }
     try {
-      await query(client, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", "abertura da transação somente leitura");
+      await query(client, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", "abertura da transa??o somente leitura");
       try {
         await verify(client, role, expected);
+      } catch (error) {
+        errors.push(error);
       } finally {
-        await query(client, "ROLLBACK", "encerramento da transação somente leitura");
+        try {
+          await query(client, "ROLLBACK", "encerramento da transa??o somente leitura");
+        } catch (error) {
+          errors.push(error);
+        }
       }
+    } catch (error) {
+      errors.push(error);
     } finally {
       try {
         client.release();
       } catch {
-        throw blocked("Falha ao liberar a conexão de pré-verificação.");
+        errors.push(blocked("Falha ao liberar a conex?o de pr?-verifica??o."));
       }
     }
+  } catch (error) {
+    errors.push(error);
   } finally {
     try {
       await pool.end();
     } catch {
-      throw blocked("Falha ao encerrar o pool de pré-verificação.");
+      errors.push(blocked("Falha ao encerrar o pool de pr?-verifica??o."));
     }
   }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, "[SEGURAN?A BLOQUEADA] Falhas na pr?-verifica??o e na libera??o de recursos.");
 }
 
 export function adminEventOperationsTestHooks(

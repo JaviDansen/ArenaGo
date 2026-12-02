@@ -1,21 +1,17 @@
+﻿import { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground } from '../../components/ui/AuthBackground';
-import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { ScreenHeader } from '../../components/ui/ScreenHeader';
-import { colors, spacing, typography } from '../../theme';
+import { InputField } from '../../components/ui/InputField';
+import { AuthBrandHeader } from './AuthBrandHeader';
+import { colors, radii, spacing, typography } from '../../theme';
+import participantColors from '../../theme/participantColors';
 
-// =============================================================================
-// ESTRUTURA PROVISÓRIA (TASK 2 / UI-02.4 / UI-02A):
-// A recuperação de senha real depende de integração futura de backend e serviço
-// de mensageria. Esta tela aplica o Design System oficial mantendo explícita
-// a indisponibilidade atual do envio de e-mail, sem simular envio ou exibir
-// confirmação falsa.
-// =============================================================================
 export default function ForgotPasswordScreen({ navigation }) {
+  const [email, setEmail] = useState('');
+
   function handleReturnToLogin() {
     if (navigation && typeof navigation.goBack === 'function') {
       navigation.goBack();
@@ -25,125 +21,74 @@ export default function ForgotPasswordScreen({ navigation }) {
   }
 
   return (
-    <AuthBackground variant="forgotPassword" testID="forgot-password-background">
+    <AuthBackground variant="forgotPassword" logoTopScrim testID="forgot-password-background">
       <StatusBar style="light" />
-
-      <ScreenHeader
-        title="ArenaGO"
-        onBack={handleReturnToLogin}
-        testID="forgot-password-header"
-      />
-
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.mainSection}>
-          <View style={styles.heroHeader}>
-            <Text style={styles.kicker}>RECUPERAÇÃO DE ACESSO</Text>
-            <Text style={styles.title}>Recuperar acesso</Text>
-            <Text style={styles.subtitle}>
-              A redefinição automática de senha estará disponível em uma próxima etapa do projeto.
-            </Text>
+      <AuthBrandHeader onBack={handleReturnToLogin} testID="forgot-password-header" />
+      <KeyboardAvoidingView style={styles.keyboardView} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          {/* Aviso temporário: remover quando a recuperação estiver disponível. */}
+          <View style={styles.notice} accessibilityRole="alert">
+            <Text style={styles.noticeText}>Em construção — A recuperação de senha ainda não está disponível.</Text>
           </View>
 
-          <Card
-            variant="elevated"
-            padding={spacing.xl}
-            style={styles.statusCard}
-            testID="forgot-password-status-card"
-          >
-            <Badge
-              label="EM CONSTRUÇÃO"
-              variant="warning"
-              size="md"
-              style={styles.statusBadge}
-            />
-            <Text style={styles.cardTitle}>
-              Recuperação por e-mail indisponível nesta versão
+          <View style={styles.mainSection}>
+            <View style={styles.lockCircle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <View style={styles.lockShackle} />
+              <View style={styles.lockBody}><View style={styles.lockKeyhole} /></View>
+            </View>
+            <Text style={styles.title} accessibilityRole="header">Esqueceu sua senha?</Text>
+            <Text style={styles.subtitle}>
+              Informe seu e-mail para receber instruções de recuperação de senha.
             </Text>
-            <Text style={styles.cardText}>
-              O envio de instruções de recuperação será habilitado assim que o serviço de redefinição estiver integrado ao servidor.
-            </Text>
-            <View style={styles.cardDivider} />
-            <Text style={styles.cardHint}>
-              Caso precise de auxílio imediato durante o evento, procure a equipe de atendimento presencial na ArenaGO.
-            </Text>
-          </Card>
-        </View>
-
-        <Button
-          title="Voltar para o Login"
-          variant="primary"
-          size="lg"
-          fullWidth
-          onPress={handleReturnToLogin}
-          accessibilityLabel="Voltar para o Login"
-          testID="forgot-password-return-button"
-        />
-      </ScrollView>
+            <InputField palette={participantColors} label="E-mail" required
+              placeholder="seu.email@exemplo.com" value={email} onChangeText={setEmail}
+              keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
+              textContentType="emailAddress" testID="forgot-password-email-input" />
+            <Button palette={participantColors} title="Enviar instruções" variant="primary"
+              size="lg" disabled textStyle={styles.disabledSubmitText} testID="forgot-password-submit-button" />
+            <Button palette={participantColors} title="Voltar para o login" variant="ghost"
+              size="lg" onPress={handleReturnToLogin} textStyle={styles.returnText}
+              accessibilityLabel="Voltar para o login" testID="forgot-password-return-button" />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </AuthBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
+  keyboardView: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'space-between',
     paddingHorizontal: spacing.layout.screenPaddingHorizontal,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
   },
-  mainSection: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingVertical: spacing.sm,
+  notice: {
+    backgroundColor: colors.semantic.warningBg,
+    borderColor: colors.semantic.warning,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    padding: spacing.md,
   },
-  heroHeader: {
-    marginBottom: spacing.lg,
-    gap: spacing.xxs,
+  noticeText: { ...typography.bodySmall, color: colors.semantic.warning },
+  mainSection: { flexGrow: 1, paddingTop: spacing.xxxl, paddingBottom: spacing.xl },
+  lockCircle: {
+    width: 64, height: 64, borderRadius: 32, backgroundColor: participantColors.selected,
+    alignItems: 'center', justifyContent: 'center', marginBottom: spacing.lg,
   },
-  kicker: {
-    ...typography.tag,
-    color: colors.brand.primaryLight,
-    marginBottom: spacing.xxs,
+  lockShackle: {
+    width: 20, height: 15, borderWidth: 2, borderColor: participantColors.accent,
+    borderTopLeftRadius: 10, borderTopRightRadius: 10, borderBottomWidth: 0, marginBottom: -2,
   },
-  title: {
-    ...typography.hero,
-    color: colors.text.primary,
+  lockBody: {
+    width: 28, height: 21, borderWidth: 2, borderColor: participantColors.accent,
+    borderRadius: 4, alignItems: 'center', justifyContent: 'center',
   },
-  subtitle: {
-    ...typography.body,
-    color: colors.text.secondary,
-  },
-  statusCard: {
-    backgroundColor: 'rgba(11, 11, 18, 0.86)',
-    borderColor: colors.border.glass,
-    gap: spacing.md,
-  },
-  statusBadge: {
-    marginBottom: spacing.xxs,
-  },
-  cardTitle: {
-    ...typography.titleMedium,
-    color: colors.text.primary,
-  },
-  cardText: {
-    ...typography.body,
-    color: colors.text.secondary,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: colors.border.subtle,
-    marginVertical: spacing.xxs,
-  },
-  cardHint: {
-    ...typography.bodySmall,
-    color: colors.text.muted,
-  },
+  lockKeyhole: { width: 3, height: 7, borderRadius: 2, backgroundColor: participantColors.accent },
+  title: { ...typography.hero, color: colors.text.primary, marginBottom: spacing.xs },
+  subtitle: { ...typography.body, color: colors.text.secondary, marginBottom: spacing.xl },
+  disabledSubmitText: { color: colors.text.primary },
+  returnText: { color: participantColors.accent },
 });

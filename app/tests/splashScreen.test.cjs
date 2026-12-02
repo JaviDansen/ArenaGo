@@ -104,6 +104,10 @@ function createResolver(overrides = {}) {
             start: (cb) => { if (cb) cb({ finished: true }); },
             stop: () => {},
           }),
+          sequence: (anims) => ({
+            start: (cb) => { if (cb) cb({ finished: true }); },
+            stop: () => {},
+          }),
           View: (props) => ({ type: 'Animated.View', props }),
         },
         Easing: {
@@ -482,9 +486,9 @@ test('SPLASH-01 (7): Sincronização do estado de prontidão com inicialização
 });
 
 // ---------------------------------------------------------------------------
-// 8. Duração total de 2.500 ms no cenário padrão (700ms entrada, 1500ms sustentação, 300ms saída)
+// 8. Duração total de 1.600 ms no cenário padrão
 // ---------------------------------------------------------------------------
-test('SPLASH-01 (8): Duração total de 2.500 ms no cenário padrão (700ms entrada, 1500ms sustentação, 300ms saída)', () => {
+test('SPLASH-01 (8): Duração total de 1.600 ms no cenário padrão', () => {
   const animatedSplashExports = loadModule(
     'screens/splash/AnimatedSplashScreen.js',
     createResolver()
@@ -493,26 +497,29 @@ test('SPLASH-01 (8): Duração total de 2.500 ms no cenário padrão (700ms entr
   const { ANIMATION_DEFAULTS } = animatedSplashExports;
   assert.ok(ANIMATION_DEFAULTS, 'ANIMATION_DEFAULTS deve ser exportado');
 
-  assert.equal(ANIMATION_DEFAULTS.INTRO_DURATION_MS, 700, 'Entrada deve ter 700 ms');
-  assert.equal(ANIMATION_DEFAULTS.HOLD_DURATION_MS, 1500, 'Sustentação estável deve ter 1.500 ms');
+  assert.equal(ANIMATION_DEFAULTS.INTRO_DURATION_MS, 1200, 'Entrada deve ter 1.200 ms');
+  assert.equal(ANIMATION_DEFAULTS.HOLD_DURATION_MS, 100, 'Sustentação estável deve ter 100 ms');
   assert.equal(ANIMATION_DEFAULTS.FADE_DURATION_MS, 300, 'Saída suave deve ter 300 ms');
 
-  // Soma exata: 700 + 1500 + 300 = 2500 ms
+  // Soma exata: 1200 + 100 + 300 = 1600 ms
   assert.equal(
     ANIMATION_DEFAULTS.INTRO_DURATION_MS +
       ANIMATION_DEFAULTS.HOLD_DURATION_MS +
       ANIMATION_DEFAULTS.FADE_DURATION_MS,
-    2500,
-    'Soma dos tempos das três etapas deve ser exatamente 2.500 ms'
+    1600,
+    'Soma dos tempos das três etapas deve ser exatamente 1.600 ms'
   );
-  assert.equal(ANIMATION_DEFAULTS.TARGET_TOTAL_DURATION_MS, 2500, 'TARGET_TOTAL_DURATION_MS deve ser 2500 ms');
-  assert.equal(ANIMATION_DEFAULTS.MIN_DISPLAY_TIME_MS, 2200, 'MIN_DISPLAY_TIME_MS deve ser 2200 ms (700 + 1500)');
+  assert.equal(ANIMATION_DEFAULTS.TARGET_TOTAL_DURATION_MS, 1600);
+  assert.equal(ANIMATION_DEFAULTS.MIN_DISPLAY_TIME_MS, 1300);
+  assert.equal(ANIMATION_DEFAULTS.SCALE_START, 0.65);
+  assert.equal(ANIMATION_DEFAULTS.SCALE_PEAK, 1.1);
+  assert.equal(ANIMATION_DEFAULTS.SCALE_END, 1);
 });
 
 // ---------------------------------------------------------------------------
-// 9. Nenhuma saída antes do tempo mínimo (2.200 ms)
+// 9. Nenhuma saída antes do término da entrada e da permanência
 // ---------------------------------------------------------------------------
-test('SPLASH-01 (9): Nenhuma saída antes do tempo mínimo (2.200 ms)', () => {
+test('SPLASH-01 (9): Nenhuma saída antes do tempo mínimo (1.300 ms)', () => {
   const animatedSplashExports = loadModule(
     'screens/splash/AnimatedSplashScreen.js',
     createResolver()
@@ -520,13 +527,12 @@ test('SPLASH-01 (9): Nenhuma saída antes do tempo mínimo (2.200 ms)', () => {
 
   const { ANIMATION_DEFAULTS } = animatedSplashExports;
 
-  // Tempo mínimo antes de iniciar a transição de saída (700ms intro + 1500ms hold)
+  // Tempo mínimo antes de iniciar a transição de saída
   const minTime = ANIMATION_DEFAULTS.INTRO_DURATION_MS + ANIMATION_DEFAULTS.HOLD_DURATION_MS;
-  assert.equal(minTime, 2200, 'Tempo mínimo de exibição antes da saída deve ser 2.200 ms');
+  assert.equal(minTime, 1300, 'Tempo mínimo de exibição antes da saída deve ser 1.300 ms');
 
-  // O intervalo aceito de tolerância total é entre 2.0s e 3.0s
-  assert.ok(ANIMATION_DEFAULTS.TARGET_TOTAL_DURATION_MS >= 2000, 'Duração total deve ser >= 2,0s');
-  assert.ok(ANIMATION_DEFAULTS.TARGET_TOTAL_DURATION_MS <= 3000, 'Duração total deve ser <= 3,0s');
+  assert.ok(ANIMATION_DEFAULTS.TARGET_TOTAL_DURATION_MS >= 1500, 'Duração total deve ser >= 1,5s');
+  assert.ok(ANIMATION_DEFAULTS.TARGET_TOTAL_DURATION_MS <= 1800, 'Duração total deve ser <= 1,8s');
 });
 
 // ---------------------------------------------------------------------------

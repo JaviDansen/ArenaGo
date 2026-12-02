@@ -64,7 +64,7 @@ test('editing loads every field, saves the complete authenticated payload once a
   });
   const profile = createHarness('screens/profile/ProfileScreen.js', { authContext: auth });
   await settle(profile);
-  profile.act(() => profile.press('Editar dados do questionário'));
+  profile.act(() => profile.press('Editar questionário'));
   assert.equal(profile.navigationCalls[0].params.mode, 'edit');
   profile.setFocused(false);
 
@@ -127,7 +127,8 @@ test('editing loads every field, saves the complete authenticated payload once a
   await settle(profile);
   assert.ok(texts(profile).includes('Questionário atualizado com sucesso.'));
   assert.ok(texts(profile).includes('Feminino'));
-  assert.ok(texts(profile).includes('Valorant, Roblox'));
+  assert.ok(texts(profile).includes('Valorant'));
+  assert.ok(texts(profile).includes('Roblox'));
   assert.ok(texts(profile).includes('Não tenho interesse.'));
   assert.ok(texts(profile).includes('2') && texts(profile).includes('1h 15min'));
   assert.equal(requests.filter(request => request.path === '/profile').length, 2);
@@ -258,7 +259,8 @@ test('Profile retries partial loading errors without falling back to demo answer
   fail = false;
   h.act(() => h.press('Tentar carregar perfil novamente'));
   await settle(h);
-  assert.ok(texts(h).includes('Roblox, Valorant'));
+  assert.ok(texts(h).includes('Roblox'));
+  assert.ok(texts(h).includes('Valorant'));
   assert.ok(!h.nodes.some(node => node.props.accessibilityRole === 'alert'));
 });
 
@@ -310,7 +312,8 @@ test('Profile discards old account and old focus responses, and clears personal 
   assert.ok(!texts(h).includes('Nome antigo'));
   h.setAuthContext({ isAuthenticated: false, user: null, httpClient: client });
   assert.ok(!texts(h).includes('Bruno atualizado'));
-  assert.ok(!texts(h).includes('Roblox, Valorant'));
+  assert.ok(!texts(h).includes('Roblox'));
+  assert.ok(!texts(h).includes('Valorant'));
 });
 
 test('edit rejects old GET and PUT results after a new session for the same user', async () => {

@@ -56,6 +56,10 @@ function renderParticipationCard(props) {
   const card = loadModule('components/ParticipationCard.js', (name) => {
     if (name === 'react-native') return reactNative;
     if (name === '../theme') return designTheme;
+    if (name === './ui/LineIcon') return loadModule('components/ui/LineIcon.js', dep => {
+      if (dep === 'react-native') return reactNative;
+      return require(dep);
+    }).exports;
     if (name === '../../utils/evaluation') return loadModule('utils/evaluation.js', require).exports;
     return require(name);
   });
@@ -225,4 +229,19 @@ test('ParticipationCard becomes a button only when onPress is provided', () => {
   assert.equal(card.props.disabled, false);
   assert.equal(card.props.onPress, onPress);
   assert.equal(card.props.accessibilityRole, 'button');
+});
+
+test('VISUAL-R01: real and demonstrative cards preserve the same data and accessible action', () => {
+  for (const participantVisual of [false, true]) {
+    let presses = 0;
+    const card = renderParticipationCard({ participation: finished, participantVisual, onPress: () => { presses += 1; } });
+    assert.equal(card.props.accessibilityRole, 'button');
+    assert.ok(card.props.accessibilityLabel.includes(finished.event.name));
+    assert.equal(card.props.disabled, false);
+    card.props.onPress(); assert.equal(presses, 1);
+    assert.ok(textOf(card).includes(finished.event.name));
+    assert.ok(textOf(card).includes('Permanência:'));
+    const icons = nodes(card).filter(n => typeof n.type === 'function' && n.type.name === 'LineIcon');
+    assert.equal(icons.length, participantVisual ? 2 : 0);
+  }
 });

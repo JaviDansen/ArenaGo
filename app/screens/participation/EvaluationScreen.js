@@ -2,9 +2,10 @@ import { StatusBar } from 'expo-status-bar';
 import { useContext, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { AuthBackground, Badge, Button, Card, InputField } from '../../components/ui';
+import { AuthBackground, Badge, Button, Card, InputField, ScreenHeader } from '../../components/ui';
 import { ParticipationContext } from '../../context/ParticipationContext';
 import { colors, spacing, typography } from '../../theme';
+import participantColors from '../../theme/participantColors';
 
 export default function EvaluationScreen({ navigation, real = false, onSubmit, onLater,
   submitting = false, error = null, pendingIntent = false, onRetry }) {
@@ -38,16 +39,16 @@ export default function EvaluationScreen({ navigation, real = false, onSubmit, o
   return (
     <AuthBackground variant="login" overlayOpacity={0.68} testID="evaluation-background">
       <StatusBar style="light" />
+      <ScreenHeader title="Avaliar evento" onBack={() => navigation.goBack()} testID="evaluation-header" />
       <ScrollView
         contentContainerStyle={styles.content}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Badge label={real ? 'AVALIAÇÃO DE EVENTO' : 'MODO DEMONSTRAÇÃO'} variant={real ? 'brand' : 'default'} />
+        <Badge palette={participantColors} label={real ? 'AVALIAÇÃO DE EVENTO' : 'MODO DEMONSTRAÇÃO'} variant={real ? 'brand' : 'default'} />
         <Text style={styles.title}>Participação Finalizada</Text>
-        {real ? <Text style={styles.description}>Esta avaliação será enviada ao ArenaGo.</Text>
-          : <Text style={styles.description}>Esta avaliação de demonstração não será enviada ao servidor.</Text>}
+        {!real ? <Text style={styles.description}>Esta avaliação de demonstração não será enviada ao servidor.</Text> : null}
         {error ? (
           <View style={styles.errorCard} accessibilityRole="alert">
             <Badge label="NÃO FOI POSSÍVEL ENVIAR" variant="danger" />
@@ -55,7 +56,7 @@ export default function EvaluationScreen({ navigation, real = false, onSubmit, o
           </View>
         ) : null}
 
-        <Card variant="highlight" style={styles.formCard}>
+        <Card palette={participantColors} variant="highlight" style={styles.formCard}>
           <Text style={styles.message}>Obrigado por participar!</Text>
           <Text style={styles.prompt}>Como foi sua experiência?</Text>
           <View style={styles.stars}>
@@ -86,6 +87,7 @@ export default function EvaluationScreen({ navigation, real = false, onSubmit, o
             testID="evaluation-comment"
           />
           <Button
+            palette={participantColors}
             title={submitting ? 'Enviando...' : 'Enviar avaliação'}
             variant="primary"
             onPress={handleSubmitEvaluation}

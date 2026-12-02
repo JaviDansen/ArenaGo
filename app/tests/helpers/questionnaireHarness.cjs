@@ -31,6 +31,15 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
   });
   const module = { exports: {} };
   const wrappedRequire = (id) => {
+    if (typeof id === 'string' && /(?:^|\/)theme\/participantColors(?:\.js)?$/.test(id)) {
+      return loadModule('theme/participantColors.js', require).exports;
+    }
+    // Metro resolve este asset como recurso nativo; Node não deve interpretar PNG como JS.
+    if (['screens/arena/RealArenaScreen.js', 'screens/home/HomeScreen.js', 'screens/participation/ParticipationsRealScreen.js'].includes(relativePath.replace(/\\/g, '/'))
+      && id === '../../assets/images/logo-arenago.png') {
+      readFileSync(path.resolve(path.dirname(filename), id));
+      return { uri: id };
+    }
     try {
       return requireModule ? requireModule(id) : require(id);
     } catch (err) {
@@ -117,6 +126,7 @@ function createParticipantUiStubs() {
       { type: 'TextInput', props: { ...props, value, onChangeText } },
       error ? text(error, { accessibilityRole: 'alert' }) : null,
     ]),
+    LineIcon: ({ name, color, size, ...props }) => view(null, { ...props, iconName: name, color, size }),
     ScreenHeader: ({ title, subtitle, onBack, showBack = true, ...props }) => view([
       showBack && onBack ? {
         type: 'Pressable',
@@ -319,6 +329,7 @@ function createHarness(relativePath, options = {}) {
   native.AppState = { currentState: 'active', addEventListener(_event, listener) {
     appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) };
   } };
+  native.Alert = { alert: (...args) => options.onAlert?.(...args) };
   native.Clipboard = { setString: value => options.copyToClipboard?.(value) };
   native.Keyboard = { dismiss() {} };
   native.StyleSheet = {
@@ -350,6 +361,7 @@ function createHarness(relativePath, options = {}) {
     goBack() { assert.equal(insideUpdater, false); navigationCalls.push({ type: 'back' }); },
     replace(name) { assert.equal(insideUpdater, false); navigationCalls.push({ type: 'replace', name }); },
   };
+  if (options.canGoBack !== undefined) navigation.canGoBack = () => options.canGoBack;
   if (!options.fallbackNavigation) navigation.reset = (payload) => {
     assert.equal(insideUpdater, false);
     navigationCalls.push({ type: 'reset', payload });
