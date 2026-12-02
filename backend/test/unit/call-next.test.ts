@@ -8,10 +8,102 @@ import * as schema from "../../src/database/schema";
 import { CALL_NEXT_OPERATION, CallNextIntegrityError, CallNextService, createCallNextFingerprint } from "../../src/events/call-next.service";
 import type { CallNextInput } from "../../src/events/call-next.types";
 import { createRequestFingerprint } from "../../src/participations/join-idempotency";
+import type { StaffCallPublisher, StaffCallOccurrence } from "../../src/staff-notifications/staff-call-publisher";
+import { deferred } from "./helpers/staff-entry-fixture";
 
 const input: CallNextInput = { staffUserId: "staff", eventId: "event", experienceId: "experience", stationId: "station",
   idempotencyKey: "call-intent", expiresAt: new Date("2099-01-01") };
 const at = new Date("2026-11-02T18:00:00Z");
+
+const drainPublication = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("PUSH-BRIDGE estação só publica após confirmação efetiva do commit, com destinatário oficial", { timeout: 2000 }, async () => {
+  const entered = deferred(), release = deferred();
+  const published: StaffCallOccurrence[] = [];
+  const f = fixture({ publisher: { publish: value => { published.push(value); } },
+    onCommit: async () => { entered.resolve(); await release.promise; } });
+  const auth = sessionScenario(f.service, input.staffUserId);
+  const operation = f.service.callNextAuthenticated(input, auth.context);
+  await entered.promise;
+  assert.equal(published.length, 0);
+  release.resolve();
+  const result = await operation;
+  assert.equal(result.kind, "created");
+  if (result.kind !== "created") assert.fail("Esperada criação nova");
+  await drainPublication();
+  assert.deepEqual(published, [{ type: "station_called", serviceSessionId: result.serviceSession.id,
+    eventId: input.eventId, participationId: "person", recipientUserId: "recipient", calledAt: at.toISOString() }]);
+  assert.equal(Object.isFrozen(published[0]), true);
+  assert.equal(JSON.stringify(result).includes("recipient"), false);
+});
+
+for (const options of [
+  { reservation: "replay" }, { reservation: "conflict" }, { reservation: "in_progress" },
+  { empty: true }, { availability: "unavailable" }, { pending: true }, { missing: "staff" },
+  { fail: "complete" }, { failCommit: true },
+] as const) {
+  test("PUSH-BRIDGE estação não publica replay/recusa/rollback: " + JSON.stringify(options), async () => {
+    const published: StaffCallOccurrence[] = [];
+    const f = fixture({ ...options, publisher: { publish: value => { published.push(value); } } });
+    if ("fail" in options || "failCommit" in options) await assert.rejects(f.service.callNext(input));
+    else assert.notEqual((await f.service.callNext(input)).kind, "created");
+    await drainPublication();
+    assert.deepEqual(published, []);
+  });
+}
+
+test("PUSH-BRIDGE revalidação final da sessão recusa antes do commit e não publica", async () => {
+  const published: StaffCallOccurrence[] = [];
+  const f = fixture({ publisher: { publish: value => { published.push(value); } } });
+  const auth = sessionScenario(f.service, input.staffUserId);
+  const database = Reflect.get(f.service, "database") as { $client: {
+    query: (config: { text: string }, params: unknown[]) => Promise<unknown>;
+  } };
+  const query = database.$client.query.bind(database.$client);
+  let completed = false;
+  database.$client.query = async (config, params) => {
+    if (completed && config.text.includes("SELECT s.revoked_at IS NOT NULL AS revoked")) {
+      return { rows: [{ revoked: true, expired: false, active: true, admin: false, staff: true }] };
+    }
+    const result = await query(config, params);
+    if (config.text.includes('update "idempotency_operations"')) completed = true;
+    return result;
+  };
+  await assert.rejects(f.service.callNextAuthenticated(input, auth.context));
+  assert.equal(completed, true);
+  assert.equal(f.queries.at(-1)?.text, "rollback");
+  await drainPublication();
+  assert.deepEqual(published, []);
+});
+
+test("PUSH-BRIDGE duas novas sessões internas legítimas não compartilham identidade de ocorrência", async () => {
+  const published: StaffCallOccurrence[] = [];
+  const publisher = { publish: (value: StaffCallOccurrence) => { published.push(value); } };
+  await fixture({ publisher }).service.callNext(input);
+  await fixture({ publisher }).service.callNext({ ...input, idempotencyKey: "second-intent" });
+  await drainPublication();
+  assert.equal(published.length, 2);
+  assert.ok(published[0].type === "station_called" && published[1].type === "station_called");
+  assert.notEqual(published[0].serviceSessionId, published[1].serviceSessionId);
+  assert.equal(published[0].participationId, published[1].participationId);
+});
+
+for (const mode of ["throw", "reject", "pending"] as const) {
+  test(`PUSH-BRIDGE estação preserva sucesso com publicador ${mode}`, { timeout: 2000 }, async () => {
+    let attempts = 0;
+    const f = fixture({ publisher: { publish: () => {
+      attempts++;
+      if (mode === "throw") throw new Error("SYNTHETIC_PRIVATE_FAILURE");
+      if (mode === "reject") return Promise.reject(new Error("SYNTHETIC_PRIVATE_FAILURE"));
+      return new Promise<void>(() => {});
+    } } });
+    assert.equal((await f.service.callNext(input)).kind, "created");
+    await drainPublication();
+    assert.equal(attempts, 1);
+    assert.equal(f.queries.filter(q => q.text.includes("INSERT INTO service_sessions")).length, 1);
+    assert.equal(f.queries.at(-1)?.text, "commit");
+  });
+}
 
 function fixture(options: {
   missing?: "event" | "experience" | "station" | "staff"; availability?: string; pending?: boolean; empty?: boolean;
@@ -19,6 +111,7 @@ function fixture(options: {
   entryCount?: number; priorSession?: boolean; calledCount?: number; clock?: number;
   reservation?: "replay" | "conflict" | "in_progress"; invalidReplay?: boolean;
   fail?: "insert" | "entry" | "complete";
+  publisher?: StaffCallPublisher; onCommit?: () => Promise<void>; failCommit?: boolean;
 } = {}) {
   const queries: Array<{ text: string; params: unknown[] }> = [];
   const marker = new Error(`E074_${options.fail}`);
@@ -26,6 +119,11 @@ function fixture(options: {
     station: { id: input.stationId, label: "Estação" }, status: "pending", calledAt: at.toISOString() } };
   const client = { async query(config: { text: string }, params: unknown[]) {
     const text = config.text; queries.push({ text, params });
+    if (text === "commit") {
+      await options.onCommit?.();
+      if (options.failCommit) throw marker;
+      return { rows: [] };
+    }
     if (text.includes("SELECT id FROM events")) return { rows: options.missing === "event" ? [] : [{ id: input.eventId }] };
     if (text.includes("SELECT id FROM experiences")) return { rows: options.missing === "experience" ? [] : [{ id: input.experienceId }] };
     if (text.includes("SELECT availability, label")) return { rows: options.missing === "station" ? [] : [{ availability: options.availability ?? "available", label: "Estação" }] };
@@ -37,7 +135,7 @@ function fixture(options: {
     if (text.includes("AS operating")) return { rows: [{ operating: options.operating ?? true }] };
     if (text.includes("WHERE station_id=")) return { rows: options.pending ? [{ id: "occupied" }] : [] };
     if (text.includes('participation_id AS "participationId"')) return { rows: options.empty ? [] : [{ id: "entry", participationId: "person" }] };
-    if (text.includes('AS "currentId"')) return { rows: [{ status: options.participantStatus ?? "active", currentId: options.pointer === undefined ? "entry" : options.pointer }] };
+    if (text.includes('AS "currentId"')) return { rows: [{ status: options.participantStatus ?? "active", currentId: options.pointer === undefined ? "entry" : options.pointer, recipientUserId: "recipient" }] };
     if (text.includes("SELECT id FROM queue_entries")) return { rows: options.entryCount === 0 ? [] : [{ id: "entry" }] };
     if (text.includes("WHERE queue_entry_id=")) return { rows: options.priorSession ? [{ id: "prior" }] : [] };
     if (text.includes("INSERT INTO service_sessions")) {
@@ -54,7 +152,7 @@ function fixture(options: {
     }
     return { rows: [] };
   } };
-  return { service: new CallNextService(drizzle(client as unknown as Client, { schema })), queries, marker };
+  return { service: new CallNextService(drizzle(client as unknown as Client, { schema }), options.publisher), queries, marker };
 }
 
 test("E07.4 fingerprint vincula evento, experiência e estação em namespace próprio", () => {

@@ -312,9 +312,12 @@ export function createStaffOperationsCoordinator({
   }
   function createPreconditionAuthGuard(context, desired) {
     let notified = false;
-    function reportIfAuthError(error) {
+    function reportIfAuthError(error, options = {}) {
       const status = Number.isInteger(error?.status) ? error.status : null;
-      if ((status !== 401 && status !== 403) || notified) return;
+      const isDeniedStatus = status === 401
+        || status === 403
+        || (Boolean(options?.treatNotFoundAsDenied) && status === 404);
+      if (!isDeniedStatus || notified) return;
       if (!isCurrent(context, desired)) return;
       notified = true;
       if (typeof onAuthError === 'function') {
@@ -330,9 +333,9 @@ export function createStaffOperationsCoordinator({
         } catch { /* Não mascarar a recusa prévia nem interromper observadores irmãos. */ }
       }
     }
-    function observe(promise) {
+    function observe(promise, options) {
       return Promise.resolve(promise).catch((error) => {
-        reportIfAuthError(error);
+        reportIfAuthError(error, options);
         throw error;
       });
     }
@@ -476,7 +479,7 @@ export function createStaffOperationsCoordinator({
         return execute(context, desired, async (observe) => {
           const [queue, { stations }] = await Promise.all([
             observe(fetchStaffQueue(client, context.eventId, experienceId)),
-            observe(fetchStaffStations(client, context.eventId)),
+            observe(fetchStaffStations(client, context.eventId), { treatNotFoundAsDenied: true }),
           ]);
           const station = stations.find((s) => s.id === stationId && s.experienceId === experienceId);
           return Boolean(queue.waitingCount > 0 && queue.canCallWaitingEntries && station
@@ -491,7 +494,7 @@ export function createStaffOperationsCoordinator({
         const desired = { kind: 'complete', userId: context.userId, eventId: context.eventId, sessionId: context.sessionId,
           experienceId: null, stationId, serviceSessionId };
         return execute(context, desired, async (observe) => {
-          const { stations } = await observe(fetchStaffStations(client, context.eventId));
+          const { stations } = await observe(fetchStaffStations(client, context.eventId), { treatNotFoundAsDenied: true });
           return stations.some((s) => s.id === stationId && s.pendingServiceSessionId === serviceSessionId);
         }, (key) => completeStaffService(client, { eventId: context.eventId, serviceSessionId, idempotencyKey: key }));
       }, context, { ...context, kind: 'complete', experienceId: null, stationId, serviceSessionId });
@@ -503,7 +506,7 @@ export function createStaffOperationsCoordinator({
         const desired = { kind: 'absent', userId: context.userId, eventId: context.eventId, sessionId: context.sessionId,
           experienceId: null, stationId, serviceSessionId };
         return execute(context, desired, async (observe) => {
-          const { stations } = await observe(fetchStaffStations(client, context.eventId));
+          const { stations } = await observe(fetchStaffStations(client, context.eventId), { treatNotFoundAsDenied: true });
           return stations.some((s) => s.id === stationId && s.pendingServiceSessionId === serviceSessionId);
         }, (key) => absentStaffService(client, { eventId: context.eventId, serviceSessionId, idempotencyKey: key }));
       }, context, { ...context, kind: 'absent', experienceId: null, stationId, serviceSessionId });
@@ -515,7 +518,7 @@ export function createStaffOperationsCoordinator({
         const desired = { kind: 'remove_called', userId: context.userId, eventId: context.eventId,
           sessionId: context.sessionId, experienceId, stationId, serviceSessionId };
         return execute(context, desired, async (observe) => {
-          const { stations } = await observe(fetchStaffStations(client, context.eventId));
+          const { stations } = await observe(fetchStaffStations(client, context.eventId), { treatNotFoundAsDenied: true });
           return stations.some(s => s.id === stationId && s.experienceId === experienceId &&
             s.pendingServiceSessionId === serviceSessionId);
         }, key => removeCalledStaff(client, { eventId: context.eventId, serviceSessionId, idempotencyKey: key }));

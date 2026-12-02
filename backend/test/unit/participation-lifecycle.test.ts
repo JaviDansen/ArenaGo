@@ -50,8 +50,9 @@ for(const mode of ["cancel","finish"]as const){
   test(`E08.12 ${mode} reserva, bloqueia evento/participação e conclui no mesmo READ COMMITTED`,async()=>{
     const f=fixture(mode),r=await f.service[mode](input);assert.deepEqual(r,{kind:"changed",participation:f.value});
     assert.equal(f.queries[0].text,'begin isolation level read committed');assert.equal(f.queries.at(-1)?.text,'commit');
+    // STAFF-05 (LOCK-01): events FOR UPDATE precede INSERT INTO idempotency_operations (KEY SHARE em users).
     const reserve=f.queries.findIndex(q=>q.text.includes('insert into "idempotency_operations"')),event=f.queries.findIndex(q=>q.text.startsWith('SELECT id FROM events')),parent=f.queries.findIndex(q=>q.text.startsWith('SELECT status,current_queue_entry_id'));
-    assert.ok(reserve>1&&event>reserve&&parent>event);
+    assert.ok(event>1&&reserve>event&&parent>reserve);
     const decisive=f.queries.find(q=>q.text.startsWith('WITH decision'))!;assert.equal((decisive.text.match(/clock_timestamp\(\)/g)||[]).length,1);
     assert.ok(decisive.text.includes('d.at<LEAST(e.operational_deadline_at,e.admin_deadline_at)'));
     assert.ok(f.queries.some(q=>q.text.includes('update "idempotency_operations"')));
