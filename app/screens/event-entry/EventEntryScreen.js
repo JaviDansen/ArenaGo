@@ -1,3 +1,4 @@
+import participantColors from '../../theme/participantColors';
 import { StatusBar } from 'expo-status-bar';
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
@@ -186,13 +187,13 @@ export default function EventEntryScreen({ navigation, route }) {
         <View style={styles.scannerRoot}>
           {!permission ? (
             <View style={styles.centeredFeedback}>
-              <ActivityIndicator size="large" color={colors.brand.primary} />
+              <ActivityIndicator size="large" color={participantColors.primary} />
               <Text style={styles.feedbackText}>Verificando permissões de câmera...</Text>
             </View>
           ) : !permission.granted ? (
             <ScrollView contentContainerStyle={styles.permissionContent}>
-              <Card variant="highlight" style={styles.permissionCard} testID="event-entry-permission-card">
-                <Badge
+              <Card palette={participantColors} variant="highlight" style={styles.permissionCard} testID="event-entry-permission-card">
+                <Badge palette={participantColors}
                   label="ACESSO À CÂMERA"
                   variant={permission.canAskAgain === false ? 'danger' : 'brand'}
                 />
@@ -208,7 +209,7 @@ export default function EventEntryScreen({ navigation, route }) {
                 </Text>
 
                 {permission.canAskAgain === false ? (
-                  <Button
+                  <Button palette={participantColors}
                     title="Abrir configurações"
                     variant="primary"
                     onPress={() => Linking.openSettings()}
@@ -216,7 +217,7 @@ export default function EventEntryScreen({ navigation, route }) {
                     testID="event-entry-settings-button"
                   />
                 ) : (
-                  <Button
+                  <Button palette={participantColors}
                     title="Permitir acesso à câmera"
                     variant="primary"
                     onPress={requestPermission}
@@ -225,14 +226,14 @@ export default function EventEntryScreen({ navigation, route }) {
                   />
                 )}
 
-                <Button
+                <Button palette={participantColors}
                   title="Digitar código manualmente"
                   variant="outline"
                   onPress={() => switchMode('manual')}
                   style={styles.actionMargin}
                   testID="event-entry-switch-manual-button"
                 />
-                <Button
+                <Button palette={participantColors}
                   title="Voltar para opções"
                   variant="ghost"
                   onPress={() => switchMode('select')}
@@ -243,18 +244,18 @@ export default function EventEntryScreen({ navigation, route }) {
             </ScrollView>
           ) : cameraError ? (
             <ScrollView contentContainerStyle={styles.permissionContent}>
-              <Card variant="highlight" style={styles.permissionCard} testID="event-entry-camera-error-card">
-                <Badge label="CÂMERA INDISPONÍVEL" variant="danger" />
+              <Card palette={participantColors} variant="highlight" style={styles.permissionCard} testID="event-entry-camera-error-card">
+                <Badge palette={participantColors} label="CÂMERA INDISPONÍVEL" variant="danger" />
                 <Text style={styles.permissionTitle}>Falha ao iniciar a câmera</Text>
                 <Text style={styles.permissionDescription}>{cameraError}</Text>
-                <Button
+                <Button palette={participantColors}
                   title="Digitar código manualmente"
                   variant="primary"
                   onPress={() => switchMode('manual')}
                   style={styles.actionMargin}
                   testID="event-entry-switch-manual-button"
                 />
-                <Button
+                <Button palette={participantColors}
                   title="Voltar para opções"
                   variant="ghost"
                   onPress={() => switchMode('select')}
@@ -296,7 +297,7 @@ export default function EventEntryScreen({ navigation, route }) {
                 <View style={styles.overlayBottom}>
                   {loading && (
                     <View style={styles.loadingBanner}>
-                      <ActivityIndicator size="small" color={colors.brand.primary} />
+                      <ActivityIndicator size="small" color={participantColors.primary} />
                       <Text style={styles.loadingBannerText}>Consultando evento...</Text>
                     </View>
                   )}
@@ -306,7 +307,7 @@ export default function EventEntryScreen({ navigation, route }) {
                       <Text style={styles.scanErrorText} testID="event-entry-scan-error">
                         {scanError}
                       </Text>
-                      <Button
+                      <Button palette={participantColors}
                         title="Escanear novamente"
                         variant="secondary"
                         size="sm"
@@ -318,14 +319,14 @@ export default function EventEntryScreen({ navigation, route }) {
                   )}
 
                   <View style={styles.scannerActions}>
-                    <Button
+                    <Button palette={participantColors}
                       title="Digitar código manualmente"
                       variant="outline"
                       onPress={() => switchMode('manual')}
                       style={styles.scannerActionButton}
                       testID="event-entry-switch-manual-button"
                     />
-                    <Button
+                    <Button palette={participantColors}
                       title="Voltar para opções"
                       variant="ghost"
                       onPress={() => switchMode('select')}
@@ -367,16 +368,16 @@ export default function EventEntryScreen({ navigation, route }) {
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.heroSection}>
-              <Badge label="CHECK-IN PRESENCIAL" variant="brand" />
+              <Badge palette={participantColors} label="CHECK-IN PRESENCIAL" variant="brand" />
               <Text style={styles.title}>Digite o código de acesso</Text>
               <Text style={styles.description}>
                 Informe o código disponibilizado na recepção ou nas estações do evento para consultar sua entrada.
               </Text>
             </View>
 
-            <Card variant="highlight" style={styles.formCard} testID="event-entry-form-card">
-              <Badge label="CÓDIGO DO EVENTO" variant="default" />
-              <InputField
+            <Card palette={participantColors} variant="highlight" style={styles.formCard} testID="event-entry-form-card">
+              <Badge palette={participantColors} label="CÓDIGO DO EVENTO" variant="default" />
+              <InputField palette={participantColors}
                 value={eventCode}
                 onChangeText={(value) => { setEventCode(value); setLocalError(null); }}
                 placeholder="Ex.: ARENA123"
@@ -390,7 +391,7 @@ export default function EventEntryScreen({ navigation, route }) {
                 containerStyle={styles.codeInput}
               />
               <Text style={styles.helperText}>O código é fornecido presencialmente pela equipe do evento.</Text>
-              <Button
+              <Button palette={participantColors}
                 title={loading ? 'Consultando...' : 'Continuar'}
                 variant="primary"
                 onPress={handleContinue}
@@ -398,7 +399,7 @@ export default function EventEntryScreen({ navigation, route }) {
                 style={styles.continueButton}
                 testID="event-entry-continue-button"
               />
-              <Button
+              <Button palette={participantColors}
                 title="Ler QR Code"
                 variant="outline"
                 onPress={() => switchMode('qr')}
@@ -406,7 +407,7 @@ export default function EventEntryScreen({ navigation, route }) {
                 style={styles.switchButton}
                 testID="event-entry-switch-qr-button"
               />
-              <Button
+              <Button palette={participantColors}
                 title="Voltar para opções"
                 variant="ghost"
                 onPress={() => switchMode('select')}
@@ -431,20 +432,12 @@ export default function EventEntryScreen({ navigation, route }) {
         testID="event-entry-header"
       />
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, styles.selectionContent]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.heroSection}>
-          <Badge label="CHECK-IN PRESENCIAL" variant="brand" />
-          <Text style={styles.title}>Como deseja entrar?</Text>
-          <Text style={styles.description}>
-            Escolha entre apontar a câmera para o QR Code do evento ou digitar o código de acesso manualmente.
-          </Text>
-        </View>
-
         <View style={styles.methodsContainer}>
           {/* Opção A: QR Code */}
-          <Card
+          <Card palette={participantColors}
             variant="interactive"
             style={styles.methodCard}
             onPress={() => switchMode('qr')}
@@ -454,7 +447,7 @@ export default function EventEntryScreen({ navigation, route }) {
             accessibilityHint="Toque para abrir o leitor de QR Code"
           >
             <View style={styles.methodCardBadgeRow}>
-              <Badge label="RÁPIDO" variant="brand" />
+              <Badge palette={participantColors} label="RÁPIDO" variant="brand" />
             </View>
             <Text style={styles.methodCardTitle}>Ler QR Code</Text>
             <Text style={styles.methodCardDescription}>
@@ -470,7 +463,7 @@ export default function EventEntryScreen({ navigation, route }) {
           </Card>
 
           {/* Opção B: Digitar código */}
-          <Card
+          <Card palette={participantColors}
             variant="interactive"
             style={styles.methodCard}
             onPress={() => switchMode('manual')}
@@ -480,7 +473,7 @@ export default function EventEntryScreen({ navigation, route }) {
             accessibilityHint="Toque para abrir a digitação manual de código"
           >
             <View style={styles.methodCardBadgeRow}>
-              <Badge label="MANUAL" variant="default" />
+              <Badge palette={participantColors} label="MANUAL" variant="default" />
             </View>
             <Text style={styles.methodCardTitle}>Digitar código</Text>
             <Text style={styles.methodCardDescription}>
@@ -509,6 +502,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.layout.screenPaddingHorizontal,
     paddingTop: spacing.xxl,
     paddingBottom: spacing.xxxl,
+  },
+  selectionContent: {
+    paddingTop: spacing.md,
   },
   heroSection: {
     marginBottom: spacing.xxl,
@@ -554,7 +550,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   methodCardActionPrimary: {
-    backgroundColor: colors.brand.primary,
+    backgroundColor: participantColors.primary,
   },
   methodCardActionOutline: {
     backgroundColor: 'transparent',
@@ -670,7 +666,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 24,
     height: 24,
-    borderColor: colors.brand.primaryLight,
+    borderColor: participantColors.accent,
   },
   cornerTL: {
     top: -1,

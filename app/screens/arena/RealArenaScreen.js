@@ -2,16 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import * as Crypto from 'expo-crypto';
-import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 
-import { AuthBackground, Badge, Button, Card, ScreenHeader } from '../../components/ui';
+import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { createArenaQueueCoordinator, describeArenaError } from '../../services/arenaQueueService';
 import { defaultArenaQueueIntentStorage } from '../../services/arenaQueueIntentStorage';
 import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
-import { fetchPendingEvaluationHistoryItem } from '../../services/participationHistoryService';
+import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '../../services/participationHistoryService';
 import { createQueueAlertManager } from '../../services/queueAlertService';
-import { colors, spacing, typography } from '../../theme';
+import { colors, radii, spacing, typography } from '../../theme';
+import participantColors from '../../theme/participantColors';
+import { formatExperienceCount, formatQueuePosition, formatWaitingCount } from '../../utils/arenaQueuePresentation';
+
+// Variações locais violeta da R01; não alteram o tema dos demais módulos.
+const arenaPalette = { surface: '#191326', secondary: '#181626', selected: participantColors.selected,
+  position: participantColors.selected, border: participantColors.primary, accent: participantColors.accent, support: '#C4BBD2' };
 
 /** Tela real de participação ativa. Sem alterações de domínio feitas em estado React. */
 export default function RealArenaScreen({ participation, refreshParticipation, onOpenEvaluation }) {
@@ -43,6 +49,11 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const [syncStale, setSyncStale] = useState(false);
   const [finished, setFinished] = useState(false);
   const [readError, setReadError] = useState(null);
+  const [eventNameState, setEventNameState] = useState(null);
+  const [eventNameAttempt, setEventNameAttempt] = useState(0);
+  const eventNameKey = `${userId ?? ''}:${epoch ?? ''}:${participationId}:${eventId}`;
+  const eventNameKeyRef = useRef(eventNameKey);
+  eventNameKeyRef.current = eventNameKey;
   const busyRef = useRef(false);
   const alertManagerRef = useRef(null);
   const mountedRef = useRef(false);
@@ -50,6 +61,22 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const appStateRef = useRef(AppState?.currentState || 'active');
 
   const sessionKey = `${userId ?? ''}:${epoch ?? ''}:${participationId}`;
+  useEffect(() => {
+    let current = true;
+    const isCurrent = () => current && eventNameKeyRef.current === eventNameKey
+      && authRef.current?.isAuthenticated === true && authRef.current?.user?.id === userId
+      && typeof getEpoch === 'function' && getEpoch() === epoch;
+    setEventNameState({ key: eventNameKey, loading: true, name: null, error: false });
+    (async () => {
+      try {
+        const name = await fetchCurrentArenaEventName(client, participationId, eventId, { isCurrent });
+        if (isCurrent()) setEventNameState({ key: eventNameKey, loading: false, name, error: !name });
+      } catch {
+        if (isCurrent()) setEventNameState({ key: eventNameKey, loading: false, name: null, error: true });
+      }
+    })();
+    return () => { current = false; };
+  }, [client, userId, getEpoch, epoch, participationId, eventId, eventNameKey, eventNameAttempt]);
   if (lastSessionKeyRef.current !== sessionKey) {
     lastSessionKeyRef.current = sessionKey;
     initialReadDoneRef.current = false;
@@ -401,20 +428,29 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const pendingHere = pending?.participationId === participationId;
   const hasOtherPending = Boolean(pending && !pendingHere);
   const lockActions = busy || loading || Boolean(entry) || Boolean(pending);
+  // PARTICIPANTE-02A: derivações somente de apresentação; os dados continuam vindo do servidor.
+  const waiting = entry?.status === 'waiting';
+  const called = entry?.status === 'called';
+  const positionText = waiting ? formatQueuePosition(entry.position) : null;
+  const positionLabel = syncStale ? 'Última posição confirmada' : 'Posição';
+  const experienceCount = state ? formatExperienceCount(state.experiences.length) : null;
+  const currentEventName = eventNameState?.key === eventNameKey ? eventNameState : null;
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.7} testID="active-arena-background">
+    <AuthBackground variant="login" overlayOpacity={0.7} logoTopScrim="strong" testID="active-arena-background">
       <StatusBar style="light" />
-      <ScreenHeader
-        title="Minha Arena"
-        subtitle="Participação ativa · informações do servidor"
-        showBack={false}
-        rightAction={<Badge label="ATIVA" variant="success" />}
-      />
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <View style={styles.header} testID="arena-header">
+        <View style={styles.headerRow}>
+          <Text style={[styles.heading, styles.headerTitle]} accessibilityRole="header">{currentEventName?.name || (currentEventName?.error ? 'Evento indisponível' : 'Carregando evento...')}</Text>
+          <Image source={require('../../assets/images/logo-arenago.png')}
+            resizeMode="contain" style={styles.headerLogo} accessible accessibilityRole="image"
+            accessibilityLabel="ArenaGO" testID="arena-header-logo" />
+        </View>
+      </View>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {loading && !state ? (
           <Card variant="elevated" style={styles.stateCard}>
-            <ActivityIndicator accessibilityLabel="Consultando a Arena" color={colors.brand.primaryLight} />
+            <ActivityIndicator accessibilityLabel="Consultando a Arena" color={participantColors.accent} />
             <Text style={styles.line}>Consultando a Arena...</Text>
           </Card>
         ) : null}
@@ -424,10 +460,12 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
             <Text style={styles.error}>{error || readError}</Text>
           </View>
         ) : null}
-        {notice ? (
-          <View style={styles.noticeCard}>
-            <Badge label="ATUALIZADO" variant="success" />
-            <Text style={styles.notice}>{notice}</Text>
+        {notice && !entry ? (
+          <View style={styles.noticeRow} accessibilityLiveRegion="polite" testID="arena-queue-notice">
+            <View style={styles.noticeIcon}>
+              <LineIcon name="check" color={colors.semantic.success} size={14} />
+            </View>
+            <Text style={styles.noticeText}>{notice}</Text>
           </View>
         ) : null}
         {syncStale ? (
@@ -440,25 +478,64 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         ) : null}
 
         {entry ? (
-          <Card variant="highlight" style={styles.highlight}>
-            <Badge label={entry.status === 'waiting' ? 'NA FILA' : 'SUA VEZ'} variant="brand" />
-            <Text style={styles.sectionTitle}>{entry.status === 'waiting' ? 'Você está na fila' : 'É a sua vez!'}</Text>
-            <Text style={styles.line}>{entry.experienceName}</Text>
-            {entry.status === 'waiting'
-              ? <Text style={styles.position}>Posição {entry.position}º</Text>
-              : <Text style={styles.position}>Dirija-se à estação: {entry.stationLabel}</Text>}
-            <Text style={styles.note}>
-              {syncStale
-                ? 'A conexão com o servidor oscilou. Tentando reconectar automaticamente...'
-                : 'A posição e a chamada são atualizadas automaticamente a cada 5 segundos.'}
+          <Card variant="highlight" style={[styles.queueCard, called && styles.calledCard]} testID="arena-queue-entry-card">
+            <View style={styles.cardTopRow}>
+              <Badge palette={participantColors} label={waiting ? 'NA FILA' : 'VOCÊ FOI CHAMADO'} variant="brand" />
+              {called ? <LineIcon name="bell" color={arenaPalette.accent} size={26.4} /> : null}
+            </View>
+            <Text style={[styles.queueTitle, called && styles.calledTitle]} accessibilityRole="header">
+              {waiting ? 'Você está na fila' : 'Chegou sua vez!'}
             </Text>
+            <View style={styles.queueExperienceRow}>
+              <LineIcon name="gamepad" color={arenaPalette.accent} size={22} />
+              <Text style={styles.queueExperience}>{entry.experienceName}</Text>
+            </View>
+            {waiting ? (
+              <View
+                style={[styles.positionPanel, syncStale && styles.positionPanelStale]}
+                accessible
+                accessibilityLabel={`${positionLabel} na fila: ${positionText}`}
+                testID="arena-queue-position"
+              >
+                <LineIcon name="queue" color={colors.text.primary} size={22} />
+                <View style={styles.positionDivider} />
+                <View style={styles.positionLine} testID="arena-position-text">
+                  <Text style={styles.positionLabel}>{`${positionLabel} `}</Text>
+                  <Text style={[styles.positionNumber, syncStale && styles.positionNumberStale]} testID="arena-position-number">{positionText ? <>{positionText.slice(0, -1)}<Text style={styles.positionOrdinal}>º</Text></> : null}</Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.stationPanel} testID="arena-queue-station" accessible accessibilityLabel={`Dirija-se à estação: ${entry.stationLabel}`}>
+                <LineIcon name="location" color={arenaPalette.accent} size={24} />
+                <View style={styles.stationDivider} />
+                <View style={styles.stationInfo}>
+                  <Text style={styles.stationLabel}>Dirija-se à estação</Text>
+                  <Text style={styles.stationText}>{entry.stationLabel}</Text>
+                </View>
+              </View>
+            )}
+            <View style={styles.autoUpdateRow}>
+              <LineIcon
+                name={called ? 'door' : syncStale ? 'alert' : 'refresh'}
+                color={called ? arenaPalette.support : syncStale ? colors.semantic.warning : arenaPalette.support}
+                size={14}
+              />
+              <Text style={[styles.autoUpdateText, !called && syncStale && styles.autoUpdateTextStale]}>
+                {called ? 'Apresente-se à equipe para iniciar sua experiência.' : syncStale
+                  ? 'A conexão com o servidor oscilou. Exibindo as últimas informações confirmadas; reconectando automaticamente...'
+                  : 'Sua posição e chamada são atualizadas automaticamente.'}
+              </Text>
+            </View>
           </Card>
         ) : null}
 
         {!entry && pending ? (
-          <Card variant="elevated" style={styles.highlight}>
-            <Badge label="TENTATIVA PENDENTE" variant="warning" />
-            <Text style={styles.sectionTitle}>Tentativa anterior não confirmada</Text>
+          <Card variant="elevated" style={styles.queueCard}>
+            <View style={styles.cardTopRow}>
+              <Badge label="TENTATIVA PENDENTE" variant="warning" />
+              <LineIcon name="alert" color={colors.semantic.warning} size={20} />
+            </View>
+            <Text style={styles.queueTitle}>Tentativa anterior não confirmada</Text>
             <Text style={styles.line}>
               {hasOtherPending
                 ? 'Há uma solicitação pendente de outra participação nesta conta. Não será criada uma nova entrada.'
@@ -466,8 +543,10 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
             </Text>
             {pendingHere ? (
               <Button
+                palette={participantColors}
                 title="Conferir / repetir a mesma tentativa"
                 variant="outline"
+                textStyle={styles.secondaryActionText}
                 disabled={busy || loading}
                 onPress={() => join(pending.experienceId)}
                 style={styles.actionButton}
@@ -476,7 +555,10 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
           </Card>
         ) : null}
 
-        <Text style={styles.sectionTitle}>Experiências disponíveis</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">Experiências disponíveis</Text>
+          {experienceCount ? <Text style={styles.sectionMeta} accessibilityLabel={experienceCount}>{state.experiences.length}</Text> : null}
+        </View>
         {state?.experiences.length === 0 ? (
           <Card variant="default" style={styles.card}>
             <Text style={styles.line}>Nenhuma experiência cadastrada.</Text>
@@ -484,85 +566,213 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         ) : null}
         {state?.experiences.map((experience) => {
           const permitted = state.acceptingNewQueueEntries && experience.acceptingNewQueueEntries;
+          const mine = entry?.experienceId === experience.id;
           return (
-            <Card key={experience.id} variant="default" style={styles.card}>
+            <Card
+              key={experience.id}
+              variant="default"
+              padding={spacing.md}
+              style={[styles.card, Boolean(entry) && styles.cardCompact, mine && styles.cardMine]}
+              testID={`arena-experience-${experience.id}`}
+            >
               <View style={styles.experienceHeader}>
-                <Text style={styles.cardTitle}>{experience.name}</Text>
-                <Badge label={permitted ? 'ABERTA' : 'ENCERRADA'} variant={permitted ? 'success' : 'default'} size="sm" />
+                <View style={[styles.experienceIcon, !permitted && styles.experienceIconClosed]}>
+                  <LineIcon name="gamepad" color={permitted ? arenaPalette.accent : colors.text.secondary} size={24} />
+                </View>
+                <View style={styles.experienceInfo}>
+                  <Text style={styles.cardTitle}>{experience.name}</Text>
+                  <View style={styles.waitingRow}>
+                    <LineIcon name="queue" color={colors.text.secondary} size={14} />
+                    <Text style={styles.waitingText}>{formatWaitingCount(experience.waitingCount)}</Text>
+                  </View>
+                  {mine ? <View style={styles.mineLabel}><Badge palette={participantColors} label={called ? 'CHAMADO' : 'SUA FILA'} variant="brand" size="sm" /></View> : null}
+                </View>
+                <Badge label={permitted ? 'ABERTA' : 'ENCERRADA'} variant={permitted ? 'success' : 'default'} size="sm" style={!permitted ? styles.closedBadge : undefined} />
               </View>
-              <Text style={styles.line}>{experience.waitingCount} pessoa(s) aguardando</Text>
-              <Text style={styles.note}>{permitted ? 'Recebendo entradas' : 'Entrada na fila encerrada'}</Text>
+              {!entry && !permitted ? <View style={styles.experienceFooter}>
+                <Text style={styles.experienceStatus}>Entrada na fila encerrada</Text>
+              </View> : null}
               {!entry && !pending && permitted ? (
+                <>
+                <View style={styles.experienceDivider} />
                 <Button
+                  palette={participantColors}
                   title={busy ? 'Verificando...' : 'Entrar na fila'}
+                  leftIcon={<LineIcon name="door" color={colors.text.onBrand} size={18} />}
                   variant="primary"
+                  size="sm"
                   disabled={lockActions}
                   onPress={() => join(experience.id)}
                   style={styles.actionButton}
                 />
+                </>
               ) : null}
             </Card>
           );
         })}
-        <Button
-          title={loading ? 'Consultando...' : 'Atualizar fila e experiências'}
-          variant="secondary"
-          disabled={busy || loading}
-          onPress={refresh}
-          style={styles.actionButton}
-        />
-        <Button
-          title="Atualizar situação da participação"
-          variant="outline"
-          onPress={refreshParticipation}
-          style={styles.actionButton}
-        />
-        <Button
-          title={busy ? 'Aguarde...' : 'Sair da Arena'}
-          variant="dangerOutline"
-          disabled={busy || loading || finished || Boolean(pending)}
-          onPress={finish}
-          style={styles.actionButton}
-        />
-        <Text style={styles.note}>
-          Chamada e conclusão são realizadas pelo Staff. Este aplicativo não simula atendimento
-          nem permite cancelar somente a fila.
-        </Text>
+
+        {!called ? <View style={styles.staffNoteRow}>
+          <LineIcon name="alert" color={colors.text.secondary} size={14} />
+          <Text style={styles.staffNote}>A equipe do evento realiza a chamada e o atendimento das experiências.</Text>
+        </View> : null}
+        <View style={styles.actionsSection}>
+          {error || readError || syncStale || currentEventName?.error ? <Button
+            title="Tentar novamente"
+            variant="ghost"
+            size="sm"
+            textStyle={styles.secondaryActionText}
+            disabled={busy || loading}
+            onPress={() => { void refresh(); setEventNameAttempt(value => value + 1); }}
+            style={styles.actionButton}
+          /> : null}
+          <Button
+            title={busy ? 'Aguarde...' : 'Sair da Arena'}
+            leftIcon={<LineIcon name="door" color="#E58A9D" size={18} />}
+            variant="dangerOutline"
+            size="md"
+            disabled={busy || loading || finished || Boolean(pending)}
+            onPress={finish}
+            style={styles.leaveAction}
+            textStyle={styles.leaveActionText}
+          />
+          <Text style={styles.exitNote}>Ao sair, sua participação será encerrada.</Text>
+        </View>
       </ScrollView>
     </AuthBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { flexGrow: 1, paddingHorizontal: spacing.layout.screenPaddingHorizontal, paddingTop: spacing.md, paddingBottom: 40 },
-  stateCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
-  sectionTitle: { ...typography.titleSmall, color: colors.text.primary, marginTop: spacing.lg },
-  highlight: { marginBottom: spacing.lg, alignItems: 'flex-start' },
-  card: { marginBottom: spacing.md, alignItems: 'stretch' },
-  experienceHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  cardTitle: { ...typography.titleSmall, color: colors.text.primary, flex: 1 },
+  header: { paddingHorizontal: spacing.layout.screenPaddingHorizontal, paddingVertical: spacing.sm },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  headerTitle: { flex: 1, minWidth: 0 },
+  headerLogo: { width: 124.8, height: 41.6, flexShrink: 0 },
+  heading: { ...typography.titleLarge, color: colors.text.primary },
+  scroll: { flex: 1, minHeight: 0 },
+  body: { paddingHorizontal: spacing.layout.screenPaddingHorizontal, paddingTop: spacing.sm, paddingBottom: spacing.xxxl },
+  stateCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg, backgroundColor: colors.background.base, borderColor: `${participantColors.accent}40` },
   line: { ...typography.body, color: colors.text.secondary, marginTop: spacing.sm },
-  position: { ...typography.titleMedium, color: colors.brand.primaryLight, marginTop: spacing.md },
-  note: { ...typography.bodySmall, color: colors.text.muted, marginTop: spacing.md, lineHeight: 20 },
   actionButton: { marginTop: spacing.md },
-  errorCard: { borderColor: colors.semantic.danger, borderWidth: 1, backgroundColor: colors.semantic.dangerBg, borderRadius: 12, padding: spacing.lg, marginBottom: spacing.md },
+  secondaryActionText: { color: participantColors.accent },
+  divider: { height: 1, alignSelf: 'stretch', backgroundColor: colors.border.subtle, marginTop: spacing.md },
+
+  // Avisos
+  errorCard: { borderColor: colors.semantic.danger, borderWidth: 1, backgroundColor: colors.semantic.dangerBg, borderRadius: radii.lg, padding: spacing.lg, marginBottom: spacing.md },
   error: { ...typography.body, color: '#FF9AAE', marginTop: spacing.sm },
-  noticeCard: { borderColor: colors.semantic.success, borderWidth: 1, backgroundColor: colors.semantic.successBg, borderRadius: 12, padding: spacing.lg, marginBottom: spacing.md },
-  notice: { ...typography.body, color: colors.text.primary, marginTop: spacing.sm },
+  noticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderColor: colors.semantic.success,
+    borderWidth: 1,
+    backgroundColor: colors.semantic.successBg,
+    borderRadius: radii.lg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.md,
+  },
+  noticeIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.semantic.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noticeText: { ...typography.bodySmall, color: colors.text.primary, flex: 1, lineHeight: 20 },
   syncWarningCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderColor: '#F59E0B',
+    borderColor: colors.semantic.warning,
     borderWidth: 1,
-    backgroundColor: '#2D2013',
-    borderRadius: 12,
+    backgroundColor: colors.semantic.warningBg,
+    borderRadius: radii.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
-  syncWarningText: {
-    ...typography.bodySmall,
-    color: '#FCD34D',
-    flex: 1,
+  syncWarningText: { ...typography.bodySmall, color: colors.semantic.warning, flex: 1 },
+
+  // Card principal da fila
+  queueCard: { marginBottom: spacing.sm, alignItems: 'stretch', padding: spacing.lg, backgroundColor: arenaPalette.surface, borderColor: arenaPalette.border },
+  calledCard: { borderColor: arenaPalette.border },
+  calledTitle: { color: participantColors.accent, fontSize: 22 },
+  cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  queueTitle: { ...typography.titleMedium, color: colors.text.primary, marginTop: spacing.sm },
+  queueExperienceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  queueExperience: { ...typography.bodyLarge, color: colors.text.primary, flex: 1 },
+  positionPanel: {
+    marginTop: spacing.md,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: arenaPalette.accent,
+    backgroundColor: arenaPalette.position,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56,
   },
+  positionPanelStale: { borderColor: colors.semantic.warning, backgroundColor: colors.semantic.warningBg },
+  positionDivider: { width: 1, height: 28, backgroundColor: arenaPalette.accent },
+  positionLine: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.xs },
+  positionLabel: { fontFamily: typography.fontFamily, fontSize: 22, fontWeight: '700', color: colors.text.primary, flexShrink: 1 },
+  // Text nativo independente: métricas próprias, sem herdar a linha pequena de um Text pai.
+  positionNumber: { fontFamily: typography.fontFamily, fontSize: 29, lineHeight: 36, textAlignVertical: 'center', fontWeight: '800', color: participantColors.accent, flexShrink: 1 },
+  positionOrdinal: { fontSize: 21 },
+  positionNumberStale: { color: colors.semantic.warning },
+  stationPanel: {
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: `${arenaPalette.border}80`,
+    backgroundColor: arenaPalette.selected,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+  },
+  stationDivider: { width: 1, height: 28, backgroundColor: arenaPalette.accent },
+  stationInfo: { flex: 1, minWidth: 0 },
+  stationLabel: { ...typography.bodySmall, color: colors.text.secondary },
+  stationText: { ...typography.titleMedium, color: colors.text.primary, marginTop: spacing.xxs },
+  autoUpdateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  autoUpdateText: { ...typography.bodySmall, color: arenaPalette.support, flex: 1 },
+  autoUpdateTextStale: { color: colors.semantic.warning },
+
+  // Experiências
+  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.sm, marginBottom: spacing.sm },
+  sectionTitle: { ...typography.titleSmall, color: colors.text.primary, flexShrink: 1 },
+  sectionMeta: { ...typography.bodySmall, color: participantColors.accent, backgroundColor: participantColors.selected,
+    borderRadius: radii.pill, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs },
+  card: { marginBottom: spacing.sm, alignItems: 'stretch', backgroundColor: arenaPalette.secondary, borderColor: `${arenaPalette.border}80` },
+  cardCompact: { paddingVertical: spacing.sm },
+  cardMine: { borderColor: arenaPalette.border, backgroundColor: arenaPalette.selected },
+  mineLabel: { alignSelf: 'flex-start', marginTop: spacing.xs },
+  experienceHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  experienceIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: `${arenaPalette.border}20`,
+  },
+  experienceIconClosed: { backgroundColor: colors.background.base },
+  closedBadge: { backgroundColor: colors.background.base },
+  experienceInfo: { flex: 1, minWidth: 0 },
+  cardTitle: { ...typography.titleSmall, color: colors.text.primary },
+  waitingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
+  waitingText: { ...typography.bodySmall, color: colors.text.secondary },
+  experienceFooter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap', marginTop: spacing.xs },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusDotOpen: { backgroundColor: colors.semantic.success },
+  statusDotClosed: { backgroundColor: colors.text.disabled },
+  experienceStatus: { ...typography.bodySmall, color: colors.text.secondary, flex: 1 },
+  experienceDivider: { height: 1, backgroundColor: colors.border.subtle, marginTop: spacing.md },
+
+  // Ações
+  actionsSection: { marginTop: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border.subtle },
+  leaveAction: { marginTop: 0, borderColor: '#A84E66' },
+  leaveActionText: { color: '#E58A9D' },
+  staffNoteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.md },
+  staffNote: { ...typography.bodySmall, color: colors.text.secondary, flex: 1, lineHeight: 20 },
+  exitNote: { ...typography.bodySmall, color: colors.text.secondary, textAlign: 'center', marginTop: spacing.md },
 });

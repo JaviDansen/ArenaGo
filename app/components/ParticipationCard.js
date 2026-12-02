@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radii, spacing, typography } from '../theme';
+import { LineIcon } from './ui/LineIcon';
+import participantColors from '../theme/participantColors';
 import { EVALUATION_SITUATIONS } from '../utils/evaluation';
 import {
   formatParticipationDate,
@@ -24,7 +26,7 @@ const EVALUATION_COLORS = {
 };
 
 /** Item visual da lista. Todas as informações vêm do histórico real do servidor. */
-export default function ParticipationCard({ participation, onPress, evaluationSituation }) {
+export default function ParticipationCard({ participation, onPress, evaluationSituation, participantVisual = false }) {
   if (!participation || !Object.prototype.hasOwnProperty.call(participation, 'id')
     || typeof participation.id !== 'string' || participation.id.trim() === '') {
     return null;
@@ -42,13 +44,15 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
 
   return (
     <Pressable
-      style={({ pressed }) => [styles.card, pressed && onPress && styles.cardPressed]}
+      style={({ pressed }) => [styles.card, participantVisual && styles.participantCard, pressed && onPress && styles.cardPressed]}
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${eventName}${date ? `, ${date}` : ''}`}
       accessibilityState={{ disabled: !onPress }}
     >
+      <View style={styles.cardRow}>
+      <View style={styles.cardContent}>
       <View style={styles.headingRow}>
         <Text style={styles.eventName}>{eventName}</Text>
         {evaluationLabel ? (
@@ -57,13 +61,16 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
           </View>
         ) : null}
       </View>
-      {date ? <Text style={styles.info}>{date}</Text> : null}
+      {date ? <View style={styles.infoRow}>{participantVisual ? <LineIcon name="calendar" color={participantColors.accent} size={16} /> : null}<Text style={styles.info}>{date}</Text></View> : null}
       {stayDuration ? (
-        <Text style={styles.info}>Permanência: {stayDuration}</Text>
+        <View style={styles.infoRow}>{participantVisual ? <LineIcon name="clock" color={participantColors.accent} size={16} /> : null}<Text style={styles.info}>Permanência: {stayDuration}</Text></View>
       ) : (
         // Sem saída registrada não há permanência válida: não estimamos um valor.
-        <Text style={styles.infoMuted}>Permanência não registrada</Text>
+        <View style={styles.infoRow}>{participantVisual ? <LineIcon name="clock" color={participantColors.accent} size={16} /> : null}<Text style={styles.infoMuted}>Permanência não registrada</Text></View>
       )}
+      </View>
+      {participantVisual && onPress ? <Text style={styles.chevron} accessibilityElementsHidden importantForAccessibility="no">›</Text> : null}
+      </View>
     </Pressable>
   );
 }
@@ -81,6 +88,9 @@ const styles = StyleSheet.create({
     opacity: 0.82,
     borderColor: colors.brand.primaryLight,
   },
+  participantCard: { borderColor: '#44306B', paddingVertical: spacing.md },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cardContent: { flex: 1, minWidth: 0 },
   headingRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -106,11 +116,13 @@ const styles = StyleSheet.create({
   info: {
     ...typography.bodySmall,
     color: colors.text.secondary,
-    marginTop: spacing.sm,
+    flexShrink: 1,
   },
   infoMuted: {
     ...typography.bodySmall,
     color: colors.text.muted,
-    marginTop: spacing.sm,
+    flexShrink: 1,
   },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
+  chevron: { color: participantColors.accent, fontSize: 24, lineHeight: 28 },
 });

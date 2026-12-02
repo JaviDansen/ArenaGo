@@ -40,7 +40,7 @@ export default function SplashScreenGate({
     }).start();
   }, [appOpacity, fadeDurationMs]);
 
-  // Notificado quando o fade-out termina (ao final dos 2.500 ms)
+  // Notificado ao terminar a saída visual; a prontidão é controlada pela splash.
   const handleDismiss = useCallback(() => {
     setIsSplashVisible(false);
     setIsDismissing(false);

@@ -76,7 +76,7 @@ export function AppNavigation() {
       component: ParticipationDetailsScreen,
       options: {
         ...participantHeaderOptions,
-        headerShown: true,
+        headerShown: false,
         title: 'Detalhes da participação',
       },
     },
@@ -85,7 +85,7 @@ export function AppNavigation() {
       component: EvaluationScreen,
       options: {
         ...participantHeaderOptions,
-        headerShown: true,
+        headerShown: false,
         headerBackVisible: false,
         title: 'Avaliação',
       },
@@ -97,7 +97,7 @@ export function AppNavigation() {
       component: RealEvaluationScreen,
       options: {
         ...participantHeaderOptions,
-        headerShown: true,
+        headerShown: false,
         title: 'Avaliar evento',
       },
     },

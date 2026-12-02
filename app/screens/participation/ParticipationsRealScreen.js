@@ -1,7 +1,7 @@
 import { useCallback, useContext, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
 import ParticipationCard from '../../components/ParticipationCard';
 import { AuthBackground, Badge, Button, Card } from '../../components/ui';
@@ -67,13 +67,13 @@ export default function ParticipationsRealScreen({ navigation }) {
   const pendingCount = getPendingEvaluationParticipations(participations).length;
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.68} testID="participations-background">
+    <AuthBackground variant="login" overlayOpacity={0.68} logoTopScrim testID="participations-background">
       <StatusBar style="light" />
       <View style={styles.screen}>
         <View style={styles.heading}>
-          <Badge label="SEUS EVENTOS" variant="brand" />
-          <Text style={styles.title}>Minhas Participações</Text>
-          <Text style={styles.subtitle}>Histórico registrado no ArenaGo.</Text>
+          <Image source={require('../../assets/images/logo-arenago.png')} style={styles.brandLogo}
+            resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel="ArenaGO" />
+          <Text style={styles.title} accessibilityRole="header">Minhas participações</Text>
         </View>
         {state.status === 'loading' ? (
           <Card variant="elevated" style={styles.stateCard}>
@@ -101,7 +101,7 @@ export default function ParticipationsRealScreen({ navigation }) {
               const historyItem = state.items.find(entry => entry.participationId === item.id);
               const situation = getEvaluationSituation(item);
               return <View>
-                <ParticipationCard participation={item} evaluationSituation={situation}
+                <ParticipationCard participantVisual participation={item} evaluationSituation={situation}
                   onPress={() => navigation.navigate('ParticipationDetails', {
                     participationId: item.id, historyItem,
                   })} />
@@ -145,8 +145,8 @@ export default function ParticipationsRealScreen({ navigation }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: spacing.layout.screenPaddingHorizontal, paddingTop: spacing.lg },
   heading: { marginBottom: spacing.md },
-  title: { ...typography.titleLarge, color: colors.text.primary, marginTop: spacing.md },
-  subtitle: { ...typography.body, color: colors.text.secondary, marginTop: spacing.xs },
+  brandLogo: { width: 124.8, height: 41.6 },
+  title: { ...typography.titleLarge, color: colors.text.primary, marginTop: spacing.xxl },
   stateCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   list: { flex: 1 },
   listContent: { flexGrow: 1, paddingBottom: spacing.xxl },

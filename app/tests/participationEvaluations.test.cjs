@@ -57,6 +57,10 @@ function requireStub(data) {
     if (name === '../../utils/participation') return participationUtils;
     if (name === '../../utils/evaluation') return evaluationUtils;
     if (name === '../theme') return designTheme;
+    if (name === './ui/LineIcon') return loadModule('components/ui/LineIcon.js', dep => {
+      if (dep === 'react-native') return reactNative;
+      return require(dep);
+    }).exports;
     return require(name);
   };
 }
