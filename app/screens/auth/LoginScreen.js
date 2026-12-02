@@ -15,7 +15,7 @@ import { AuthBackground } from '../../components/ui/AuthBackground';
 import { Button, MIN_TOUCH_TARGET } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { InputField } from '../../components/ui/InputField';
-import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { AuthBrandHeader } from './AuthBrandHeader';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { validateLoginForm } from '../../utils/validation';
@@ -247,11 +247,10 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
   );
 
   return (
-    <AuthBackground variant="login" testID="login-background">
+    <AuthBackground variant="login" logoTopScrim testID="login-background">
       <StatusBar style="light" />
 
-      <ScreenHeader
-        title="ArenaGO"
+      <AuthBrandHeader
         onBack={() => { handleCancelTwoFactor(); if (!challenge) navigation.goBack(); }}
         testID="login-header"
       />

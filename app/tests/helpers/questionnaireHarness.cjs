@@ -35,8 +35,8 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
       return loadModule('theme/participantColors.js', require).exports;
     }
     // Metro resolve este asset como recurso nativo; Node não deve interpretar PNG como JS.
-    if (relativePath.replace(/\\/g, '/') === 'screens/arena/RealArenaScreen.js'
-      && id === '../../assets/images/Logo ArenaGO render (admin-staff).png') {
+    if (['screens/arena/RealArenaScreen.js', 'screens/home/HomeScreen.js', 'screens/participation/ParticipationsRealScreen.js'].includes(relativePath.replace(/\\/g, '/'))
+      && id === '../../assets/images/logo-arenago.png') {
       readFileSync(path.resolve(path.dirname(filename), id));
       return { uri: id };
     }
@@ -325,6 +325,7 @@ function createHarness(relativePath, options = {}) {
   const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'RefreshControl', 'ScrollView',
     'Text', 'TextInput', 'View', 'SafeAreaView'].map((name) => [name, name]));
   native.Platform = { OS: options.platform || 'ios' };
+  native.Alert = { alert: (...args) => options.onAlert?.(...args) };
   native.Clipboard = { setString: value => options.copyToClipboard?.(value) };
   native.Keyboard = { dismiss() {} };
   native.StyleSheet = {

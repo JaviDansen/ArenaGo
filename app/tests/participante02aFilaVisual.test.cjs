@@ -114,7 +114,8 @@ test('02A-02 (§10 ativo sem fila): experiências, entrada e ações continuam d
   assert.equal(logo.type, 'Image');
   assert.equal(logo.props.resizeMode, 'contain');
   assert.equal(logo.props.accessibilityLabel, 'ArenaGO');
-  assert.ok(h.exact('3 experiências'));
+  assert.ok(h.exact('3'));
+  assert.equal(h.exact('3').props.accessibilityLabel, '3 experiências');
   for (const name of ['Street Fighter', 'PS5 VR', 'Simulador de corrida']) assert.ok(h.exact(name), name);
   // Ordem preservada (a do servidor).
   const order = h.texts.filter((t) => ['Street Fighter', 'PS5 VR', 'Simulador de corrida'].includes(t));
@@ -140,11 +141,11 @@ test('02A-03 (§10 aguardando): card da fila com a posição do servidor em dest
   const number = h.exact('1º');
   assert.ok(number, 'número em texto próprio');
   const style = flatStyle(number.props.style);
-  assert.ok(style.fontSize >= 32 && style.fontWeight === '800', 'posição compacta mantém destaque tipográfico');
+  assert.ok(style.fontSize >= 29 && style.fontWeight === '800', 'posição compacta mantém destaque tipográfico');
   const others = h.all.filter((n) => n.type === 'Text' && n !== number)
     .map((n) => flatStyle(n.props.style).fontSize).filter((size) => typeof size === 'number');
   assert.ok(others.every((size) => size < style.fontSize), 'nenhum outro texto com tipografia maior');
-  assert.ok(h.has('A posição e a chamada são atualizadas automaticamente a cada 5 segundos.'));
+  assert.ok(h.has('Sua posição e chamada são atualizadas automaticamente.'));
   assert.ok(h.icons().includes('queue') && h.icons().includes('refresh'));
   // A experiência da entrada atual é marcada e ninguém pode entrar em outra fila.
   assert.ok(h.exact('SUA FILA'));
@@ -160,16 +161,16 @@ test('02A-04 (§10 posição alterada): a nova posição recebida é apresentada
 
 test('02A-05 (§10 chamado): estado de espera substituído pela chamada, sem posição', () => {
   const h = render(arena({ currentQueueEntry: waitingEntry(1, { status: 'called', position: null, stationLabel: 'Estação 2', serviceSessionId: '70000000-0000-4000-8000-000000000007' }) }));
-  assert.ok(h.exact('SUA VEZ') && h.exact('É a sua vez!'));
+  assert.ok(h.exact('VOCÊ FOI CHAMADO') && h.exact('Chegou sua vez!'));
   assert.ok(h.exact('Dirija-se à estação'));
   assert.ok(h.exact('Estação 2'));
   assert.equal(h.byTestID('arena-queue-station').props.accessibilityLabel, 'Dirija-se à estação: Estação 2');
-  assert.ok(h.exact('O Staff está aguardando você.'));
-  assert.ok(h.exact('Apresente-se ao Staff para iniciar sua experiência.'));
+  assert.equal(h.exact('O Staff está aguardando você.'), undefined);
+  assert.ok(h.exact('Apresente-se à equipe para iniciar sua experiência.'));
   assert.ok(h.exact('CHAMADO'));
   assert.equal(h.exact('SUA FILA'), undefined);
   assert.ok(h.icons().includes('bell') && h.icons().includes('location'));
-  assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).borderColor, '#A855F7');
+  assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).borderColor, '#742DE8');
   assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).backgroundColor, '#191326');
   assert.equal(h.byTestID('arena-queue-position'), undefined);
   assert.equal(h.texts.some((t) => /Posição|NA FILA|Você está na fila/.test(t)), false);
@@ -180,7 +181,7 @@ test('02A-05 (§10 chamado): estado de espera substituído pela chamada, sem pos
 test('02A-06 (§10 abertas e encerradas): indicadores coerentes com o servidor', () => {
   const h = render(arena());
   const card = (id) => nodes(h.byTestID(`arena-experience-${id}`)).filter((n) => n.type === 'Text').map(textOf);
-  assert.ok(card(EXP_A).includes('ABERTA') && card(EXP_A).includes('Recebendo entradas') && card(EXP_A).includes('1 pessoa aguardando'));
+  assert.ok(card(EXP_A).includes('ABERTA') && !card(EXP_A).includes('Recebendo entradas') && card(EXP_A).includes('1 pessoa aguardando'));
   assert.ok(card(EXP_B).includes('0 pessoas aguardando'));
   assert.ok(card(EXP_C).includes('ENCERRADA') && card(EXP_C).includes('Entrada na fila encerrada') && card(EXP_C).includes('2 pessoas aguardando'));
   assert.equal(nodes(h.byTestID(`arena-experience-${EXP_C}`)).some((n) => n.props?.title === 'Entrar na fila'), false);
@@ -241,12 +242,12 @@ test('02A-10 (§10 nome longo e posição extensa): posição e nomes completos 
   assert.ok(names.every((n) => n.props.numberOfLines === undefined));
 });
 
-test('02A-11 (§6.2): aviso de entrada confirmada é compacto, com indicador de sucesso, e só aparece com o aviso real', () => {
+test('02A-11 (§6.2): estado real da fila substitui o aviso redundante de sucesso', () => {
   const h = render(arena({ currentQueueEntry: waitingEntry(1) }), { notice: 'Entrada na fila confirmada pelo servidor.' });
   const row = h.byTestID('arena-queue-notice');
-  assert.ok(row);
-  assert.ok(nodes(row).some((n) => n.props?.iconName === 'check'));
-  assert.ok(nodes(row).some((n) => n.type === 'Text' && textOf(n) === 'Entrada na fila confirmada pelo servidor.'));
+  assert.equal(row, undefined);
+  assert.ok(h.byTestID('arena-queue-entry-card'));
+  assert.equal(h.byTestID('arena-queue-position').props.accessibilityLabel, 'Posição na fila: 1º');
   assert.equal(render(arena({ currentQueueEntry: waitingEntry(1) })).byTestID('arena-queue-notice'), undefined);
 });
 
@@ -286,7 +287,7 @@ test('02A-R01 visual: posição usa Texts irmãos com métricas independentes pa
     assert.equal(textOf(children[0]), 'Posição ');
     assert.equal(textOf(children[1]), `${position}º`);
     assert.ok(children.every(child => child.props.numberOfLines === undefined));
-    assert.equal(flatStyle(children[1].props.style).lineHeight, undefined, 'fonte nativa calcula a altura própria');
+    assert.equal(flatStyle(children[1].props.style).lineHeight, 36, 'altura de linha da posição aprovada');
     assert.equal(h.byTestID('arena-queue-position').props.accessibilityLabel, `Posição na fila: ${position}º`);
   }
 });
@@ -294,7 +295,7 @@ test('02A-R01 visual: posição usa Texts irmãos com métricas independentes pa
 test('02A-R01 visual: superfícies violeta, ícones de jogo/fila e rolagem limitada ao viewport', () => {
   const h = render(arena({ currentQueueEntry: waitingEntry(1) }));
   assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).backgroundColor, '#191326');
-  assert.equal(flatStyle(h.byTestID('arena-queue-position').props.style).backgroundColor, '#503078');
+  assert.equal(flatStyle(h.byTestID('arena-queue-position').props.style).backgroundColor, '#241632');
   const queue = nodes(h.byTestID('arena-queue-entry-card'));
   assert.equal(queue.filter(n => n.props?.iconName === 'queue').length, 1, 'sem ícone duplicado no canto');
   assert.ok(h.icons().includes('gamepad'));

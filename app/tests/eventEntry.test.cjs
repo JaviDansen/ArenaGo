@@ -298,7 +298,7 @@ test('ENTRY-QR-01: tela inicial apresenta as duas opções visíveis e independe
 
   // Deve exibir o cabeçalho e as duas opções com títulos claros
   assert.match(rig.text(), /Entrar em um evento/);
-  assert.match(rig.text(), /Como deseja entrar\?/);
+  assert.doesNotMatch(rig.text(), /Como deseja entrar\?|CHECK-IN PRESENCIAL/);
   assert.match(rig.text(), /Ler QR Code/);
   assert.match(rig.text(), /Digitar código/);
 
@@ -351,7 +351,8 @@ test('ENTRY-QR-01: navegação por cada card com apenas uma ação e ausência d
   // Retorna para a seleção
   await rig.button('Voltar para opções').props.onPress();
   rig.render();
-  assert.match(rig.text(), /Como deseja entrar\?/);
+  assert.ok(rig.card('event-entry-choose-qr'));
+  assert.ok(rig.card('event-entry-choose-manual'));
 
   // Navegação direta com um único toque no card de código manual
   const newCardManual = rig.card('event-entry-choose-manual');
@@ -423,7 +424,8 @@ test('ENTRY-QR-01: selecionar Digitar código exibe formulário manual e permite
   // Voltar para opções retorna ao menu de seleção
   await rig.button('Voltar para opções').props.onPress();
   rig.render();
-  assert.match(rig.text(), /Como deseja entrar\?/);
+  assert.ok(rig.card('event-entry-choose-qr'));
+  assert.ok(rig.card('event-entry-choose-manual'));
 });
 
 test('ENTRY-QR-01: selecionar Ler QR Code ativa a câmera com enquadramento e instruções', async () => {
@@ -794,14 +796,16 @@ test('P01-14/22: evento encontrado mostra horários formatados no fuso do evento
   assert.match(text, /08\/11\/2026/);
   assert.match(text, /07:00/); // 10:00Z em America/Sao_Paulo
   assert.match(text, /17:00/); // término oficial
-  assert.match(text, /Horário de Brasília \(America\/Sao_Paulo\)/);
+  assert.doesNotMatch(text, /Horário de Brasília \(America\/Sao_Paulo\)/);
   assert.doesNotMatch(text, /2026-11-08T/);
 });
 
 test('P01-19/20: informação da fila externa segue a configuração real do evento', () => {
   const context = { admission: official(), isCurrentAdmission: () => true };
   const withQueue = screenRig('screens/event-entry/EventConfirmationScreen.js', context, { event, eligibility: eligible });
-  assert.match(withQueue.text(), /Fila de entrada ativa/);
+  assert.match(withQueue.text(), /Entrada por fila/);
+  assert.match(withQueue.text(), /Ao confirmar, você entra na fila e aguarda a liberação da equipe do evento\./);
+  assert.doesNotMatch(withQueue.text(), /EVENTO ENCONTRADO|A confirmação será registrada no servidor do ArenaGo/);
   const direct = { ...event, externalQueueEnabled: false };
   const directRig = screenRig('screens/event-entry/EventConfirmationScreen.js',
     { admission: { ...official(), event: direct }, isCurrentAdmission: () => true }, { event: direct, eligibility: eligible });
@@ -918,7 +922,7 @@ test('R01-09/23: durante a revalidação a autorização antiga não é apresent
   assert.equal(rig.button('Confirmar entrada').props.disabled, true);
   await rig.button('Confirmar entrada').props.onPress?.();
   assert.equal(log.posts, 0);
-  assert.equal(rig.button('Atualizando...').props.disabled, true);
+  assert.equal(rig.findButton('Tentar novamente'), undefined);
 });
 
 test('R01-11: falha na revalidação mantém o botão bloqueado e oferece atualização manual', async () => {
@@ -926,7 +930,7 @@ test('R01-11: falha na revalidação mantém o botão bloqueado e oferece atuali
     eligibilityStatus: 'error', error: 'Não foi possível atualizar a situação do evento. Tente novamente antes de confirmar.' }));
   assert.match(rig.text(), /SITUAÇÃO NÃO CONFIRMADA/);
   assert.equal(rig.button('Confirmar entrada').props.disabled, true);
-  await rig.button('Atualizar situação').props.onPress();
+  await rig.button('Tentar novamente').props.onPress();
   assert.equal(log.revalidations, 1);
 });
 
@@ -1032,8 +1036,8 @@ test('R01-21: encerramento antecipado — horários aparecem como programação,
   const text = rig.text();
   assert.ok(rig.card('event-confirmation-schedule-notice'));
   assert.match(text, /programação original e não valem mais como prazo/);
-  assert.match(text, /Encerramento programado das entradas/);
-  assert.match(text, /Limite operacional programado/);
+  assert.match(text, /Encerramento das entradas/);
+  assert.doesNotMatch(text, /Limite operacional programado/);
   assert.doesNotMatch(text, /Entradas até/);
   // O estado oficial tem destaque próprio (situação + cartão de indisponibilidade).
   assert.ok(rig.card('event-confirmation-blocked'));
@@ -1049,9 +1053,11 @@ test('R01-21: datas em fusos diferentes e virada de meia-noite seguem o fuso do 
   const { rig } = confirmationRig({ ...official(), event: manaus });
   const text = rig.text();
   assert.match(text, /08\/11\/2026/); // 22:00 de 08/11 em Manaus (UTC-4)
+  assert.match(text, /Início do evento/);
   assert.match(text, /22:00/);
   assert.match(text, /09\/11\/2026 às 01:00/);
-  assert.match(text, /America\/Manaus/);
+  assert.doesNotMatch(text, /America\/Manaus/);
+  assert.doesNotMatch(text, /Limite operacional programado|Fuso horário do evento/);
 });
 
 test('R01-22: toques repetidos na verificação da tentativa anterior geram uma única chamada', async () => {
@@ -1133,16 +1139,19 @@ test('R02-01: tentativa já confirmada oferece só a verificação (sem repetir 
   assert.equal(rig.findButton('Cancelar tentativa anterior'), undefined);
 });
 
-test('R02-04/T17: atualização manual disponível com evento elegível; bloqueada durante resolução', async () => {
+test('R02-04/T17: recuperação contextual só aparece após erro e bloqueia durante resolução', async () => {
   const eligibleRig = confirmationRig(official());
-  const refresh = eligibleRig.rig.button('Atualizar situação');
+  assert.equal(eligibleRig.rig.findButton('Tentar novamente'), undefined);
+  assert.equal(eligibleRig.rig.findButton('Atualizar situação'), undefined);
+  const errorRig = confirmationRig(official(eligible, { eligibilityStatus: 'error' }));
+  const refresh = errorRig.rig.button('Tentar novamente');
   assert.equal(refresh.props.disabled, false);
-  assert.equal(refresh.props.accessibilityLabel, 'Atualizar a situação do evento');
+  assert.equal(refresh.props.accessibilityLabel, 'Tentar novamente atualizar a situação do evento');
   await refresh.props.onPress();
-  assert.equal(eligibleRig.log.revalidations, 1);
+  assert.equal(errorRig.log.revalidations, 1);
   const resolving = confirmationRig(official(eligible, { pendingIntent: otherIntent,
-    recovery: { status: 'checking', message: null, action: 'abandon' } }));
-  assert.equal(resolving.rig.button('Atualizar situação').props.disabled, true);
+    eligibilityStatus: 'error', recovery: { status: 'checking', message: null, action: 'abandon' } }));
+  assert.equal(resolving.rig.button('Tentar novamente').props.disabled, true);
   assert.equal(resolving.rig.button('Cancelando...').props.disabled, true);
   const joining = confirmationRig(official(eligible, { status: 'joining' }));
   assert.equal(joining.rig.findButton('Atualizar situação'), undefined, 'não interfere em confirmação em andamento');

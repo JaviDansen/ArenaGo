@@ -39,14 +39,14 @@ test('Profile loads real identity, questionnaire and statistics', async () => {
   await h.actAsync(() => new Promise(resolve => setImmediate(resolve)));
   const texts = h.nodes.filter(node => node.type === 'Text').map(textOf);
   for (const text of [
-    'Meu Perfil', 'Ana Souza', 'ana@example.test', '2', 'Participações', '2h 15min', 'Tempo total',
+    'Meu perfil', 'Ana Souza', 'ana@example.test', '2', 'Participações', '2h 15min', 'Tempo total',
     'Dados do questionário',
     getProfileViewData({ questionnaire }).questionnaireRows[0].value,
     'Feminino', 'Ensino Superior', 'Roblox', 'Não conheço.', 'Não tenho interesse.',
   ]) assert.ok(texts.includes(text), text);
 
   const edit = h.nodes.find(node => node.type === 'Pressable'
-    && textOf(node).includes('EDITAR DADOS DO QUESTIONÁRIO'));
+    && textOf(node).includes('Editar questionário'));
   assert.equal(edit.props.disabled, false);
   assert.equal(requests.length, 3);
   assert.deepEqual(new Set(requests.map(request => request.path)), new Set(['/profile', '/profile/questionnaire', '/profile/statistics']));
@@ -56,7 +56,7 @@ test('Profile loads real identity, questionnaire and statistics', async () => {
   assert.ok(h.nodes.some(node => node.type === 'ScrollView'));
   assert.ok(h.nodes.some(node => node.type === 'SafeAreaView'));
   assert.deepEqual(h.navigationCalls, []);
-  h.act(() => h.press('Editar dados do questionário'));
+  h.act(() => h.press('Editar questionário'));
   assert.equal(h.navigationCalls[0].name, 'ProfileQuestionnaire');
   assert.equal(h.navigationCalls[0].params.mode, 'edit');
 });
@@ -252,9 +252,10 @@ test('UI-11/12: ProfileScreen renders modernized dark Design System, structured 
   assert.equal(statusBar?.props?.style, 'light');
 
   const texts = h.nodes.filter((n) => n.type === 'Text').map(textOf);
-  assert.ok(texts.includes('PARTICIPANTE'));
+  assert.ok(!texts.includes('PARTICIPANTE'));
+  assert.ok(h.nodes.some(n => n.type === 'Image' && n.props.accessibilityLabel === 'ArenaGO'));
   assert.ok(!texts.includes('DEMO'));
-  assert.ok(texts.includes('Meu Perfil'));
+  assert.ok(texts.includes('Meu perfil'));
   assert.ok(texts.includes('Informações Pessoais'));
   assert.ok(texts.includes('Jogos de Interesse'));
   assert.ok(texts.includes('Mercado de Games'));
@@ -263,7 +264,7 @@ test('UI-11/12: ProfileScreen renders modernized dark Design System, structured 
     assert.ok(texts.includes(game), 'Missing TagChip/game text: ' + game);
   }
 
-  const editBtn = h.nodes.find((n) => n.props?.accessibilityLabel === 'Editar dados do questionário');
+  const editBtn = h.nodes.find((n) => n.props?.accessibilityLabel === 'Editar questionário');
   assert.ok(editBtn);
   assert.equal(editBtn.props?.disabled, false);
 

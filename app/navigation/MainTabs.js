@@ -163,6 +163,7 @@ export default function MainTabs() {
         component={ParticipationsScreen}
         options={{
           title: 'Eventos',
+          headerShown: false,
           tabBarAccessibilityLabel: 'Aba Eventos',
           tabBarIcon: ({ focused }) => <TabBarIcon focused={focused} name="events" symbol="🎮" />,
         }}
@@ -172,6 +173,7 @@ export default function MainTabs() {
         component={ProfileScreen}
         options={{
           title: 'Perfil',
+          headerShown: false,
           tabBarAccessibilityLabel: 'Aba Perfil',
           tabBarIcon: ({ focused }) => <TabBarIcon focused={focused} name="profile" symbol="👤" />,
         }}

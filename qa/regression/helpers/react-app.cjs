@@ -57,7 +57,7 @@ const background = loadJs('app/components/ui/AuthBackground.js', {
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
   '../../theme/colors.js': colors,
   '../../assets/images/auth/shared-background.png': { uri: 'fixture:shared-background' },
-  '../../assets/images/auth/welcome-background.png': { uri: 'fixture:welcome-background' },
+  '../../assets/images/auth/welcome-art.png': { uri: 'fixture:welcome-art' },
 });
 const questionnaire = loadJs('app/screens/profile/ProfileQuestionnaireScreen.js', {
   react: React, 'react/jsx-runtime': jsx, 'react-native': native,
@@ -280,4 +280,4 @@ async function mount({ routed = false, catalog = [], deferCatalog = false } = {}
   };
 }
 
-module.exports = { mount, act };
+module.exports = { mount, act, AuthBackground: background.AuthBackground };

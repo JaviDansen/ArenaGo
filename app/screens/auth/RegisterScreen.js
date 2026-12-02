@@ -15,7 +15,7 @@ import { AuthBackground } from '../../components/ui/AuthBackground';
 import { Button, MIN_TOUCH_TARGET } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { InputField } from '../../components/ui/InputField';
-import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { AuthBrandHeader } from './AuthBrandHeader';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { validateRegisterForm } from '../../utils/validation';
@@ -186,11 +186,10 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
   );
 
   return (
-    <AuthBackground variant="register" testID="register-background">
+    <AuthBackground variant="register" logoTopScrim testID="register-background">
       <StatusBar style="light" />
 
-      <ScreenHeader
-        title="ArenaGO"
+      <AuthBrandHeader
         onBack={() => navigation.goBack()}
         testID="register-header"
       />

@@ -1,7 +1,7 @@
 import participantColors from '../../theme/participantColors';
 import { StatusBar } from 'expo-status-bar';
 import { useContext } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
 import { AuthContext } from '../../context/AuthContext';
@@ -22,7 +22,7 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
   const firstName = rawName ? rawName.split(/\s+/)[0] : '';
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.65} testID="home-background">
+    <AuthBackground variant="login" overlayOpacity={0.65} logoTopScrim testID="home-background">
       <StatusBar style="light" />
       {mode === 'loading' || mode === 'error' ? (
         <View style={styles.stateScreen}>
@@ -61,13 +61,6 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
               Acompanhe suas experiências e gerencie sua participação nos eventos presenciais.
             </Text>
           </View>
-
-          {returnState?.recentFinalization ? (
-            <Card palette={participantColors} variant="elevated" style={styles.noticeCard}>
-              <Badge palette={participantColors} label="PARTICIPAÇÃO ENCERRADA" variant="success" />
-              <Text style={styles.noticeText}>Sua participação recente foi encerrada.</Text>
-            </Card>
-          ) : null}
 
           {hasPendingQuestionnaire ? (
             <Card palette={participantColors} variant="elevated" style={styles.noticeCard} testID="home-pending-questionnaire-banner">
@@ -109,10 +102,8 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
 
 function Brand() {
   return (
-    <View style={styles.brandRow} accessibilityLabel="ArenaGo">
-      <Text style={styles.brandArena}>Arena</Text>
-      <Text style={styles.brandGo}>GO</Text>
-    </View>
+    <Image source={require('../../assets/images/logo-arenago.png')} style={styles.brandLogo}
+      resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel="ArenaGO" />
   );
 }
 
@@ -317,22 +308,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  brandArena: {
-    color: colors.text.primary,
-    fontSize: 21,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  brandGo: {
-    color: participantColors.accent,
-    fontSize: 21,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
+  brandLogo: { width: 124.8, height: 41.6 },
   greetingSection: {
     marginTop: spacing.xxxl,
     marginBottom: spacing.xxl,

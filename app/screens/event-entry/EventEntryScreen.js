@@ -432,17 +432,9 @@ export default function EventEntryScreen({ navigation, route }) {
         testID="event-entry-header"
       />
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, styles.selectionContent]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.heroSection}>
-          <Badge palette={participantColors} label="CHECK-IN PRESENCIAL" variant="brand" />
-          <Text style={styles.title}>Como deseja entrar?</Text>
-          <Text style={styles.description}>
-            Escolha entre apontar a câmera para o QR Code do evento ou digitar o código de acesso manualmente.
-          </Text>
-        </View>
-
         <View style={styles.methodsContainer}>
           {/* Opção A: QR Code */}
           <Card palette={participantColors}
@@ -510,6 +502,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.layout.screenPaddingHorizontal,
     paddingTop: spacing.xxl,
     paddingBottom: spacing.xxxl,
+  },
+  selectionContent: {
+    paddingTop: spacing.md,
   },
   heroSection: {
     marginBottom: spacing.xxl,

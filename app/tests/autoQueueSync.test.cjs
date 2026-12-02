@@ -527,7 +527,7 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
 
   const texts = nodes(tree).filter((n) => n.type === 'Text').map(textOf);
   assert.ok(
-    texts.some((t) => t.includes('A posição e a chamada são atualizadas automaticamente a cada 5 segundos.')),
+    texts.some((t) => t.includes('Sua posição e chamada são atualizadas automaticamente.')),
     'deve exibir a nota de atualização automática a cada 5 segundos'
   );
   assert.ok(
@@ -1160,7 +1160,11 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
-      if (name === '../../services/participationHistoryService') return {
+      if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
+    if (name === '../../services/participationHistoryService') return {
         fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
       };
       if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
@@ -1198,69 +1202,18 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
   }
 });
 
-test('HomeFlowScreen (Cenário 9): ExternalQueueScreen exibe aviso discreto de conexão instável sem desmontar nem apagar posição', () => {
-  const participation = { source: 'server', status: 'waiting', eventId: 'event-x', externalQueue: { position: 7 } };
-
-  const auth = {
-    isAuthenticated: true, identityStatus: 'verified', isInitializing: false,
-    user: { id: 'participant-home' }, getSessionEpoch: () => 1, isIdentityVerified: () => true,
-    httpClient: { get() { assert.fail('Consulta HTTP inesperada na fila externa.'); } },
-  };
-
-  const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
-    if (name === 'react') {
-      return {
-        useContext: () => ({
-          participation,
-          status: 'ready',
-          syncStale: true, // Conexão instável durante polling
-          refreshParticipation: () => {},
-          syncCurrentParticipation: () => {},
-        }),
-        useEffect: () => {},
-        useRef: (val) => ({ current: val }),
-        useState: (initial) => [initial, () => {}],
-      };
-    }
-    if (name === '@react-navigation/native') return { useIsFocused: () => true };
-    if (name === 'react-native') {
-      return {
-        AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
-        Pressable: 'Pressable',
-        StyleSheet: { create: (s) => s },
-        Text: 'Text',
-        View: 'View',
-      };
-    }
-    if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
-    if (name === '../../components/ui') return createParticipantUiStubs();
-    if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
-    if (name === '../../context/AuthContext') return { useAuth: () => auth };
-    if (name === '../../services/participationHistoryService') return {
-      fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
-    };
-    if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
-    if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
-    if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
-    if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
-    if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
-    return require(name);
-  });
-
-  const rendered = screen.exports.default({ navigation: {} });
-  assert.equal(rendered.type.name, 'ExternalQueueScreen');
-
-  const externalQueueElement = rendered.type(rendered.props);
-  const texts = nodes(externalQueueElement).filter((n) => n.type === 'Text').map(textOf);
-
-  // Posição deve estar presente e intacta
-  assert.ok(texts.some((t) => t.includes('Sua posição atual é 7º.')), 'posição deve permanecer visível');
-
-  // Aviso discreto de conexão instável deve ser exibido
-  assert.ok(
-    texts.some((t) => t.includes('Conexão instável. Exibindo as últimas informações confirmadas.')),
-    'deve exibir aviso discreto de conexão instável'
-  );
+test('HomeFlowScreen (Scenario 9): real effects preserve position and contextual synchronization recovery', async () => {
+  const { createExternalRig, waiting } = require('./helpers/externalQueueR01Harness.cjs');
+  const h = await createExternalRig({ syncStale: true });
+  try {
+    assert.equal(h.tree.root.findByProps({ accessibilityLabel: 'Posição 7 na fila' }).props.children.join(''), '7º');
+    assert.match(h.text(), /Evento real/);
+    assert.match(h.text(), /Conex\u00e3o inst\u00e1vel/);
+    assert.doesNotMatch(h.text(), new RegExp(waiting.eventId));
+    await h.retry();
+    assert.equal(h.refreshes, 1);
+    assert.equal(h.tree.root.findAllByType('RealArena').length, 0);
+  } finally { await h.dispose(); }
 });
 
 // ============================================================================
@@ -1541,7 +1494,11 @@ test('HomeFlowScreen: ExternalQueueScreen suspende polling ao perder foco e reto
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
-      if (name === '../../services/participationHistoryService') return {
+      if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
+    if (name === '../../services/participationHistoryService') return {
         fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
       };
       if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };

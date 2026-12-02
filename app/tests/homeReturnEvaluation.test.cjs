@@ -56,6 +56,10 @@ function rig({ current = null, returnState = returned, read, realHook = false } 
     if (name === 'expo-status-bar') return {};
     if (name === '../../context/AuthContext') return { useAuth: () => auth };
     if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
+    if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
     if (name === '../../services/participationHistoryService') return history;
     if (name === '../../components/ui') return {};
     if (name === './useHomeOverview') {
@@ -113,6 +117,10 @@ test('Avaliar mais tarde real retorna sem loop, mesmo após refresh e novo foco'
     if (name === 'expo-status-bar' || name === 'expo-crypto' || name === '../../components/ui') return {};
     if (name === '../../context/AuthContext') return { useAuth: () => r.auth };
     if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
+    if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
     if (name === '../../services/participationHistoryService') return history;
     if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
     if (name === '../../theme') return { spacing: { layout: {} }, typography: {}, colors: { text: {} } };

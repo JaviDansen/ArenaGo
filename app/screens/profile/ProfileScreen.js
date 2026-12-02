@@ -1,6 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,8 +13,9 @@ import { StatusBar } from 'expo-status-bar';
 
 import { AuthContext } from '../../context/AuthContext';
 import { getProfileViewData } from '../../utils/profile';
-import { AuthBackground, Badge, Button, Card, TagChip } from '../../components/ui';
+import { AuthBackground, Button, Card, LineIcon, TagChip } from '../../components/ui';
 import { colors, radii, spacing, typography } from '../../theme';
+import participantColors from '../../theme/participantColors';
 
 export default function ProfileScreen({ navigation, route }) {
   const auth = useContext(AuthContext);
@@ -150,6 +154,7 @@ export default function ProfileScreen({ navigation, route }) {
 
   return (
     <AuthBackground
+      logoTopScrim
       variant="login"
       overlayOpacity={0.65}
       useSafeArea
@@ -161,9 +166,10 @@ export default function ProfileScreen({ navigation, route }) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Badge label="PARTICIPANTE" variant="brand" />
+          <Image source={require('../../assets/images/logo-arenago.png')} style={styles.brandLogo}
+            resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel="ArenaGO" />
           <Text style={styles.title} accessibilityRole="header">
-            Meu Perfil
+            Meu perfil
           </Text>
         </View>
 
@@ -180,6 +186,27 @@ export default function ProfileScreen({ navigation, route }) {
             <View style={styles.identityInfo}>
               <Text style={styles.name}>{profile.name}</Text>
               <Text style={styles.email}>{profile.email}</Text>
+              {account.emailVerified === true ? (
+                <View style={styles.emailStatus} accessible accessibilityLabel="E-mail confirmado">
+                  <LineIcon name="check" size={16} color={colors.semantic.success} />
+                  <Text style={styles.emailConfirmed}>E-mail confirmado</Text>
+                </View>
+              ) : (
+                <Pressable
+                  style={[styles.emailStatus, styles.emailActionTarget]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Confirmar e-mail"
+                  accessibilityHint="Informa a disponibilidade da confirmação de e-mail"
+                  onPress={() => Alert.alert('Confirmação de e-mail', 'A confirmação de e-mail ainda não está disponível no aplicativo.')}
+                  hitSlop={8}
+                >
+                  <View style={styles.envelope} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <View style={styles.envelopeFlap} />
+                  </View>
+                  <Text style={styles.emailAction}>Confirmar e-mail</Text>
+                  <View style={styles.emailArrow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                </Pressable>
+              )}
             </View>
           ) : null}
         </Card>
@@ -218,7 +245,7 @@ export default function ProfileScreen({ navigation, route }) {
 
         {isLoading ? (
           <Card style={styles.loadingCard} variant="surface">
-            <ActivityIndicator color={colors.brand.primaryLight} size="small" />
+            <ActivityIndicator color={participantColors.accent} size="small" />
             <Text style={styles.loadingText} accessibilityLiveRegion="polite">
               Carregando perfil...
             </Text>
@@ -269,14 +296,6 @@ export default function ProfileScreen({ navigation, route }) {
             {/* 2. Jogos de Interesse */}
             <Card style={styles.sectionCard} variant="surface">
               <Text style={styles.cardHeaderTitle}>Jogos de Interesse</Text>
-              <View style={styles.dataRow}>
-                <Text style={styles.dataLabel}>
-                  {profile.questionnaireRows[3].label}
-                </Text>
-                <Text style={styles.dataValue}>
-                  {profile.questionnaireRows[3].value}
-                </Text>
-              </View>
               {Array.isArray(questionnaire?.yourGames) && questionnaire.yourGames.length > 0 ? (
                 <View style={styles.gameChipsContainer}>
                   {questionnaire.yourGames.map((game, i) => {
@@ -287,11 +306,12 @@ export default function ProfileScreen({ navigation, route }) {
                         key={`game-${i}-${gameName}`}
                         label={gameName}
                         style={styles.gameChip}
+                        textStyle={styles.gameChipText}
                       />
                     );
                   })}
                 </View>
-              ) : null}
+              ) : <Text style={styles.dataLabel}>Nenhum jogo informado.</Text>}
             </Card>
 
             {/* 3. Mercado de Games */}
@@ -300,10 +320,10 @@ export default function ProfileScreen({ navigation, route }) {
               {profile.questionnaireRows.slice(4, 6).map((row, index) => (
                 <View
                   key={row.label}
-                  style={[styles.dataRow, index > 0 && styles.dataRowBorder]}
+                  style={[styles.dataRow, styles.marketRow, index > 0 && styles.dataRowBorder]}
                 >
                   <Text style={styles.dataLabel}>{row.label}</Text>
-                  <Text style={styles.dataValue}>{row.value}</Text>
+                  <Text style={[styles.dataValue, styles.marketValue]}>{row.value}</Text>
                 </View>
               ))}
             </Card>
@@ -311,15 +331,19 @@ export default function ProfileScreen({ navigation, route }) {
         ) : null}
 
         <Button
-          variant="secondary"
+          palette={participantColors}
+          variant="primary"
           size="lg"
           onPress={openQuestionnaire}
           disabled={!canEdit}
           accessibilityRole="button"
-          accessibilityLabel="Editar dados do questionário"
+          accessibilityLabel="Editar questionário"
+          leftIcon={<View style={styles.editIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={styles.pencilBody} /><View style={styles.pencilTip} />
+          </View>}
           style={styles.editButton}
         >
-          EDITAR DADOS DO QUESTIONÁRIO
+          Editar questionário
         </Button>
 
         {logoutError ? (
@@ -337,8 +361,9 @@ export default function ProfileScreen({ navigation, route }) {
           accessibilityRole="button"
           accessibilityLabel="Sair da conta"
           style={styles.logoutButton}
+          textStyle={styles.logoutText}
         >
-          {isLoggingOut ? 'Saindo...' : 'SAIR DA CONTA'}
+          {isLoggingOut ? 'Saindo...' : 'Sair da conta'}
         </Button>
       </ScrollView>
     </AuthBackground>
@@ -347,73 +372,101 @@ export default function ProfileScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    paddingHorizontal: spacing.layout.screenPaddingHorizontal,
+    paddingTop: spacing.lg,
     paddingBottom: spacing.xxl,
   },
   header: {
     marginBottom: spacing.lg,
     gap: spacing.xs,
   },
+  brandLogo: { width: 124.8, height: 41.6 },
   title: {
     ...typography.hero,
     color: colors.text.primary,
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
   },
   identityCard: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.xl,
-    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+    gap: spacing.md,
     marginBottom: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border.subtle,
-    backgroundColor: colors.background.elevated,
+    borderColor: '#44306B',
+    backgroundColor: participantColors.surface,
   },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.background.surface,
-    borderColor: colors.brand.primary,
+    borderColor: participantColors.primary,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    shadowColor: colors.brand.primary,
+    shadowColor: participantColors.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 4,
   },
   avatarHead: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.brand.primaryLight,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: participantColors.accent,
   },
   avatarBody: {
-    width: 42,
-    height: 22,
+    width: 30,
+    height: 16,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     borderBottomLeftRadius: 6,
     borderBottomRightRadius: 6,
-    backgroundColor: colors.brand.primaryLight,
+    backgroundColor: participantColors.accent,
   },
   identityInfo: {
-    alignItems: 'center',
-    marginTop: spacing.md,
+    flex: 1,
+    minWidth: 0,
   },
   name: {
     ...typography.titleMedium,
     color: colors.text.primary,
-    textAlign: 'center',
+    flexShrink: 1,
   },
   email: {
     ...typography.bodySmall,
     color: colors.text.secondary,
-    textAlign: 'center',
+    flexShrink: 1,
     marginTop: spacing.xxs,
+  },
+  emailStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+    minHeight: 28,
+    maxWidth: '100%',
+  },
+  emailAction: { ...typography.bodySmall, color: participantColors.accent, flexShrink: 1 },
+  emailActionTarget: { minHeight: 48 },
+  emailConfirmed: { ...typography.bodySmall, color: colors.semantic.success, flexShrink: 1 },
+  envelope: {
+    width: 15, height: 11, borderWidth: 1.4, borderColor: participantColors.accent,
+    borderRadius: 2, alignItems: 'center', overflow: 'hidden',
+  },
+  envelopeFlap: {
+    width: 10, height: 10, borderRightWidth: 1.2, borderBottomWidth: 1.2,
+    borderColor: participantColors.accent, transform: [{ rotate: '45deg' }], marginTop: -7,
+  },
+  emailArrow: {
+    width: 6, height: 6, borderTopWidth: 1.5, borderRightWidth: 1.5,
+    borderColor: participantColors.accent, transform: [{ rotate: '45deg' }],
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -438,18 +491,19 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    paddingVertical: spacing.lg,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     alignItems: 'center',
     backgroundColor: colors.background.surface,
-    borderColor: colors.border.subtle,
+    borderColor: '#44306B',
     borderWidth: 1,
     borderRadius: radii.md,
   },
   statValue: {
-    ...typography.hero,
-    color: colors.brand.primaryLight,
+    ...typography.titleMedium,
+    color: participantColors.accent,
     fontWeight: '800',
+    textAlign: 'center',
   },
   statLabel: {
     ...typography.caption,
@@ -484,7 +538,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     marginBottom: spacing.md,
     backgroundColor: colors.background.surface,
-    borderColor: colors.border.subtle,
+    borderColor: '#44306B',
   },
   loadingText: {
     ...typography.body,
@@ -519,19 +573,23 @@ const styles = StyleSheet.create({
   },
   sectionCard: {
     backgroundColor: colors.background.surface,
-    borderColor: colors.border.subtle,
+    borderColor: '#44306B',
     borderWidth: 1,
     borderRadius: radii.md,
     padding: spacing.md,
   },
   cardHeaderTitle: {
     ...typography.labelSmall,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: '700',
     marginBottom: spacing.sm,
     letterSpacing: 0.5,
   },
   dataRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
     paddingVertical: spacing.xs,
     gap: 2,
   },
@@ -541,14 +599,19 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     paddingTop: spacing.xs,
   },
+  marketRow: { flexDirection: 'column', alignItems: 'stretch' },
+  marketValue: { textAlign: 'left' },
   dataLabel: {
     ...typography.caption,
     color: colors.text.secondary,
+    flexShrink: 1,
   },
   dataValue: {
     ...typography.body,
     color: colors.text.primary,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   gameChipsContainer: {
     flexDirection: 'row',
@@ -558,12 +621,21 @@ const styles = StyleSheet.create({
   },
   gameChip: {
     marginRight: 0,
+    backgroundColor: participantColors.selected,
+    borderColor: participantColors.primary,
   },
+  gameChipText: { color: participantColors.accent },
   editButton: {
     marginTop: spacing.md,
     marginBottom: spacing.sm,
   },
   logoutButton: {
     marginTop: spacing.sm,
+    borderColor: '#A84E66',
   },
+  editIcon: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '45deg' }] },
+  pencilBody: { width: 6, height: 11, borderWidth: 1.5, borderColor: colors.text.onBrand, borderRadius: 1 },
+  pencilTip: { width: 0, height: 0, borderLeftWidth: 3, borderRightWidth: 3, borderTopWidth: 4,
+    borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: colors.text.onBrand },
+  logoutText: { color: '#E58A9D' },
 });

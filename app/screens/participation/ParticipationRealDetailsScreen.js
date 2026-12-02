@@ -7,6 +7,7 @@ import { AuthContext } from '../../context/AuthContext';
 import { fetchParticipationEvaluation, validateHistoryItem } from '../../services/participationHistoryService';
 import { formatStayDuration } from '../../utils/participation';
 import { colors, spacing, typography } from '../../theme';
+import participantColors from '../../theme/participantColors';
 
 export function dateText(value) {
   if (!value) return 'Não registrado';
@@ -39,11 +40,25 @@ const FINISH_REASON_LABELS = {
 export const participationStatusText = value => Object.prototype.hasOwnProperty.call(STATUS_LABELS, value) ? STATUS_LABELS[value] : 'Não informada';
 export const finishReasonText = value => Object.prototype.hasOwnProperty.call(FINISH_REASON_LABELS, value) ? FINISH_REASON_LABELS[value] : 'Motivo não informado';
 
+export function exceptionalFinishNotice(reason) {
+  if (!Object.prototype.hasOwnProperty.call(FINISH_REASON_LABELS, reason)
+    || reason === 'voluntary' || reason === 'external_wait_withdrawal') return null;
+  const messages = {
+    admin_immediate: 'Sua participação foi encerrada pela equipe do evento.',
+    admin_controlled_external_wait_closed: 'A espera de entrada foi encerrada pelo evento.',
+    automatic_operational_deadline: 'Sua participação foi encerrada ao atingir o prazo operacional do evento.',
+    automatic_admin_deadline: 'Sua participação foi encerrada ao atingir o prazo de encerramento do evento.',
+    staff_external_wait_removed: 'Sua participação na espera foi encerrada pela equipe do evento.',
+    external_absence_after_entry_cutoff: 'Foi registrada ausência após o limite de entrada.',
+  };
+  return { title: finishReasonText(reason), message: messages[reason] };
+}
+
 function SummaryCard({ icon, value, label }) {
   return (
     <Card variant="elevated" padding={spacing.md} style={styles.summaryCard}>
       <View style={styles.summaryIcon}>
-        <LineIcon name={icon} size={20} color={colors.brand.primaryLight} />
+        <LineIcon name={icon} size={20} color={participantColors.accent} />
       </View>
       <Text style={styles.summaryValue}>{value}</Text>
       <Text style={styles.summaryLabel}>{label}</Text>
@@ -51,9 +66,9 @@ function SummaryCard({ icon, value, label }) {
   );
 }
 
-function DetailRow({ label, value }) {
+function DetailRow({ label, value, divider = false }) {
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, divider && styles.rowDivider]}>
       <Text style={styles.label}>{label}</Text>
       <Text style={styles.value}>{value}</Text>
     </View>
@@ -108,15 +123,15 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
   const entry = item.arenaEnteredAt ?? item.joinedAt;
   const statusLabel = `PARTICIPAÇÃO ${participationStatusText(item.status).toLocaleUpperCase('pt-BR')}`;
   const statusVariant = item.status === 'finished' || item.status === 'active' ? 'success' : item.status === 'canceled' ? 'default' : 'warning';
+  const finishNotice = ['finished', 'canceled'].includes(item.status) ? exceptionalFinishNotice(item.finishReason) : null;
 
   return (
     <AuthBackground variant="login" overlayOpacity={0.68} testID="participation-details-background">
       <StatusBar style="light" />
       <ScreenHeader title="Detalhes da participação" onBack={() => navigation.goBack()} testID="participation-details-header" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Badge label={statusLabel} variant={statusVariant} style={item.status === 'canceled' ? styles.neutralBadge : undefined} />
+        {item.status !== 'finished' ? <Badge label={statusLabel} variant={statusVariant} style={item.status === 'canceled' ? styles.neutralBadge : undefined} /> : null}
         <Text style={styles.title}>{item.event.name}</Text>
-        <Text style={styles.note}>Data da participação: {dateText(item.joinedAt)}</Text>
         <View style={styles.summary} testID="participation-summary">
           <SummaryCard icon="clock" value={durationText(entry, item.finishedAt)} label="Permanência" />
           <SummaryCard icon="check" value={String(item.completedServicesCount)} label="Atendimentos concluídos" />
@@ -124,10 +139,12 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
         <Card variant="default" padding={spacing.md} style={styles.detailCard}>
           <Text style={styles.section} accessibilityRole="header">Informações da participação</Text>
           <DetailRow label="Ingresso" value={dateText(item.joinedAt)} />
-          <DetailRow label="Entrada na Arena" value={dateText(item.arenaEnteredAt)} />
-          <DetailRow label="Saída" value={dateText(item.finishedAt)} />
-          {item.finishReason ? <DetailRow label="Motivo da saída" value={finishReasonText(item.finishReason)} /> : null}
-          <Text style={styles.timezone}>Horários no fuso do dispositivo.</Text>
+          <DetailRow divider label="Entrada na Arena" value={dateText(item.arenaEnteredAt)} />
+          <DetailRow divider label="Saída" value={dateText(item.finishedAt)} />
+          {finishNotice ? <View accessibilityRole="text" testID="participation-exceptional-finish" style={styles.finishNotice}>
+            <Text style={styles.label}>{finishNotice.title}</Text>
+            <Text style={styles.note}>{finishNotice.message}</Text>
+          </View> : null}
         </Card>
         <Card variant="elevated" padding={spacing.md} style={[styles.detailCard, styles.evaluationCard]}>
           <Text style={styles.section} accessibilityRole="header">Sua avaliação</Text>
@@ -147,7 +164,10 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
                 </View>
                 <Text style={styles.ratingValue}>{evaluation.rating} de 5 estrelas</Text>
                 <Text style={styles.note}>Avaliação registrada</Text>
-                {evaluation.comment ? <Text style={styles.comment}>{evaluation.comment}</Text> : null}
+                {evaluation.comment ? <View style={styles.commentBox}>
+                  <Text style={styles.commentLabel}>Seu comentário</Text>
+                  <Text style={styles.comment}>{evaluation.comment}</Text>
+                </View> : null}
               </>
             ) : <Text style={styles.notice}>Avaliação indisponível.</Text>
           ) : item.evaluation.pending ? (
@@ -170,25 +190,28 @@ const styles = StyleSheet.create({
   title: { ...typography.titleLarge, color: colors.text.primary, marginTop: spacing.sm },
   note: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.sm },
   section: { ...typography.titleSmall, color: colors.text.primary, marginBottom: spacing.xs },
-  detailCard: { alignItems: 'stretch', marginTop: spacing.md, backgroundColor: colors.background.base, borderColor: `${colors.brand.primaryLight}40` },
-  unavailableCard: { backgroundColor: colors.background.base, borderColor: colors.semantic.warning },
-  evaluationCard: { borderColor: colors.brand.primary },
+  detailCard: { alignItems: 'stretch', marginTop: spacing.md, backgroundColor: participantColors.surface, borderColor: '#44306B' },
+  unavailableCard: { backgroundColor: participantColors.surface, borderColor: colors.semantic.warning },
+  evaluationCard: { borderColor: participantColors.primary },
   neutralBadge: { backgroundColor: colors.background.base },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: spacing.xs, paddingVertical: spacing.sm },
-  label: { ...typography.caption, color: colors.text.muted },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.border.subtle },
+  finishNotice: { borderTopWidth: 1, borderTopColor: colors.border.subtle, paddingTop: spacing.sm },
+  label: { ...typography.caption, color: '#B5B5C9', flexShrink: 1 },
   value: { ...typography.body, color: colors.text.primary, fontWeight: '600', flexGrow: 1, flexShrink: 1, flexBasis: 170, textAlign: 'right' },
   summary: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  summaryCard: { flexGrow: 1, flexShrink: 1, flexBasis: 140, alignItems: 'flex-start', backgroundColor: colors.background.base, borderColor: `${colors.brand.primaryLight}40` },
-  summaryIcon: { padding: spacing.sm, borderRadius: spacing.sm, backgroundColor: colors.brand.primaryDim },
-  summaryValue: { ...typography.titleMedium, color: colors.brand.primaryLight, marginTop: spacing.sm },
-  summaryLabel: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.xs },
-  timezone: { ...typography.caption, color: colors.text.muted, marginTop: spacing.xs },
-  ratingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
-  star: { color: colors.text.muted, fontSize: 30, lineHeight: 36 },
+  summaryCard: { flexGrow: 1, flexShrink: 1, flexBasis: 140, alignItems: 'flex-start', paddingVertical: spacing.lg, backgroundColor: participantColors.surface, borderColor: '#44306B' },
+  summaryIcon: { padding: spacing.sm, borderRadius: spacing.sm, backgroundColor: participantColors.selected },
+  summaryValue: { ...typography.titleMedium, fontSize: 22, lineHeight: 28, color: participantColors.accent, marginTop: spacing.md },
+  summaryLabel: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.sm },
+  ratingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.sm },
+  star: { color: colors.text.muted, fontSize: 35, lineHeight: 42 },
   starFilled: { color: colors.semantic.warning },
   ratingValue: { ...typography.titleSmall, color: colors.text.primary, marginTop: spacing.sm },
   notice: { ...typography.body, color: colors.text.secondary, marginTop: spacing.md },
   error: { ...typography.body, color: '#FF9AAE', marginTop: spacing.md },
-  comment: { ...typography.body, color: colors.text.secondary, marginTop: spacing.md },
+  commentBox: { backgroundColor: participantColors.selected, borderRadius: 10, padding: spacing.md, marginTop: spacing.md },
+  commentLabel: { ...typography.caption, color: participantColors.accent },
+  comment: { ...typography.body, color: colors.text.secondary, marginTop: spacing.xs },
   actionButton: { marginTop: spacing.lg },
 });

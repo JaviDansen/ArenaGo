@@ -66,8 +66,9 @@ test('05A: duração longa, contagem, datas completas e nome real não são ajus
     assert.doesNotMatch(value, /:\d{2}:\d{2}/);
   }
   assert.notEqual(h.module.dateText(item.joinedAt), h.module.dateText(item.finishedAt));
-  assert.ok(view.text('Horários no fuso do dispositivo.'));
-  assert.ok(view.text('Saída voluntária'));
+  assert.equal(view.text('Horários no fuso do dispositivo.'), undefined);
+  assert.equal(view.text('Saída voluntária'), undefined);
+  assert.equal(view.byId('participation-exceptional-finish'), undefined);
   assert.equal(view.text('finished'), undefined); assert.equal(view.text('voluntary'), undefined);
 });
 
@@ -75,7 +76,8 @@ test('05A: todos os estados e motivos reais têm apresentação em português e 
   const h = harness();
   for (const [status, label] of Object.entries({ finished: 'FINALIZADA', active: 'ATIVA', waiting: 'AGUARDANDO', canceled: 'CANCELADA' })) {
     const view = harness({ ...item, status }).render();
-    assert.ok(view.text(`PARTICIPAÇÃO ${label}`));
+    if (status === 'finished') assert.equal(view.text(`PARTICIPAÇÃO ${label}`), undefined);
+    else assert.ok(view.text(`PARTICIPAÇÃO ${label}`));
     if (status === 'canceled') assert.equal(view.text('PARTICIPAÇÃO NA FILA'), undefined);
   }
   for (const reason of ['voluntary', 'external_wait_withdrawal', 'staff_external_wait_removed', 'external_absence_after_entry_cutoff',
@@ -108,6 +110,29 @@ test('05A: consulta real mantém carregamento, quatro estrelas e comentário opc
     if (comment) assert.ok(view.text(comment));
     assert.equal(view.all.some(n => n.props?.title === 'Avaliar evento'), false);
   }
+});
+
+test('VISUAL-R01: encerramentos excepcionais usam o motivo real sem restaurar linhas normais', () => {
+  const h = harness();
+  for (const reason of ['admin_immediate', 'admin_controlled_external_wait_closed',
+    'automatic_operational_deadline', 'automatic_admin_deadline', 'staff_external_wait_removed',
+    'external_absence_after_entry_cutoff']) {
+    const view = harness({ ...item, finishReason: reason }).render();
+    assert.ok(view.byId('participation-exceptional-finish'));
+    assert.ok(view.text(h.module.finishReasonText(reason)));
+    assert.equal(view.text('Motivo da saída'), undefined);
+    assert.equal(view.text('PARTICIPAÇÃO FINALIZADA'), undefined);
+  }
+  for (const reason of ['voluntary', 'external_wait_withdrawal', 'unknown', null]) {
+    assert.equal(harness({ ...item, finishReason: reason }).render().byId('participation-exceptional-finish'), undefined);
+  }
+  for (const status of ['active', 'waiting']) {
+    const view = harness({ ...item, status, finishReason: 'admin_immediate' }).render();
+    assert.equal(view.byId('participation-exceptional-finish'), undefined);
+    assert.ok(view.text(`PARTICIPAÇÃO ${h.module.participationStatusText(status).toLocaleUpperCase('pt-BR')}`));
+  }
+  assert.ok(harness({ ...item, status: 'canceled', finishReason: 'staff_external_wait_removed' }).render()
+    .byId('participation-exceptional-finish'));
 });
 
 test('05A: falha de consulta não apresenta nota fictícia', async () => {

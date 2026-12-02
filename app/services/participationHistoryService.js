@@ -57,12 +57,19 @@ export function toParticipationCardItem(item) {
   };
 }
 
-export async function fetchParticipationHistory(client, { limit = 20, cursor = null } = {}) {
+export async function fetchParticipationHistory(client, {
+  limit = 20, cursor = null, timeoutMs, deadlineMs, signal, isRequestCurrent,
+} = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
     throw new Error('Limite do histórico inválido.');
   }
   const query = `?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-  return parseHistoryResponse(await client.get(`/participations/history${query}`, { auth: true }));
+  return parseHistoryResponse(await client.get(`/participations/history${query}`, {
+    auth: true, ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
+    ...(signal === undefined ? {} : { signal }),
+    ...(isRequestCurrent === undefined ? {} : { isRequestCurrent }),
+  }));
 }
 
 /** Nome oficial da participação corrente, sem cache entre contas/sessões/eventos. */
