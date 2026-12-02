@@ -616,6 +616,39 @@ index 2f6fe9c9d401e88ae0633fce22fad1ae87003e82..f59b6eeddc5c5068d6da9b06dc68d682
    assert.equal(queries.at(-1)?.text, "commit");
  });
  
+diff --git a/backend/test/unit/helpers/http-unit-environment.ts b/backend/test/unit/helpers/http-unit-environment.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c9c07723f96529934f5326759f37b01fc8e57362
+--- /dev/null
++++ b/backend/test/unit/helpers/http-unit-environment.ts
+@@ -0,0 +1,27 @@
++import { after, before, mock } from "node:test";
++import { Pool } from "pg";
++
++/** Políticas reais continuam sendo instanciadas; só os valores de configuração são sintéticos. */
++export function useHttpUnitEnvironment(): void {
++  const names = ["ADMIN_IDEMPOTENCY_TTL_SECONDS", "STAFF_IDEMPOTENCY_TTL_SECONDS",
++    "PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS", "EVALUATION_IDEMPOTENCY_TTL_SECONDS"];
++  const previous = new Map<string, string | undefined>();
++  let connectionGuard: ReturnType<typeof mock.method> | undefined;
++  before(() => {
++    // Composicao DI com Pool/Drizzle reais; qualquer abertura fisica falha explicitamente.
++    connectionGuard = mock.method(Pool.prototype, "connect", () => {
++      throw new Error("HTTP_UNIT_DATABASE_CONNECTION_FORBIDDEN");
++    });
++    for (const name of names) {
++      previous.set(name, process.env[name]);
++      process.env[name] = "60";
++    }
++  });
++  after(() => {
++    connectionGuard?.mock.restore();
++    for (const [name, value] of previous) {
++      if (value === undefined) delete process.env[name];
++      else process.env[name] = value;
++    }
++  });
++}
 diff --git a/backend/test/unit/mutation-session-http.test.ts b/backend/test/unit/mutation-session-http.test.ts
 index 747cdaa2c623ebbf07ac0d644ee4aa003e64f813..ed3c9bdecfe46cf3f08f68beca1c51dc6989802e 100644
 --- a/backend/test/unit/mutation-session-http.test.ts
@@ -726,7 +759,7 @@ index 41d3d8fcdf029d500a3c46acc3ec86b0e5c86ca1..9bb26924dbdf512970cde8be2fee0cae
 +  } finally { await real.close(); }
  });
 diff --git a/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md b/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
-index c7ce38502908d50ff9ce7982b0eac2029a612cac..2141dad35100d46a06c4bcd0341f70169bbe7685 100644
+index c7ce38502908d50ff9ce7982b0eac2029a612cac..604a5690d98a9c1f8550333e0f677e09af167be3 100644
 --- a/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
 +++ b/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
 @@ -1,5 +1,7 @@
@@ -1144,7 +1177,7 @@ index c7ce38502908d50ff9ce7982b0eac2029a612cac..2141dad35100d46a06c4bcd0341f7016
 +
 +Os doze achados R1 (`STAFF05-AUD-01` a `STAFF05-AUD-12`) estão registrados na tabela de remediação da seção 12. As quatro correções R2 (`R2-01` a `R2-04`) estão detalhadas na seção 13.2. As correções de fixtures, harness, configuração sintética dos TTLs e asserções de SQL que surgiram durante as campanhas estão preservadas nas seções 14–16. A revalidação final do App/Backend/QA e a campanha PostgreSQL concluíram sem falhas nos resultados finais registrados.
 +
-+A develop foi integrada na feature pelo merge `f9b75fbab14c276803243c84420b506a9a756336` antes das alterações R2, conforme o histórico Git. Os arquivos de código, testes, documentação e evidência R2 desta entrega serão publicados seletivamente em `origin/feature/staff-05-concorrencia`, sem merge definitivo na develop. A seção de encerramento e sua evidência acumulada integram o commit de publicação; o SHA efetivo do commit e a confirmação do push constam no relatório de execução desta task.
++A develop foi integrada na feature pelo merge `f9b75fbab14c276803243c84420b506a9a756336` antes das alterações R2, conforme o histórico Git. O conjunto de correções, testes, documentação e evidência STAFF-05 foi publicado seletivamente em `origin/feature/staff-05-concorrencia` no commit `210cd019c4da75e0579c66bf346512889538a1e4`. Esta atualização registra o estado de publicação; seu próprio commit documental e a confirmação do push final constam no relatório desta task. Não houve merge definitivo na develop.
 +
 +### 19.3 Limites, resíduos e pendências
 +
@@ -1157,36 +1190,3 @@ index c7ce38502908d50ff9ce7982b0eac2029a612cac..2141dad35100d46a06c4bcd0341f7016
 +### 19.4 Evidências
 +
 +`STAFF-05-changes.diff` e `STAFF-05-audit-R1.diff` permanecem preservados sem modificação. `STAFF-05-audit-R2.diff` é atualizado para refletir cumulativamente, desde `f9b75fb`, as alterações R2 e esta consolidação, sem incluir a si próprio. Os hashes finais e as verificações de integridade são informados no relatório de execução. Nenhuma credencial, URL autenticada ou dado pessoal da homologação é incorporado aos arquivos publicados.
-diff --git a/backend/test/unit/helpers/http-unit-environment.ts b/backend/test/unit/helpers/http-unit-environment.ts
-new file mode 100644
-index 0000000000000000000000000000000000000000..c9c07723f96529934f5326759f37b01fc8e57362
---- /dev/null
-+++ b/backend/test/unit/helpers/http-unit-environment.ts
-@@ -0,0 +1,27 @@
-+import { after, before, mock } from "node:test";
-+import { Pool } from "pg";
-+
-+/** Políticas reais continuam sendo instanciadas; só os valores de configuração são sintéticos. */
-+export function useHttpUnitEnvironment(): void {
-+  const names = ["ADMIN_IDEMPOTENCY_TTL_SECONDS", "STAFF_IDEMPOTENCY_TTL_SECONDS",
-+    "PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS", "EVALUATION_IDEMPOTENCY_TTL_SECONDS"];
-+  const previous = new Map<string, string | undefined>();
-+  let connectionGuard: ReturnType<typeof mock.method> | undefined;
-+  before(() => {
-+    // Composicao DI com Pool/Drizzle reais; qualquer abertura fisica falha explicitamente.
-+    connectionGuard = mock.method(Pool.prototype, "connect", () => {
-+      throw new Error("HTTP_UNIT_DATABASE_CONNECTION_FORBIDDEN");
-+    });
-+    for (const name of names) {
-+      previous.set(name, process.env[name]);
-+      process.env[name] = "60";
-+    }
-+  });
-+  after(() => {
-+    connectionGuard?.mock.restore();
-+    for (const [name, value] of previous) {
-+      if (value === undefined) delete process.env[name];
-+      else process.env[name] = value;
-+    }
-+  });
-+}

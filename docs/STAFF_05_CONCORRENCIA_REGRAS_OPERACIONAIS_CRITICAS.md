@@ -564,7 +564,7 @@ Total automatizado: **2.800/2.800**, contando App, Backend unitário, QA e os oi
 
 Os doze achados R1 (`STAFF05-AUD-01` a `STAFF05-AUD-12`) estão registrados na tabela de remediação da seção 12. As quatro correções R2 (`R2-01` a `R2-04`) estão detalhadas na seção 13.2. As correções de fixtures, harness, configuração sintética dos TTLs e asserções de SQL que surgiram durante as campanhas estão preservadas nas seções 14–16. A revalidação final do App/Backend/QA e a campanha PostgreSQL concluíram sem falhas nos resultados finais registrados.
 
-A develop foi integrada na feature pelo merge `f9b75fbab14c276803243c84420b506a9a756336` antes das alterações R2, conforme o histórico Git. Os arquivos de código, testes, documentação e evidência R2 desta entrega serão publicados seletivamente em `origin/feature/staff-05-concorrencia`, sem merge definitivo na develop. A seção de encerramento e sua evidência acumulada integram o commit de publicação; o SHA efetivo do commit e a confirmação do push constam no relatório de execução desta task.
+A develop foi integrada na feature pelo merge `f9b75fbab14c276803243c84420b506a9a756336` antes das alterações R2, conforme o histórico Git. O conjunto de correções, testes, documentação e evidência STAFF-05 foi publicado seletivamente em `origin/feature/staff-05-concorrencia` no commit `210cd019c4da75e0579c66bf346512889538a1e4`. Esta atualização registra o estado de publicação; seu próprio commit documental e a confirmação do push final constam no relatório desta task. Não houve merge definitivo na develop.
 
 ### 19.3 Limites, resíduos e pendências
 
