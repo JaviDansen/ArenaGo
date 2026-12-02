@@ -1,3 +1,4 @@
+import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
 import type { MutationSession } from "../../src/auth/mutation-session";
 import "reflect-metadata";
 import assert from "node:assert/strict";
@@ -19,6 +20,9 @@ import { ParticipationLifecycleController } from "../../src/participations/parti
 import type { ParticipationView } from "../../src/participations/participation-lifecycle.dto";
 import { ParticipationLifecycleService, type LifecycleResult, type LifecycleFailure } from "../../src/participations/participation-lifecycle.service";
 import { ParticipationQueryService } from "../../src/participations/participation-query.service";
+
+// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
+useHttpUnitEnvironment();
 
 const id=(n:number)=>`abcdef00-0000-4000-8000-${String(n).padStart(12,"0")}`,uid=id(1),uidB=id(50),pid=id(2),pidB=id(52),at="2026-11-04T15:00:00.123456Z";
 const value: ParticipationView = {
@@ -61,7 +65,7 @@ let recordsByUser = new Map<string, ParticipationView>([[uid, value]]);
   {provide:EvaluationReadService,useValue:{getHistory:()=>({items:[],nextCursor:null}),getReturnState:()=>({recentFinalization:null,pendingEvaluationParticipationIds:[]}),getPending:()=>({items:[]})}},
 ]})class HttpModule{}
 let app:INestApplication;
-before(async()=>{app=await NestFactory.create(HttpModule,{logger:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");});
+before(async()=>{app=await NestFactory.create(HttpModule,{logger:false, abortOnError:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");});
 after(async()=>{await app?.close();});
 function request(mode:"current"|"byId"|"cancel"|"finish",token="participant",resource=pid){
   const r=mode==="current"?supertest(app.getHttpServer()).get('/api/v1/participations/current'):mode==="byId"?supertest(app.getHttpServer()).get(`/api/v1/participations/${resource}`):supertest(app.getHttpServer()).post(`/api/v1/participations/${resource}/${mode}`);
@@ -115,7 +119,8 @@ test("E08.12 HTTP Staff/Admin agem como participantes próprios sem prerrogativa
   reset();for(const actor of ["staff","admin"])for(const mode of ["current","byId","cancel","finish"]as const)assert.equal((await request(mode,actor).send(mode==="cancel"||mode==="finish"?{}:undefined)).status,200);
 });
 test("E08.12 DI Nest resolve serviços reais e reutiliza TTL explícito sem conectar",async()=>{
-  const real=await NestFactory.create(EventsModule,{logger:false});try{
+  // Somente composicao DI: nao chamar init/listen (DatabaseLifecycle executaria SELECT 1).
+  const real=await NestFactory.create(EventsModule,{logger:false, abortOnError:false});try{
     const controller=real.get(ParticipationLifecycleController),queries=real.get(ParticipationQueryService),writes=real.get(ParticipationLifecycleService);
     assert.equal(Reflect.get(controller,"queries"),queries);assert.equal(Reflect.get(controller,"writes"),writes);assert.equal(Reflect.get(controller,"policy"),real.get(ParticipantQueueIdempotencyPolicy));
     assert.equal(Reflect.get(writes,"database"),real.get(DRIZZLE_DATABASE));assert.equal(Reflect.get(queries,"database"),real.get(DRIZZLE_DATABASE));assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount,0);

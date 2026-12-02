@@ -1,3 +1,4 @@
+import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -24,6 +25,9 @@ import { EvaluationWriteService } from "../../src/evaluations/evaluation-write.s
 import { ParticipationLifecycleService } from "../../src/participations/participation-lifecycle.service";
 import { ParticipationQueryService } from "../../src/participations/participation-query.service";
 
+// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
+useHttpUnitEnvironment();
+
 const id = "abcdef00-0000-4000-8000-000000000001", sid = "abcdef00-0000-4000-8000-000000000002";
 let calls = 0, mode = "valid", app: INestApplication;
 function invoke(input: { userId?: string; staffUserId?: string }, context: MutationSession) {
@@ -46,7 +50,7 @@ function invoke(input: { userId?: string; staffUserId?: string }, context: Mutat
     { provide: ParticipationLifecycleService, useValue: { cancelAuthenticated: invoke, finishAuthenticated: invoke } },
     { provide: ParticipationQueryService, useValue: {} },
   ] }) class HttpModule {}
-before(async () => { app = await NestFactory.create(HttpModule, { logger: false }); app.setGlobalPrefix("api/v1");
+before(async () => { app = await NestFactory.create(HttpModule, { logger: false, abortOnError: false }); app.setGlobalPrefix("api/v1");
   app.useGlobalFilters(new ProblemDetailsExceptionFilter()); await app.listen(0, "127.0.0.1"); });
 after(async () => { await app?.close(); });
 const routes = [

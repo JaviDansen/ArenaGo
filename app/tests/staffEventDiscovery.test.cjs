@@ -1694,18 +1694,19 @@ test('STAFF-05 1.1: estação removida da consulta oficial 200 desmonta subtela 
     await rig.press('Selecionar evento Arena Remocao');
     await rig.settle();
     await rig.press('Selecionar estação Estação 01 da experiência Just Dance');
-    assert.ok(rig.hasText('Estação Estação 01'));
+    assert.ok(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`));
 
     // Falha transitória 503 em /stations NÃO deve remover a estação montada
     stationsMode = '503';
     await rig.triggerPolling(':stations:');
-    assert.ok(rig.hasText('Estação Estação 01'));
+    assert.ok(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`));
     assert.equal(rig.hasText('Estação indisponível'), false);
 
     // Resposta oficial 200 sem a estação desmonta o contexto operacional da subtela
     stationsMode = 'removed';
     await rig.triggerPolling(':stations:');
     assert.ok(rig.hasText('Estação indisponível'));
+    assert.equal(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`), false);
     assert.ok(rig.hasText('A estação selecionada não está disponível neste evento. Volte ao painel para atualizar.'));
   } finally {
     rig.dispose();

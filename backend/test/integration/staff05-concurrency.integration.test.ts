@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { devNull } from "node:os";
 import { after, before, test } from "node:test";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import * as schema from "../../src/database/schema";
 import { ProblemException } from "../../src/common/errors/problem.exception";
 import { assertSafeStaffEntryCallsSchemaDatabase } from "./test-db-guard";
@@ -110,6 +110,27 @@ after(async () => {
   }
   if (errors.length) throw new AggregateError(errors, "Falha no encerramento da suíte STAFF-05.");
 });
+
+async function waitForBlocking(operationPid: number, blockerPid: number, eventId?: string) {
+  const until = Date.now() + 4000;
+  while (Date.now() < until) {
+    const row = (await fixturePool.query<{ blocked: boolean; inTime: boolean }>(
+      'SELECT $2::integer = ANY(pg_blocking_pids($1::integer)) AS blocked, CASE WHEN $3::uuid IS NULL THEN true ELSE (SELECT clock_timestamp() < operational_deadline_at FROM events WHERE id=$3::uuid) END AS "inTime"',
+      [operationPid, blockerPid, eventId ?? null],
+    )).rows[0];
+    if (row.blocked) {
+      assert.equal(row.inTime, true, "A contenção precisa ser observada dentro da janela.");
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail("A conexão específica não aguardou o bloqueador esperado.");
+}
+
+function capture<T>(operation: Promise<T>) {
+  return operation.then(value => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }));
+}
 
 async function createSyntheticUser(withExternalCallFlag = false): Promise<{ userId: string; sessionId: string }> {
   const userId = randomUUID();
@@ -498,28 +519,42 @@ test("STAFF-05 PG 6 (AUD-11): caminhos autenticados de ciclo de vida + ciclo cru
   // vs transação independente no mesmo (eventId, userId) usando events FOR UPDATE -> users FOR UPDATE (sem 40P01).
   const p2 = await enqueueActiveParticipant(eventId, experienceId, 2n);
   const lockClient = await fixturePool.connect();
+  let operationClient: PoolClient | undefined;
+  let pendingFinish: ReturnType<typeof capture<{ kind: string }>> | undefined;
+  const errors: unknown[] = [];
   try {
+    operationClient = await poolA.connect();
+    const blockerPid = (await lockClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+    const operationPid = (await operationClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
     await lockClient.query("BEGIN");
-    await lockClient.query(`SELECT id FROM events WHERE id=$1 FOR UPDATE`, [eventId]);
-
-    const pendingFinish = new ParticipationLifecycleService(dbA).finishAuthenticated(
+    await lockClient.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
+    pendingFinish = capture(new ParticipationLifecycleService(drizzle(operationClient, { schema })).finishAuthenticated(
       { userId: p2.userId, participationId: p2.participationId, idempotencyKey: randomUUID(), expiresAt },
       { userId: p2.userId, sessionId: p2.sessionId },
-    );
-    await lockClient.query(`SELECT id FROM users WHERE id=$1 FOR UPDATE`, [p2.userId]);
+    ));
+    await waitForBlocking(operationPid, blockerPid);
+    // A ordem antiga já segura KEY SHARE em users e fecha aqui o ciclo de deadlock.
+    await lockClient.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [p2.userId]);
     await lockClient.query("COMMIT");
-
-    const finishOutcome = await pendingFinish;
-    assert.equal(finishOutcome.kind, "changed");
-    const row = (await fixturePool.query<{ status: string; finish_reason: string }>(
-      `SELECT status, finish_reason FROM participations WHERE id=$1`,
-      [p2.participationId],
+    const outcome = await pendingFinish;
+    if (!outcome.ok) throw outcome.error;
+    assert.equal(outcome.value.kind, "changed");
+    const row = (await fixturePool.query(
+      "SELECT status, finish_reason FROM participations WHERE id=$1", [p2.participationId],
     )).rows[0];
     assert.deepEqual(row, { status: "finished", finish_reason: "voluntary" });
+  } catch (error) {
+    errors.push(error);
   } finally {
-    await lockClient.query("ROLLBACK").catch(() => {});
+    try { await lockClient.query("ROLLBACK"); } catch (error) { errors.push(error); }
+    if (pendingFinish) {
+      const outcome = await pendingFinish;
+      if (!outcome.ok && !errors.includes(outcome.error)) errors.push(outcome.error);
+    }
+    operationClient?.release();
     lockClient.release();
   }
+  if (errors.length) throw new AggregateError(errors, "Falha na verificação de ordem de locks PG6b.");
 });
 
 test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resolved_at >= called_at e arena_entered_at = resolved_at", skipOption, async () => {
@@ -549,11 +584,11 @@ test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resol
   const toggleRes = await entryCtrl.setEnabled({
     userId: staff2.userId, sessionId: staff2.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt, enabled: false,
   });
-  assert.equal(toggleRes.kind, "changed");
-  if (toggleRes.kind === "changed") {
-    assert.equal(toggleRes.releasedCount, 2);
-    assert.equal(toggleRes.externalQueueEnabled, false);
-  }
+  assert.equal(toggleRes.eventId, eventId);
+  assert.equal(toggleRes.releasedCount, 2);
+  assert.equal(toggleRes.externalQueueEnabled, false);
+  assert.equal(typeof toggleRes.changedAt, "string");
+  assert.ok(Number.isFinite(Date.parse(toggleRes.changedAt!)));
 
   const verified = (await fixturePool.query<{
     status: string;
@@ -592,65 +627,60 @@ test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resol
 
 test("STAFF-05 PG 8 (AUD-09): revalidação temporal em pg_locks rejeita com event_operation_ended quando prazo vence na espera", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
-  // Respeita ck_events_time: starts_at < official_ends_at <= operational_deadline_at
-  const eventId = await createSyntheticEvent({
-    officialEndsOffsetSql: "clock_timestamp() - interval '5 minutes'",
-    deadlineOffsetSql: "clock_timestamp() + interval '400 milliseconds'",
-  });
+  const eventId = await createSyntheticEvent();
   const staff1 = await createSyntheticUser();
   await grantStaff(staff1.userId, eventId);
   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
   const queued = await enqueueActiveParticipant(eventId, experienceId, 1n);
-
   const lockClient = await fixturePool.connect();
+  let operationClient: PoolClient | undefined;
+  let pendingCall: ReturnType<typeof capture<{ kind: string }>> | undefined;
+  const errors: unknown[] = [];
   try {
+    operationClient = await poolA.connect();
+    const blockerPid = (await lockClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+    const operationPid = (await operationClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+    // O relógio começa depois de preparar todas as entidades e conexões.
+    await fixturePool.query("UPDATE events SET official_ends_at=clock_timestamp()-interval '1 minute', operational_deadline_at=clock_timestamp()+interval '5 seconds' WHERE id=$1", [eventId]);
     await lockClient.query("BEGIN");
-    await lockClient.query(`SELECT id FROM experiences WHERE id=$1 FOR UPDATE`, [experienceId]);
-
-    const pendingCall = new CallNextService(dbA).callNext({
-      staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
-    });
-
-    // Comprova deterministicamente no PostgreSQL que a operação entrou dentro do prazo e está aguardando o lock
-    let lockObserved = false;
-    for (let attempt = 0; attempt < 50; attempt++) {
-      const blocked = (await fixturePool.query<{ count: string }>(
-        `SELECT count(*)::text AS count FROM pg_locks WHERE granted = false AND mode = 'ExclusiveLock' OR (granted = false AND relation = 'public.experiences'::regclass)`,
+    await lockClient.query("SELECT id FROM experiences WHERE id=$1 FOR UPDATE", [experienceId]);
+    pendingCall = capture(new CallNextService(drizzle(operationClient, { schema })).callNext({
+      staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0],
+      idempotencyKey: randomUUID(), expiresAt,
+    }));
+    await waitForBlocking(operationPid, blockerPid, eventId);
+    let expired = false;
+    const until = Date.now() + 6500;
+    while (Date.now() < until) {
+      const row = (await fixturePool.query<{ passed: boolean }>(
+        "SELECT clock_timestamp() >= operational_deadline_at AS passed FROM events WHERE id=$1", [eventId],
       )).rows[0];
-      if (Number(blocked.count) > 0) {
-        lockObserved = true;
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      if (row.passed) { expired = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.equal(lockObserved, true, "CallNextService deve alcançar a espera pelo lock antes de liberar.");
-
-    // Aguarda deterministicamente o relógio do PostgreSQL ultrapassar operational_deadline_at antes do COMMIT do lock
-    for (let attempt = 0; attempt < 60; attempt++) {
-      const expired = (await fixturePool.query<{ passed: boolean }>(
-        `SELECT clock_timestamp() >= operational_deadline_at AS passed FROM events WHERE id=$1`,
-        [eventId],
-      )).rows[0];
-      if (expired?.passed) break;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    assert.equal(expired, true, "O prazo precisa vencer antes de liberar o lock.");
     await lockClient.query("COMMIT");
-
     const outcome = await pendingCall;
-    assert.equal(outcome.kind, "event_operation_ended");
-
+    if (!outcome.ok) throw outcome.error;
+    assert.equal(outcome.value.kind, "event_operation_ended");
     const sessionsCount = (await fixturePool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM service_sessions WHERE queue_entry_id=$1`,
-      [queued.queueEntryId],
+      "SELECT count(*)::text AS count FROM service_sessions WHERE queue_entry_id=$1", [queued.queueEntryId],
     )).rows[0];
     const queueRow = (await fixturePool.query<{ status: string }>(
-      `SELECT status FROM queue_entries WHERE id=$1`,
-      [queued.queueEntryId],
+      "SELECT status FROM queue_entries WHERE id=$1", [queued.queueEntryId],
     )).rows[0];
     assert.equal(sessionsCount.count, "0");
     assert.equal(queueRow.status, "waiting");
+  } catch (error) {
+    errors.push(error);
   } finally {
-    await lockClient.query("ROLLBACK").catch(() => {});
+    try { await lockClient.query("ROLLBACK"); } catch (error) { errors.push(error); }
+    if (pendingCall) {
+      const outcome = await pendingCall;
+      if (!outcome.ok && !errors.includes(outcome.error)) errors.push(outcome.error);
+    }
+    operationClient?.release();
     lockClient.release();
   }
+  if (errors.length) throw new AggregateError(errors, "Falha na verificação temporal PG8.");
 });

@@ -286,7 +286,7 @@ function describeDialog(kind) {
   }
 }
 
-export function StationConfirmModal({ visible, dialog, onConfirm, onCancel }) {
+export function StationConfirmModal({ visible, dialog, verifying = false, onConfirm, onCancel }) {
   const meta = describeDialog(dialog?.action?.kind);
   return (
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onCancel}>
@@ -303,13 +303,14 @@ export function StationConfirmModal({ visible, dialog, onConfirm, onCancel }) {
               <Text style={styles.modalTitle} accessibilityRole="header">{meta.title}</Text>
               <Text style={styles.modalText}>{meta.description}</Text>
               <Text style={styles.modalNote}>
-                Uma resposta incerta bloqueará novas ações até reconciliação.
+                  {verifying ? 'Verificando a estação. Cancele e atualize se a conexão falhar.'
+                    : 'Uma resposta incerta bloqueará novas ações até reconciliação.'}
               </Text>
               <View style={styles.actionsColumn}>
                 <SemanticActionButton
                   label="CONFIRMAR OPERAÇÃO"
                   variant={meta.variant}
-                  disabled={false}
+                  disabled={verifying}
                   onPress={onConfirm}
                 />
                 <SemanticActionButton

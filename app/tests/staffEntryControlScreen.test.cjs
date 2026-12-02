@@ -1883,7 +1883,7 @@ test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de 
     currentState = {
       ...currentState,
       canManage: true,
-      canCall: true,
+      canCall: false,
       canConfirm: true,
       canMarkAbsent: true,
       canRemove: true,

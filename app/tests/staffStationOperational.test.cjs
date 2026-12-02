@@ -2558,7 +2558,9 @@ test('STAFF-05 AUD-01 & AUD-06: falha 503 em voo com modal aberto não trava bot
     await flush(h);
     assert.equal(postCount, 1);
     assert.ok(h.hasText('Atendimento concluído. Operação confirmada pelo servidor.'));
-    assert.equal(h.hasText('Sem atendimento pendente'), true);
+    assert.ok(h.hasExactText('Nenhum participante chamado'));
+    assert.equal(h.hasButton('Concluir experiência'), false);
+    assert.equal(h.hasButton('Chamar próximo'), true);
   } finally {
     h.dispose();
   }
@@ -2689,3 +2691,106 @@ test('STAFF-05 1.3: HTTP 404 na precondição de /stations aciona onAccessDenied
     h.dispose();
   }
 });
+
+test('STAFF-05 R2: disponibilidade do painel invalida leitura operacional anterior', { skip }, async () => {
+  const oldRead = deferred();
+  const started = deferred();
+  let hold = false;
+  let availability = 'available';
+  let posts = 0;
+  const state = () => ({
+    eventId: EV_A, experienceId: EXP_1, stationId: ST_1,
+    availability, canCall: availability === 'available', waitingCount: 1,
+    waiting: [{ queueEntryId: ENTRY_1, displayName: 'Pessoa sintética', position: 1 }],
+    pending: null,
+  });
+  const h = createStationHarness({
+    onGet: async url => {
+      if (url.endsWith('/operational-state')) {
+        if (hold) { started.resolve(); return oldRead.promise; }
+        return state();
+      }
+      return { eventId: EV_A, stations: [{ id: ST_1, experienceId: EXP_1,
+        label: 'Cabine 01', availability, pendingServiceSessionId: null }] };
+    },
+    onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
+  });
+  try {
+    await h.mount();
+    const previous = state();
+    hold = true;
+    let poll;
+    await h.act(async () => { poll = h.getPolling().read(); await waitForSignal(started, 'R2 operational verification'); });
+    availability = 'unavailable';
+    await h.rerender({ station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01',
+      availability, pendingServiceSessionId: null } });
+    await h.act(async () => { oldRead.resolve(previous); await poll; });
+    assert.ok(h.hasExactText('INDISPONÍVEL'));
+    assert.equal(h.isDisabled('Chamar próximo'), true);
+    hold = false;
+    availability = 'available';
+    await h.rerender({ station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01',
+      availability, pendingServiceSessionId: null } });
+    assert.ok(h.hasExactText('DISPONÍVEL'));
+    assert.equal(h.isDisabled('Chamar próximo'), false);
+    assert.equal(posts, 0);
+  } finally { h.dispose(); }
+});
+
+for (const mode of ['same', 'resolved', 'replaced', 'transient', '401', '403', '404']) {
+  test('STAFF-05 R2: divergência do painel verifica estado oficial antes da confirmação - ' + mode, { skip }, async () => {
+    const verification = deferred();
+    const started = deferred();
+    let hold = false;
+    let posts = 0;
+    const state = pending => ({
+      eventId: EV_A, experienceId: EXP_1, stationId: ST_1, availability: 'available',
+      canCall: false, waitingCount: 0, waiting: [],
+      pending: pending ? { serviceSessionId: pending, queueEntryId: ENTRY_1,
+        displayName: 'Pessoa sintética', calledAt: '2026-11-19T15:00:00.000Z' } : null,
+    });
+    const h = createStationHarness({
+      initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01',
+        availability: 'available', pendingServiceSessionId: SESS_1 },
+      onGet: async url => {
+        if (url.endsWith('/operational-state')) {
+          if (hold) { started.resolve(); return verification.promise; }
+          return state(SESS_1);
+        }
+        return { eventId: EV_A, stations: [] };
+      },
+      onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
+    });
+    try {
+      await h.mount();
+      await h.press('Concluir experiência');
+      assert.equal(h.modals().some(m => m.props.visible), true);
+      const oldConfirm = h.handler('CONFIRMAR OPERAÇÃO');
+      hold = true;
+      await h.rerender({ station: { id: ST_1, experienceId: EXP_1,
+        label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null } });
+      await waitForSignal(started, 'R2 operational verification');
+      assert.equal(h.modals().some(m => m.props.visible), true);
+      assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), true);
+      await h.act(async () => { await oldConfirm?.(); });
+      assert.equal(posts, 0);
+      await h.act(async () => {
+        if (mode === 'transient') verification.reject(Object.assign(new Error('unavailable'), { status: 503 }));
+        else if (/^40[134]$/.test(mode)) verification.reject(Object.assign(new Error('denied'), { status: Number(mode) }));
+        else verification.resolve(state(mode === 'resolved' ? null
+          : mode === 'replaced' ? '88888888-8888-4888-8888-888888888882' : SESS_1));
+      });
+      if (mode === 'same') {
+        assert.equal(h.modals().some(m => m.props.visible), true);
+        assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), false);
+      } else if (mode === 'transient') {
+        assert.equal(h.modals().some(m => m.props.visible), true);
+        assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), true);
+      } else {
+        assert.equal(h.modals().some(m => m.props.visible), false);
+      }
+      await h.act(async () => { await oldConfirm?.(); });
+      assert.equal(posts, 0);
+    } finally { h.dispose(); }
+  });
+}
