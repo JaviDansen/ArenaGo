@@ -289,7 +289,9 @@ export default function StaffEntryControlRealScreen({
   const ownPending = snapshot.pending
     && ['userId', 'sessionId', 'eventId'].every((key) => snapshot.pending[key] === snapshot.context[key]);
   const pending = ownPending ? snapshot.pending : null;
-  const disabled = snapshot.busy
+  const eventClosed = event?.effectivePhase === 'closed' || event?.status === 'closed';
+  const disabled = eventClosed
+    || snapshot.busy
     || snapshot.status !== 'ready'
     || snapshot.error === 'stale'
     || !snapshot.data
@@ -299,8 +301,11 @@ export default function StaffEntryControlRealScreen({
 
   const runDirect = (action) => {
     const latest = store.getSnapshot();
+    const liveEvent = liveRef.current.event;
     if (
       liveRef.current.accessDenied
+      || liveEvent?.effectivePhase === 'closed'
+      || liveEvent?.status === 'closed'
       || disabled
       || dialogRef.current
       || latest.busy
@@ -338,7 +343,7 @@ export default function StaffEntryControlRealScreen({
       observedHasPendingCall: Boolean(latest.data.pendingCall),
       observedAffectedCount: getDisableAffectedCount(latest.data.waitingCount, latest.data.pendingCall),
     };
-    const check = evaluateEntryDialog(candidate, latest, store);
+    const check = evaluateEntryDialog(candidate, latest, store, liveRef.current.event);
     if (!check.valid) {
       setNotice(null);
       setStaleDialogMessage(staleMessageForReason(check.reason));

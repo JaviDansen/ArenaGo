@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { devNull } from "node:os";
 import { after, before, test } from "node:test";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../../src/database/schema";
 import { ProblemException } from "../../src/common/errors/problem.exception";
@@ -10,8 +10,15 @@ import { assertSafeStaffEntryCallsSchemaDatabase } from "./test-db-guard";
 
 // Campanha PostgreSQL dedicada da STAFF-05 (NÃO usar arenago_events_test, pois linhas
 // comprometidas de external_entry_calls são imutáveis pelos triggers da migration 0008).
-// Exige NODE_ENV=test, opt-in STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local e 3 URLs
-// idênticas apontando exclusivamente para 127.0.0.1:55432/arenago_staff_homolog_20261111.
+// Compatível com `npm run test:integration`: sem STAFF05_POSTGRES_CONCURRENCY_TEST definido,
+// os cenários ficam explicitamente ignorados (skip) sem falhar campanhas destinadas a outros bancos.
+// Quando qualquer valor for definido em STAFF05_POSTGRES_CONCURRENCY_TEST, exige estritamente
+// `authorized-local`, NODE_ENV=test e as 3 URLs idênticas para 127.0.0.1:55432/arenago_staff_homolog_20261111.
+const staff05OptIn = process.env.STAFF05_POSTGRES_CONCURRENCY_TEST;
+const skipOption: { skip: string } | Record<string, never> = staff05OptIn === undefined
+  ? { skip: "STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local não definido para campanha dedicada." }
+  : {};
+
 function authorizedDatabaseUrl(): string {
   if (process.env.NODE_ENV !== "test" || process.env.STAFF05_POSTGRES_CONCURRENCY_TEST !== "authorized-local") {
     throw new Error("Campanha PostgreSQL da STAFF-05 exige NODE_ENV=test e STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local.");
@@ -33,29 +40,36 @@ function authorizedDatabaseUrl(): string {
   return urls[0];
 }
 
-const connectionString = authorizedDatabaseUrl();
-process.env.DOTENV_CONFIG_PATH = devNull;
+type Database = NodePgDatabase<typeof schema>;
 
-const poolConfig = {
-  connectionString,
-  ssl: false as const,
-  max: 4,
-  connectionTimeoutMillis: 3000,
-  statement_timeout: 10000,
-  lock_timeout: 8000,
-};
-
-const fixturePool = new Pool(poolConfig);
-const poolA = new Pool(poolConfig);
-const poolB = new Pool(poolConfig);
-const dbA = drizzle(poolA, { schema });
-const dbB = drizzle(poolB, { schema });
+let fixturePool: Pool;
+let poolA: Pool;
+let poolB: Pool;
+let dbA: Database;
+let dbB: Database;
 
 const created = { eventsWithoutExternalCalls: [] as string[], usersWithoutExternalCalls: [] as string[] };
 const expiresAt = new Date("2099-01-01T00:00:00.000Z");
 const baseOrder = 9007199254742000n;
 
 before(async () => {
+  if (staff05OptIn === undefined) return;
+  const connectionString = authorizedDatabaseUrl();
+  process.env.DOTENV_CONFIG_PATH = devNull;
+  const poolConfig = {
+    connectionString,
+    ssl: false as const,
+    max: 4,
+    connectionTimeoutMillis: 3000,
+    statement_timeout: 10000,
+    lock_timeout: 8000,
+  };
+  fixturePool = new Pool(poolConfig);
+  poolA = new Pool(poolConfig);
+  poolB = new Pool(poolConfig);
+  dbA = drizzle(poolA, { schema });
+  dbB = drizzle(poolB, { schema });
+
   const row = (await fixturePool.query("SELECT current_database() AS name, inet_server_port() AS port")).rows[0];
   assert.deepEqual(row, { name: "arenago_staff_homolog_20261111", port: 55432 });
   assert.ok(
@@ -65,6 +79,7 @@ before(async () => {
 });
 
 after(async () => {
+  if (staff05OptIn === undefined || !fixturePool) return;
   const errors: unknown[] = [];
   if (created.eventsWithoutExternalCalls.length > 0) {
     const client = await fixturePool.connect();
@@ -90,7 +105,7 @@ after(async () => {
       client.release();
     }
   }
-  for (const res of await Promise.allSettled([poolA.end(), poolB.end(), fixturePool.end()])) {
+  for (const res of await Promise.allSettled([poolA?.end(), poolB?.end(), fixturePool?.end()])) {
     if (res.status === "rejected") errors.push(res.reason);
   }
   if (errors.length) throw new AggregateError(errors, "Falha no encerramento da suíte STAFF-05.");
@@ -115,16 +130,18 @@ async function createSyntheticUser(withExternalCallFlag = false): Promise<{ user
 
 async function createSyntheticEvent(options: {
   externalQueueEnabled?: boolean;
+  officialEndsOffsetSql?: string;
   deadlineOffsetSql?: string;
   withExternalCalls?: boolean;
 } = {}) {
   const eventId = randomUUID();
+  const officialEndsExpr = options.officialEndsOffsetSql ?? "clock_timestamp() + interval '1 hour'";
   const deadlineExpr = options.deadlineOffsetSql ?? "clock_timestamp() + interval '90 minutes'";
   await fixturePool.query(
     `INSERT INTO events(id,name,access_code_normalized,timezone,starts_at,official_ends_at,operational_deadline_at,
       status,external_queue_enabled,external_last_order,created_at,updated_at)
      VALUES($1,'STAFF-05 Evento Concorrência',$2,'America/Sao_Paulo',
-      clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',
+      clock_timestamp()-interval '1 hour',${officialEndsExpr},
       ${deadlineExpr},'open',$3,0,clock_timestamp(),clock_timestamp())`,
     [eventId, `ST05-${eventId.slice(0, 12).toUpperCase()}`, Boolean(options.externalQueueEnabled)],
   );
@@ -160,7 +177,7 @@ async function createExperienceWithStations(eventId: string, stationCount = 2) {
 }
 
 async function enqueueActiveParticipant(eventId: string, experienceId: string, orderOffset: bigint, trackCleanup = true) {
-  const { userId } = await createSyntheticUser(!trackCleanup);
+  const { userId, sessionId } = await createSyntheticUser(!trackCleanup);
   const participationId = randomUUID();
   const queueEntryId = randomUUID();
   const queueOrder = (baseOrder + orderOffset).toString();
@@ -182,7 +199,7 @@ async function enqueueActiveParticipant(eventId: string, experienceId: string, o
     `UPDATE experiences SET last_queue_order=GREATEST(last_queue_order, $1::bigint) WHERE id=$2`,
     [queueOrder, experienceId],
   );
-  return { userId, participationId, queueEntryId, queueOrder };
+  return { userId, sessionId, participationId, queueEntryId, queueOrder };
 }
 
 async function enqueueWaitingExternalParticipant(eventId: string, externalOrder: number) {
@@ -200,8 +217,9 @@ async function enqueueWaitingExternalParticipant(eventId: string, externalOrder:
   return { userId, participationId };
 }
 
-test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e com apenas 1 aguardando (FIFO estrito)", async () => {
+test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e com apenas 1 aguardando (FIFO estrito)", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
+  const { CompleteService } = await import("../../src/events/complete.service");
   const callerA = new CallNextService(dbA);
   const callerB = new CallNextService(dbB);
 
@@ -216,7 +234,6 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
   const p2 = await enqueueActiveParticipant(eventId, experienceId, 2n);
   const p3 = await enqueueActiveParticipant(eventId, experienceId, 3n);
 
-  // Rodada 1a: 2 estações chamam ao mesmo tempo (>=2 aguardando)
   const [res1, res2] = await Promise.all([
     callerA.callNext({ staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt }),
     callerB.callNext({ staffUserId: staff2.userId, eventId, experienceId, stationId: stationIds[1], idempotencyKey: randomUUID(), expiresAt }),
@@ -224,12 +241,9 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
   assert.equal(res1.kind, "created");
   assert.equal(res2.kind, "created");
   if (res1.kind === "created" && res2.kind === "created") {
-    const calledIds = [res1.serviceSession.queueEntryId, res2.serviceSession.queueEntryId].sort();
-    assert.deepEqual(calledIds, [p1.queueEntryId, p2.queueEntryId].sort());
+    assert.deepEqual([res1.serviceSession.queueEntryId, res2.serviceSession.queueEntryId].sort(), [p1.queueEntryId, p2.queueEntryId].sort());
   }
 
-  // Libera Estação 0 e Estação 1 concluindo via CompleteService ou marcando diretamente para testar a rodada com 1 aguardando
-  const { CompleteService } = await import("../../src/events/complete.service");
   const completer = new CompleteService(dbA);
   if (res1.kind === "created") {
     await completer.complete({ staffUserId: staff1.userId, eventId, serviceSessionId: res1.serviceSession.id, idempotencyKey: randomUUID(), expiresAt });
@@ -238,15 +252,12 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
     await completer.complete({ staffUserId: staff2.userId, eventId, serviceSessionId: res2.serviceSession.id, idempotencyKey: randomUUID(), expiresAt });
   }
 
-  // Rodada 1b: 2 estações livres disputam o único restante (p3)
   const [singleA, singleB] = await Promise.all([
     callerA.callNext({ staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt }),
     callerB.callNext({ staffUserId: staff2.userId, eventId, experienceId, stationId: stationIds[1], idempotencyKey: randomUUID(), expiresAt }),
   ]);
-  const createdCount = [singleA, singleB].filter((r) => r.kind === "created").length;
-  const emptyCount = [singleA, singleB].filter((r) => r.kind === "queue_empty").length;
-  assert.equal(createdCount, 1);
-  assert.equal(emptyCount, 1);
+  assert.equal([singleA, singleB].filter((r) => r.kind === "created").length, 1);
+  assert.equal([singleA, singleB].filter((r) => r.kind === "queue_empty").length, 1);
 
   const persisted = await fixturePool.query<{ queue_entry_id: string }>(
     `SELECT queue_entry_id FROM service_sessions WHERE experience_id=$1 AND status='pending'`,
@@ -256,7 +267,7 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
   assert.equal(persisted.rows[0].queue_entry_id, p3.queueEntryId);
 });
 
-test("STAFF-05 PG 2: duas chamadas concorrentes para a mesma estação criam no máximo uma sessão pendente", async () => {
+test("STAFF-05 PG 2: duas chamadas concorrentes para a mesma estação criam no máximo uma sessão pendente", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
   const callerA = new CallNextService(dbA);
   const callerB = new CallNextService(dbB);
@@ -276,9 +287,15 @@ test("STAFF-05 PG 2: duas chamadas concorrentes para a mesma estação criam no 
   ]);
   assert.equal([r1, r2].filter((r) => r.kind === "created").length, 1);
   assert.equal([r1, r2].filter((r) => r.kind === "station_has_pending_call").length, 1);
+
+  const rows = await fixturePool.query<{ id: string }>(
+    `SELECT id FROM service_sessions WHERE station_id=$1 AND status='pending'`,
+    [stationIds[0]],
+  );
+  assert.equal(rows.rows.length, 1);
 });
 
-test("STAFF-05 PG 3: duas chamadas concorrentes no Controle de Entrada garantem única external_entry_calls pending", async () => {
+test("STAFF-05 PG 3 (AUD-08): duas chamadas concorrentes no Controle de Entrada com evento pronto garantem única external_entry_calls pending", skipOption, async () => {
   const { EventsService } = await import("../../src/events/events.service");
   const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
   const entryA = new StaffEntryCallService(dbA, new EventsService(dbA));
@@ -289,6 +306,7 @@ test("STAFF-05 PG 3: duas chamadas concorrentes no Controle de Entrada garantem 
   const staff2 = await createSyntheticUser(true);
   await grantStaff(staff1.userId, eventId);
   await grantStaff(staff2.userId, eventId);
+  await createExperienceWithStations(eventId, 1);
   const p1 = await enqueueWaitingExternalParticipant(eventId, 1);
   await enqueueWaitingExternalParticipant(eventId, 2);
 
@@ -311,7 +329,7 @@ test("STAFF-05 PG 3: duas chamadas concorrentes no Controle de Entrada garantem 
   assert.equal(pendingCalls.rows[0].participation_id, p1.participationId);
 });
 
-test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle de Entrada) produzem resultado único", async () => {
+test("STAFF-05 PG 4 (AUD-08 & AUD-10): resoluções terminais concorrentes produzem resultado único e consistente", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
   const { CompleteService } = await import("../../src/events/complete.service");
   const { AbsentService } = await import("../../src/events/absent.service");
@@ -319,14 +337,14 @@ test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle d
   const { EventsService } = await import("../../src/events/events.service");
   const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
 
-  // 4a) Estação: complete vs absent vs remove
+  // 4a) Estação: complete vs absent vs remove (aceita qualquer vencedor terminal legítimo + 2 service_not_pending)
   const eventId = await createSyntheticEvent();
   const staff1 = await createSyntheticUser();
   const staff2 = await createSyntheticUser();
   await grantStaff(staff1.userId, eventId);
   await grantStaff(staff2.userId, eventId);
   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
-  await enqueueActiveParticipant(eventId, experienceId, 1n);
+  const p = await enqueueActiveParticipant(eventId, experienceId, 1n);
 
   const called = await new CallNextService(dbA).callNext({
     staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
@@ -339,16 +357,41 @@ test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle d
     new AbsentService(dbB).absent({ staffUserId: staff2.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt }),
     new CalledRemovalService(dbA).remove({ staffUserId: staff1.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt }),
   ]);
-  assert.equal([rComplete, rAbsent, rRemove].filter((r) => r.kind === "completed").length, 1);
+
+  const wonComplete = rComplete.kind === "completed";
+  const wonAbsent = rAbsent.kind === "absent";
+  const wonRemove = rRemove.kind === "removed";
+  assert.equal([wonComplete, wonAbsent, wonRemove].filter(Boolean).length, 1);
   assert.equal([rComplete, rAbsent, rRemove].filter((r) => r.kind === "service_not_pending").length, 2);
 
-  // 4b) Controle de Entrada: confirm vs absent vs remove
+  const sessionRow = (await fixturePool.query<{ status: string }>(
+    `SELECT status FROM service_sessions WHERE id=$1`,
+    [called.serviceSession.id],
+  )).rows[0];
+  const entryRow = (await fixturePool.query<{ status: string; close_reason: string }>(
+    `SELECT status, close_reason FROM queue_entries WHERE id=$1`,
+    [p.queueEntryId],
+  )).rows[0];
+  assert.equal(entryRow.status, "closed");
+  if (wonComplete) {
+    assert.equal(sessionRow.status, "completed");
+    assert.equal(entryRow.close_reason, "completed");
+  } else if (wonAbsent) {
+    assert.equal(sessionRow.status, "absent");
+    assert.equal(entryRow.close_reason, "absent");
+  } else {
+    assert.equal(sessionRow.status, "canceled");
+    assert.equal(entryRow.close_reason, "staff_queue_removed");
+  }
+
+  // 4b) Controle de Entrada com evento pronto: confirm vs absent vs remove
   const extEventId = await createSyntheticEvent({ externalQueueEnabled: true, withExternalCalls: true });
   const extStaff1 = await createSyntheticUser(true);
   const extStaff2 = await createSyntheticUser(true);
   await grantStaff(extStaff1.userId, extEventId);
   await grantStaff(extStaff2.userId, extEventId);
-  await enqueueWaitingExternalParticipant(extEventId, 1);
+  await createExperienceWithStations(extEventId, 1);
+  const extPerson = await enqueueWaitingExternalParticipant(extEventId, 1);
 
   const entryServiceA = new StaffEntryCallService(dbA, new EventsService(dbA));
   const entryServiceB = new StaffEntryCallService(dbB, new EventsService(dbB));
@@ -358,11 +401,29 @@ test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle d
     entryServiceB.execute("absent", { userId: extStaff2.userId, sessionId: extStaff2.sessionId, eventId: extEventId, callId: extCall.call.id, idempotencyKey: randomUUID(), expiresAt }),
     entryServiceA.execute("remove", { userId: extStaff1.userId, sessionId: extStaff1.sessionId, eventId: extEventId, callId: extCall.call.id, idempotencyKey: randomUUID(), expiresAt }),
   ]);
-  assert.equal(extSettled.filter((s) => s.status === "fulfilled").length, 1);
-  assert.equal(extSettled.filter((s) => s.status === "rejected").length, 2);
+  const extWins = extSettled.filter((s) => s.status === "fulfilled");
+  const extFails = extSettled.filter((s) => s.status === "rejected");
+  assert.equal(extWins.length, 1);
+  assert.equal(extFails.length, 2);
+  for (const failed of extFails) {
+    const reason = (failed as PromiseRejectedResult).reason;
+    assert.ok(reason instanceof ProblemException && (reason.getResponse() as { code: string }).code === "ENTRY_CALL_NOT_PENDING");
+  }
+  const persistedCall = (await fixturePool.query<{ status: string }>(
+    `SELECT status FROM external_entry_calls WHERE id=$1`,
+    [extCall.call.id],
+  )).rows[0];
+  const persistedParticipation = (await fixturePool.query<{ status: string }>(
+    `SELECT status FROM participations WHERE id=$1`,
+    [extPerson.participationId],
+  )).rows[0];
+  assert.ok(["confirmed", "absent", "removed"].includes(persistedCall.status));
+  if (persistedCall.status === "confirmed") assert.equal(persistedParticipation.status, "active");
+  if (persistedCall.status === "absent") assert.equal(persistedParticipation.status, "waiting");
+  if (persistedCall.status === "removed") assert.equal(persistedParticipation.status, "canceled");
 });
 
-test("STAFF-05 PG 5: chamada concorrente com alteração de disponibilidade preserva coerência sem pendência em estação indisponível", async () => {
+test("STAFF-05 PG 5 (AUD-07): chamada concorrente com alteração de disponibilidade respeita StationAvailabilityTypes e persiste coerência", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
   const { StationAvailabilityService } = await import("../../src/events/station-availability.service");
 
@@ -377,27 +438,42 @@ test("STAFF-05 PG 5: chamada concorrente com alteração de disponibilidade pres
   const [callRes, availRes] = await Promise.all([
     new CallNextService(dbA).callNext({ staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt }),
     new StationAvailabilityService(dbB).setAvailability({
-      actorUserId: staff2.userId, sessionId: staff2.sessionId, eventId, stationId: stationIds[0], availability: "unavailable",
+      userId: staff2.userId, sessionId: staff2.sessionId, eventId, stationId: stationIds[0], availability: "unavailable",
     }),
   ]);
+
+  const stationRow = (await fixturePool.query<{ availability: string }>(
+    `SELECT availability FROM stations WHERE id=$1`,
+    [stationIds[0]],
+  )).rows[0];
+  const pendingRows = (await fixturePool.query<{ id: string }>(
+    `SELECT id FROM service_sessions WHERE station_id=$1 AND status='pending'`,
+    [stationIds[0]],
+  )).rows;
+
   if (callRes.kind === "created") {
-    assert.equal(availRes.kind, "pending_call");
+    assert.equal(availRes.kind, "station_has_pending_call");
+    assert.equal(stationRow.availability, "available");
+    assert.equal(pendingRows.length, 1);
   } else {
     assert.equal(callRes.kind, "station_unavailable");
-    assert.equal(availRes.kind, "updated");
+    assert.equal(availRes.kind, "changed");
+    assert.equal(stationRow.availability, "unavailable");
+    assert.equal(pendingRows.length, 0);
   }
 });
 
-test("STAFF-05 PG 6: ciclo de vida da participação concorrente (LOCK-01) executa sem deadlock entre finish e criação/admissão", async () => {
+test("STAFF-05 PG 6 (AUD-11): caminhos autenticados de ciclo de vida + ciclo cruzado events/users (LOCK-01) executam sem deadlock", skipOption, async () => {
   const { ParticipationLifecycleService } = await import("../../src/participations/participation-lifecycle.service");
   const { CompleteService } = await import("../../src/events/complete.service");
   const { CallNextService } = await import("../../src/events/call-next.service");
 
+  // 6a) Caminhos autenticados: finishAuthenticated vs completeAuthenticated
   const eventId = await createSyntheticEvent();
   const staff1 = await createSyntheticUser();
   await grantStaff(staff1.userId, eventId);
   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
-  const participant = await enqueueActiveParticipant(eventId, experienceId, 1n);
+  const p1 = await enqueueActiveParticipant(eventId, experienceId, 1n);
 
   const called = await new CallNextService(dbA).callNext({
     staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
@@ -406,14 +482,47 @@ test("STAFF-05 PG 6: ciclo de vida da participação concorrente (LOCK-01) execu
   if (called.kind !== "created") return;
 
   const [finishRes, completeRes] = await Promise.all([
-    new ParticipationLifecycleService(dbA).finish({ userId: participant.userId, participationId: participant.participationId, idempotencyKey: randomUUID(), expiresAt }),
-    new CompleteService(dbB).complete({ staffUserId: staff1.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt }),
+    new ParticipationLifecycleService(dbA).finishAuthenticated(
+      { userId: p1.userId, participationId: p1.participationId, idempotencyKey: randomUUID(), expiresAt },
+      { userId: p1.userId, sessionId: p1.sessionId },
+    ),
+    new CompleteService(dbB).completeAuthenticated(
+      { staffUserId: staff1.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt },
+      { userId: staff1.userId, sessionId: staff1.sessionId },
+    ),
   ]);
   assert.equal(finishRes.kind, "changed");
   assert.ok(completeRes.kind === "completed" || completeRes.kind === "service_not_pending");
+
+  // 6b) Ciclo exato de LOCK-01: finishAuthenticated (events FOR UPDATE -> KEY SHARE users)
+  // vs transação independente no mesmo (eventId, userId) usando events FOR UPDATE -> users FOR UPDATE (sem 40P01).
+  const p2 = await enqueueActiveParticipant(eventId, experienceId, 2n);
+  const lockClient = await fixturePool.connect();
+  try {
+    await lockClient.query("BEGIN");
+    await lockClient.query(`SELECT id FROM events WHERE id=$1 FOR UPDATE`, [eventId]);
+
+    const pendingFinish = new ParticipationLifecycleService(dbA).finishAuthenticated(
+      { userId: p2.userId, participationId: p2.participationId, idempotencyKey: randomUUID(), expiresAt },
+      { userId: p2.userId, sessionId: p2.sessionId },
+    );
+    await lockClient.query(`SELECT id FROM users WHERE id=$1 FOR UPDATE`, [p2.userId]);
+    await lockClient.query("COMMIT");
+
+    const finishOutcome = await pendingFinish;
+    assert.equal(finishOutcome.kind, "changed");
+    const row = (await fixturePool.query<{ status: string; finish_reason: string }>(
+      `SELECT status, finish_reason FROM participations WHERE id=$1`,
+      [p2.participationId],
+    )).rows[0];
+    assert.deepEqual(row, { status: "finished", finish_reason: "voluntary" });
+  } finally {
+    await lockClient.query("ROLLBACK").catch(() => {});
+    lockClient.release();
+  }
 });
 
-test("STAFF-05 PG 7: D06 concorrente com chamada externa preserva clock_timestamp (>= called_at) sem HTTP 500", async () => {
+test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resolved_at >= called_at e arena_entered_at = resolved_at", skipOption, async () => {
   const { EventsService } = await import("../../src/events/events.service");
   const { ParticipationsService } = await import("../../src/participations/participations.service");
   const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
@@ -424,36 +533,74 @@ test("STAFF-05 PG 7: D06 concorrente com chamada externa preserva clock_timestam
   const staff2 = await createSyntheticUser(true);
   await grantStaff(staff1.userId, eventId);
   await grantStaff(staff2.userId, eventId);
-  await enqueueWaitingExternalParticipant(eventId, 1);
-  await enqueueWaitingExternalParticipant(eventId, 2);
+  await createExperienceWithStations(eventId, 1);
+  const p1 = await enqueueWaitingExternalParticipant(eventId, 1);
+  const p2 = await enqueueWaitingExternalParticipant(eventId, 2);
 
   const eventsA = new EventsService(dbA);
   const eventsB = new EventsService(dbB);
   const entryCall = new StaffEntryCallService(dbA, eventsA);
   const entryCtrl = new StaffEntryService(dbB, eventsB, new ParticipationsService(dbB, eventsB));
 
-  // Execução concorrente imediata no mesmo milissegundo/microssegundos: call-next vs D06 disable
-  const [callRes, toggleRes] = await Promise.allSettled([
-    entryCall.execute("call", { userId: staff1.userId, sessionId: staff1.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt }),
-    entryCtrl.setEnabled({ userId: staff2.userId, sessionId: staff2.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt, enabled: false }),
-  ]);
-  assert.equal(toggleRes.status, "fulfilled", "D06 não deve falhar com HTTP 500 por precisão temporal");
-  if (callRes.status === "fulfilled") {
-    const callState = (await fixturePool.query<{ status: string }>(
-      `SELECT status FROM external_entry_calls WHERE id=$1`,
-      [callRes.value.call.id],
-    )).rows[0];
-    assert.equal(callState.status, "canceled");
+  // Cria chamada pendente com called_at em microssegundos e imediatamente desativa D06 em conexão separada
+  const called = await entryCall.execute("call", {
+    userId: staff1.userId, sessionId: staff1.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt,
+  });
+  const toggleRes = await entryCtrl.setEnabled({
+    userId: staff2.userId, sessionId: staff2.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt, enabled: false,
+  });
+  assert.equal(toggleRes.kind, "changed");
+  if (toggleRes.kind === "changed") {
+    assert.equal(toggleRes.releasedCount, 2);
+    assert.equal(toggleRes.externalQueueEnabled, false);
   }
+
+  const verified = (await fixturePool.query<{
+    status: string;
+    reason: string;
+    nonDecreasing: boolean;
+    exactMatch: boolean;
+  }>(
+    `SELECT c.status, c.resolution_reason AS reason,
+       (c.resolved_at >= c.called_at) AS "nonDecreasing",
+       (p.arena_entered_at = c.resolved_at) AS "exactMatch"
+     FROM external_entry_calls c
+     JOIN participations p ON p.id = c.participation_id
+     WHERE c.id=$1`,
+    [called.call.id],
+  )).rows[0];
+  assert.deepEqual(verified, {
+    status: "canceled",
+    reason: "external_queue_disabled",
+    nonDecreasing: true,
+    exactMatch: true,
+  });
+
+  const parts = await fixturePool.query<{ status: string }>(
+    `SELECT status FROM participations WHERE id = ANY($1::uuid[])`,
+    [[p1.participationId, p2.participationId]],
+  );
+  assert.equal(parts.rows.length, 2);
+  assert.ok(parts.rows.every((r) => r.status === "active"));
+
+  const pendingLeft = await fixturePool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM external_entry_calls WHERE event_id=$1 AND status='pending'`,
+    [eventId],
+  );
+  assert.equal(pendingLeft.rows[0].count, "0");
 });
 
-test("STAFF-05 PG 8: revalidação temporal após espera por lock rejeita chamada se prazo operacional vencer", async () => {
+test("STAFF-05 PG 8 (AUD-09): revalidação temporal em pg_locks rejeita com event_operation_ended quando prazo vence na espera", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
-  const eventId = await createSyntheticEvent({ deadlineOffsetSql: "clock_timestamp() + interval '150 milliseconds'" });
+  // Respeita ck_events_time: starts_at < official_ends_at <= operational_deadline_at
+  const eventId = await createSyntheticEvent({
+    officialEndsOffsetSql: "clock_timestamp() - interval '5 minutes'",
+    deadlineOffsetSql: "clock_timestamp() + interval '400 milliseconds'",
+  });
   const staff1 = await createSyntheticUser();
   await grantStaff(staff1.userId, eventId);
   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
-  await enqueueActiveParticipant(eventId, experienceId, 1n);
+  const queued = await enqueueActiveParticipant(eventId, experienceId, 1n);
 
   const lockClient = await fixturePool.connect();
   try {
@@ -463,12 +610,45 @@ test("STAFF-05 PG 8: revalidação temporal após espera por lock rejeita chamad
     const pendingCall = new CallNextService(dbA).callNext({
       staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
     });
-    // Segura o lock real de experiência até ultrapassar o prazo de 150 ms no servidor PostgreSQL
-    await new Promise((resolve) => setTimeout(resolve, 260));
+
+    // Comprova deterministicamente no PostgreSQL que a operação entrou dentro do prazo e está aguardando o lock
+    let lockObserved = false;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const blocked = (await fixturePool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM pg_locks WHERE granted = false AND mode = 'ExclusiveLock' OR (granted = false AND relation = 'public.experiences'::regclass)`,
+      )).rows[0];
+      if (Number(blocked.count) > 0) {
+        lockObserved = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    assert.equal(lockObserved, true, "CallNextService deve alcançar a espera pelo lock antes de liberar.");
+
+    // Aguarda deterministicamente o relógio do PostgreSQL ultrapassar operational_deadline_at antes do COMMIT do lock
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const expired = (await fixturePool.query<{ passed: boolean }>(
+        `SELECT clock_timestamp() >= operational_deadline_at AS passed FROM events WHERE id=$1`,
+        [eventId],
+      )).rows[0];
+      if (expired?.passed) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     await lockClient.query("COMMIT");
 
     const outcome = await pendingCall;
-    assert.equal(outcome.kind, "event_ended");
+    assert.equal(outcome.kind, "event_operation_ended");
+
+    const sessionsCount = (await fixturePool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM service_sessions WHERE queue_entry_id=$1`,
+      [queued.queueEntryId],
+    )).rows[0];
+    const queueRow = (await fixturePool.query<{ status: string }>(
+      `SELECT status FROM queue_entries WHERE id=$1`,
+      [queued.queueEntryId],
+    )).rows[0];
+    assert.equal(sessionsCount.count, "0");
+    assert.equal(queueRow.status, "waiting");
   } finally {
     await lockClient.query("ROLLBACK").catch(() => {});
     lockClient.release();

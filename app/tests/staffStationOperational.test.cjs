@@ -2402,18 +2402,18 @@ test('STAFF04-AUD-10 (tela Estação): exibe "Registrando resultado com seguran�
   }
 });
 
-// STAFF-05 (D.2 & 1.3): cobertura comportamental com createStationHarness (react-test-renderer).
-test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro operador resolve/substitui a chamada ou altera disponibilidade', { skip }, async () => {
+// STAFF-05 (AUD-01, AUD-02, AUD-03, AUD-04, AUD-06): cobertura comportamental completa com createStationHarness (react-test-renderer).
+test('STAFF-05 AUD-02: preserva modal legítimo quando painel estava atrasado com null, e invalida quando outro operador resolve ou substitui', { skip }, async () => {
   const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const SESS_2 = '88888888-8888-4888-8888-888888888882';
   let activeSessionId = SESS_1;
-  let availability = 'available';
   let postCount = 0;
 
   const makeState = () => ({
     eventId: EV_A,
     experienceId: EXP_1,
     stationId: ST_1,
-    availability,
+    availability: 'available',
     canCall: false,
     waitingCount: 0,
     waiting: [],
@@ -2428,11 +2428,13 @@ test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro o
   });
 
   const h = createStationHarness({
+    // Painel começa atrasado com pendingServiceSessionId: null enquanto /operational-state retorna SESS_1
+    station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
     onGet: async (url) => {
       if (url.endsWith('/operational-state')) return makeState();
       return {
         eventId: EV_A,
-        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability, pendingServiceSessionId: activeSessionId }],
+        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: activeSessionId }],
       };
     },
     onPost: async () => {
@@ -2444,53 +2446,61 @@ test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro o
   try {
     await h.mount();
     assert.ok(h.hasText('Ana Clara'));
-    assert.ok(h.hasExactText('DISPONÍVEL'));
 
-    // Abre modal para concluir SESS_1
+    // 1) Abre modal com snapshot atrasado null no painel -> NÃO deve invalidar o modal legítimo
     await h.press('Concluir experiência');
     assert.equal(h.modals().some((m) => m.props.visible), true);
-    const staleConfirm = h.handler('CONFIRMAR OPERAÇÃO');
+    assert.equal(h.hasText('O estado operacional mudou antes do envio.'), false);
 
-    // Outro operador resolve SESS_1 e chama SESS_2, e estação passa para unavailable no /stations
-    const SESS_2 = '88888888-8888-4888-8888-888888888882';
+    // 2) Painel passa de null -> SESS_2 (outro operador resolveu SESS_1 e chamou SESS_2) -> fecha modal e 0 POSTs
+    const staleConfirmSubstitute = h.handler('CONFIRMAR OPERAÇÃO');
     activeSessionId = SESS_2;
-    availability = 'unavailable';
     await h.rerender({
-      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'unavailable', pendingServiceSessionId: SESS_2 },
+      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_2 },
     });
     await flush(h);
-
-    // Modal fecha automaticamente, exibe aviso de estado alterado, zero POSTs e cabeçalho reflete INDISPONÍVEL
     assert.equal(h.modals().some((m) => m.props.visible), false);
     assert.ok(h.hasText('Lucas Ferreira'));
-    assert.ok(h.hasExactText('INDISPONÍVEL'));
     assert.ok(h.hasText('O estado operacional mudou antes do envio.'));
+    await h.act(async () => { await staleConfirmSubstitute?.(); });
+    assert.equal(postCount, 0);
 
-    // Mesmo invocando a referência antiga de confirmação após fechamento, nenhum POST é disparado
-    await h.act(async () => { await staleConfirm?.(); });
+    // 3) Abre modal para SESS_2 com painel sincronizado; outro operador resolve para null -> fecha modal e 0 POSTs
+    await h.press('Concluir experiência');
+    assert.equal(h.modals().some((m) => m.props.visible), true);
+    const staleConfirmResolve = h.handler('CONFIRMAR OPERAÇÃO');
+    activeSessionId = null;
+    await h.rerender({
+      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
+    });
+    await flush(h);
+    assert.equal(h.modals().some((m) => m.props.visible), false);
+    assert.ok(h.hasText('O estado operacional mudou antes do envio.'));
+    await h.act(async () => { await staleConfirmResolve?.(); });
     assert.equal(postCount, 0);
   } finally {
     h.dispose();
   }
 });
 
-test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 e preserva botão de confirmação funcional', { skip }, async () => {
+test('STAFF-05 AUD-01 & AUD-06: falha 503 em voo com modal aberto não trava botão; conclusão usa contrato completo', { skip }, async () => {
   const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   let pollGate = null;
   let holdNextOperationalGet = false;
+  let completed = false;
   let postCount = 0;
 
-  const makeState = (withPending = true) => ({
+  const makeState = () => ({
     eventId: EV_A,
     experienceId: EXP_1,
     stationId: ST_1,
     availability: 'available',
-    canCall: !withPending,
+    canCall: false,
     waitingCount: 0,
     waiting: [],
-    pending: withPending
-      ? { serviceSessionId: SESS_1, queueEntryId: ENTRY_1, displayName: 'Ana Clara', calledAt: '2026-11-19T15:00:00.000Z' }
-      : null,
+    pending: completed
+      ? null
+      : { serviceSessionId: SESS_1, queueEntryId: ENTRY_1, displayName: 'Ana Clara', calledAt: '2026-11-19T15:00:00.000Z' },
   });
 
   const h = createStationHarness({
@@ -2501,15 +2511,16 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 
           pollGate = deferred();
           return pollGate.promise;
         }
-        return makeState(true);
+        return makeState();
       }
       return {
         eventId: EV_A,
-        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 }],
+        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: completed ? null : SESS_1 }],
       };
     },
     onPost: async () => {
       postCount += 1;
+      completed = true;
       return {
         serviceSession: {
           id: SESS_1,
@@ -2519,7 +2530,8 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 
           status: 'completed',
           resolvedAt: '2026-11-19T15:05:00.000Z',
         },
-        participation: { id: 'p-1', status: 'active' },
+        queueEntry: { id: ENTRY_1, status: 'closed', closeReason: 'completed' },
+        participation: { id: 'p-1', status: 'active', currentQueueEntryId: null },
       };
     },
   });
@@ -2531,7 +2543,7 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 
     await h.press('Concluir experiência');
     assert.equal(h.modals().some((m) => m.props.visible), true);
 
-    // O polling em voo falha com 503 enquanto o modal está aberto: deve ser descartado sem marcar stale
+    // O polling em voo falha com 503 enquanto o modal está aberto: não degrada para stale e mantém botão funcional
     await h.act(async () => {
       pollGate.reject(Object.assign(new Error('503'), { status: 503 }));
       await inflightPoll;
@@ -2539,13 +2551,82 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 
     await flush(h);
 
     assert.equal(h.modals().some((m) => m.props.visible), true);
-    assert.equal(h.hasText('Dados possivelmente desatualizados'), false);
+    assert.equal(h.hasText('Dados da estação possivelmente desatualizados'), false);
 
-    // Botão de confirmação continua responsivo e executa a operação legítima
+    // Botão de confirmação continua responsivo e executa conclusão compatível com parseCompletedSession
     await h.press('CONFIRMAR OPERAÇÃO');
     await flush(h);
     assert.equal(postCount, 1);
     assert.ok(h.hasText('Atendimento concluído. Operação confirmada pelo servidor.'));
+    assert.equal(h.hasText('Sem atendimento pendente'), true);
+  } finally {
+    h.dispose();
+  }
+});
+
+test('STAFF-05 AUD-03 & AUD-04: unifica effectiveAvailability (available <-> unavailable em ambas as ordens) e bloqueia ações em evento closed', { skip }, async () => {
+  const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  let serverAvailability = 'available';
+  let postCount = 0;
+
+  const makeState = () => ({
+    eventId: EV_A,
+    experienceId: EXP_1,
+    stationId: ST_1,
+    availability: serverAvailability,
+    canCall: serverAvailability === 'available',
+    waitingCount: 1,
+    waiting: [{ queueEntryId: ENTRY_1, displayName: 'Ana Clara', position: 1 }],
+    pending: null,
+  });
+
+  const h = createStationHarness({
+    onGet: async (url) => {
+      if (url.endsWith('/operational-state')) return makeState();
+      return {
+        eventId: EV_A,
+        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: serverAvailability, pendingServiceSessionId: null }],
+      };
+    },
+    onPost: async () => {
+      postCount += 1;
+      return { ok: true };
+    },
+  });
+
+  try {
+    await h.mount();
+    assert.ok(h.hasExactText('DISPONÍVEL'));
+    assert.equal(h.isDisabled('Chamar próximo'), false);
+
+    // Ordem 1: /stations informa unavailable antes de /operational-state
+    const callRefWhileAvailable = h.handler('Chamar próximo');
+    await h.rerender({
+      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'unavailable', pendingServiceSessionId: null },
+    });
+    await flush(h);
+    assert.ok(h.hasExactText('INDISPONÍVEL'));
+    assert.equal(h.isDisabled('Chamar próximo'), true);
+    assert.ok(h.hasText('Estação indisponível no momento. A fila da experiência continua visível para consulta.'));
+    await h.act(async () => { await callRefWhileAvailable?.(); });
+    assert.equal(postCount, 0, 'dispatch bloqueia chamada enquanto effectiveAvailability é unavailable');
+
+    // Ordem 2: /operational-state continua available, mas /stations passa de unavailable -> available e dispara refresh oficial
+    serverAvailability = 'available';
+    await h.rerender({
+      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
+    });
+    await flush(h);
+    assert.ok(h.hasExactText('DISPONÍVEL'));
+    assert.equal(h.isDisabled('Chamar próximo'), false);
+
+    // AUD-04: evento encerrado (effectivePhase === 'closed') bloqueia novas ações preservando leitura da fila
+    await h.rerender({
+      event: { id: EV_A, name: 'Evento encerrado', status: 'closed', effectivePhase: 'closed' },
+    });
+    await flush(h);
+    assert.equal(h.isDisabled('Chamar próximo'), true);
+    assert.ok(h.hasText('Ana Clara'));
   } finally {
     h.dispose();
   }

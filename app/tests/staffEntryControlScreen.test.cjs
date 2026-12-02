@@ -1833,7 +1833,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
   h.unmount();
 });
 
-test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase mudar para closed (0 POSTs) e preserva ausência em closing', { skip }, async () => {
+test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de evento closed e bloqueia novas mutações preservando leitura', { skip }, async () => {
   const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   let postCount = 0;
   let currentState = {
@@ -1867,17 +1867,29 @@ test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase 
   try {
     await h.mount();
 
-    // 1) Em encerramento controlado ('closing' = margem residual), ausência ainda permitida pelo servidor continua funcional
+    // 1) Margem residual temporal (status='open' após officialEndsAt, antes do limite operacional):
+    // confirmar entrada e chamar ficam bloqueados no contrato, mas Marcar ausência e Remover continuam permitidos.
     currentState = { ...currentState, canManage: false, canConfirm: false, canMarkAbsent: true, canRemove: true };
-    await h.rerender({ event: { id: EV_A, name: 'Arena Oficial UNDB', status: 'closing', effectivePhase: 'closing' } });
     await h.act(async () => { await h.getPolling().read(); });
     await h.press('Marcar ausência');
     assert.equal(h.modals().some((m) => m.props.visible), true);
     await h.press('CONFIRMAR ALTERAÇÃO');
     await flush(h);
     assert.equal(postCount, 1);
+    assert.ok(h.hasText('Após o corte de entrada, o participante não retornou à fila externa.'));
 
-    // 2) Novo modal aberto enquanto effectivePhase ainda é 'closing'; transição para 'closed' fecha modal com 0 POSTs
+    // 2) Novo modal aberto antes do encerramento; transição para effectivePhase='closed' fecha modal (0 POSTs),
+    // bloqueia disabled/open/runDirect para novas mutações e preserva leitura na tela.
+    currentState = {
+      ...currentState,
+      canManage: true,
+      canCall: true,
+      canConfirm: true,
+      canMarkAbsent: true,
+      canRemove: true,
+      pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
+    };
+    await h.press('Atualizar fila de entrada');
     await h.press('Marcar ausência');
     assert.equal(h.modals().some((m) => m.props.visible), true);
     const staleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');
@@ -1888,6 +1900,11 @@ test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase 
     assert.ok(h.hasText('O evento foi encerrado. Nenhuma operação na fila externa pode ser confirmada.'));
     await h.act(async () => { await staleConfirm?.(); });
     assert.equal(postCount, 1, 'nenhum POST após evento encerrado');
+    // Botões de novas mutações ficam bloqueados, mantendo dados de leitura visíveis.
+    assert.ok(h.hasText('Ana Clara'));
+    assert.equal(h.isDisabled('Marcar ausência'), true);
+    assert.equal(h.isDisabled('Remover da fila'), true);
+    assert.equal(h.isDisabled('Desativar fila externa'), true);
   } finally {
     h.unmount();
   }

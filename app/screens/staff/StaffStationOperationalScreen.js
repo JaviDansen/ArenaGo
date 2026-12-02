@@ -188,6 +188,9 @@ export default function StaffStationOperationalScreen({
   const opSeqRef = useRef(0);
   const activeOpIdRef = useRef(0);
   const revokedByOpRef = useRef(0);
+  const [stationAvailabilityOverride, setStationAvailabilityOverride] = useState(null);
+  const prevStationAvailabilityRef = useRef(station.availability);
+  const effectiveAvailabilityRef = useRef(station.availability ?? 'available');
   const epoch = auth.getSessionEpoch();
   const revision = auth.getIdentityRevision();
   const context = getContext();
@@ -298,6 +301,7 @@ export default function StaffStationOperationalScreen({
     try {
       const data = await fetchStaffStationState(liveRef.current.auth.httpClient, event.id, experience.id, station.id);
       if (!current()) return false;
+      setStationAvailabilityOverride(null);
       revokedKindRef.current = null;
       revokedByOpRef.current = 0;
       let pending = null;
@@ -364,6 +368,7 @@ export default function StaffStationOperationalScreen({
     try {
       const data = await fetchStaffStationState(liveRef.current.auth.httpClient, event.id, experience.id, station.id);
       if (visitAtStart !== visitIdRef.current || request !== generation.current || seq !== pollSeq.current || !same(scope, getContext()) || revokedKindRef.current) return;
+      setStationAvailabilityOverride(null);
       if (wasReady) {
         setView((previous) => ({ ...previous, data, error: null, autoRecoverable: false }));
         return;
@@ -396,6 +401,9 @@ export default function StaffStationOperationalScreen({
         return;
       }
       if (wasReady) {
+        // Falha transitória em voo com modal aberto não bloqueia o botão de confirmação:
+        // dispatch() revalida o estado oficial no servidor antes de enviar a mutação.
+        if (dialogRef.current) return;
         setView((previous) => ({ ...previous, error: 'stale', autoRecoverable: false }));
         return;
       }
@@ -432,15 +440,17 @@ export default function StaffStationOperationalScreen({
     `${event.id}:${station.id}:${epoch}:${revision}`,
   );
 
-  // STAFF-05 (D.2): invalida o modal de confirmação quando o estado oficial muda sob ele
-  // (outro operador resolveu/substituiu a chamada, evento encerrado, leitura desatualizada).
-  // Não envia mutação: apenas fecha, avisa e relê o estado oficial.
+  // STAFF-05 (D.2 / AUD-02): invalida o modal quando houver mudança oficial posterior à abertura
+  // (outro operador resolveu/substituiu a chamada, evento encerrado ou leitura oficial divergente),
+  // sem derrubar um modal legítimo por snapshot atrasado do painel que já era null na abertura.
   useEffect(() => {
     const target = dialog?.action?.serviceSessionId;
     if (!dialog || !target || accessDenied) return;
     const closed = event?.effectivePhase === 'closed' || event?.status === 'closed';
     const dashboardPending = station?.pendingServiceSessionId;
-    const replacedByDashboard = dashboardPending !== undefined && dashboardPending !== target;
+    const replacedByDashboard = dashboardPending !== undefined
+      && dashboardPending !== dialog.openedDashboardPending
+      && dashboardPending !== target;
     const replacedByRead = Boolean(view.data) && view.data.pending?.serviceSessionId !== target;
     if (!(closed || replacedByDashboard || replacedByRead || view.error === 'stale')) return;
     dialogRef.current = null;
@@ -457,6 +467,25 @@ export default function StaffStationOperationalScreen({
     view.error,
   ]);
 
+  // STAFF-05 (AUD-03): sincroniza alteração de disponibilidade vinda do /stations do painel.
+  useEffect(() => {
+    if (station.availability === prevStationAvailabilityRef.current) return;
+    prevStationAvailabilityRef.current = station.availability;
+    if (station.availability === 'unavailable') {
+      setStationAvailabilityOverride('unavailable');
+      return;
+    }
+    setStationAvailabilityOverride(null);
+    if (
+      !liveRef.current.accessDenied
+      && !viewRef.current.busy
+      && !dialogRef.current
+      && viewRef.current.status === 'ready'
+    ) {
+      void refresh(true);
+    }
+  }, [station.availability]);
+
   useEffect(() => {
     mounted.current = true;
     visitIdRef.current += 1;
@@ -466,6 +495,8 @@ export default function StaffStationOperationalScreen({
     acknowledging.current = false;
     autoAttempt.current = null;
     revokedKindRef.current = null;
+    prevStationAvailabilityRef.current = station.availability;
+    setStationAvailabilityOverride(null);
     // A nova visita não herda representação visual nem pending em memória.
     // refresh relê a intenção persistida; não libera operações por este reset.
     dialogRef.current = null;
@@ -563,7 +594,9 @@ export default function StaffStationOperationalScreen({
     })();
   }, [accessDenied, view.pending, view.scope, coordinator]);
 
+  const eventClosed = event?.effectivePhase === 'closed' || event?.status === 'closed';
   const blocked = !same(view.scope, context)
+    || eventClosed
     || Boolean(revokedKindRef.current)
     || view.busy
     || view.status !== 'ready'
@@ -574,21 +607,26 @@ export default function StaffStationOperationalScreen({
     || (view.pending && view.pending.kind !== 'none');
 
   const open = (action) => {
-    if (blocked || !context) return;
-    // Descarta leitura de /operational-state em voo antes de abrir o modal: ela não pode
-    // atualizar os dados por trás do modal nem marcar stale com polling pausado.
-    generation.current += 1;
-    pollSeq.current += 1;
-    pollingFlight.current = 0;
-    setDialog({ action, context, observed: view.data, readGen: generation.current });
+    if (!blocked && context) {
+      setDialog({
+        action,
+        context,
+        observed: view.data,
+        readGen: generation.current,
+        openedDashboardPending: station?.pendingServiceSessionId,
+      });
+    }
   };
 
   async function dispatch(expected, fromDialog = false) {
+    const liveEvent = liveRef.current.event;
     if (
       !expected
       || dispatching.current
       || acknowledging.current
       || revokedKindRef.current
+      || liveEvent?.effectivePhase === 'closed'
+      || liveEvent?.status === 'closed'
       || !coordinator
       || expected.readGen !== generation.current
       || (fromDialog && dialogRef.current !== expected)
@@ -607,6 +645,7 @@ export default function StaffStationOperationalScreen({
         || viewRef.current.data.pending
         || viewRef.current.data.waitingCount === 0
         || viewRef.current.data.availability !== 'available'
+        || effectiveAvailabilityRef.current !== 'available'
       )
     ) return;
     dispatching.current = true;
@@ -729,16 +768,15 @@ export default function StaffStationOperationalScreen({
 
   const data = view.data;
   const pending = view.pending;
-  const effectiveAvailability = station.availability === 'unavailable'
-    ? 'unavailable'
-    : (data?.availability ?? station.availability);
+  const effectiveAvailability = stationAvailabilityOverride ?? data?.availability ?? station.availability;
+  effectiveAvailabilityRef.current = effectiveAvailability;
   const callDisabled = blocked
     || !data?.canCall
     || Boolean(data?.pending)
     || (data?.waitingCount ?? 0) === 0
-    || data?.availability !== 'available';
-  const showUnavailableHint = Boolean(data && !data.pending && data.availability === 'unavailable');
-  const showCallClosedHint = Boolean(data && !data.pending && data.availability === 'available' && !data.canCall && data.waitingCount > 0);
+    || effectiveAvailability !== 'available';
+  const showUnavailableHint = Boolean(data && !data.pending && effectiveAvailability === 'unavailable');
+  const showCallClosedHint = Boolean(data && !data.pending && effectiveAvailability === 'available' && !data.canCall && data.waitingCount > 0);
   const feedbackNotice = describeStationFeedback(view.feedback);
   const pollingIndicator = resolveStaffPollingIndicator({
     hidden: accessDenied || (view.status === 'error' && (view.error === 'denied' || view.error === 'session')),
