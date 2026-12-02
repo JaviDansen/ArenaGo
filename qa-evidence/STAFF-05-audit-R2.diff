@@ -1,0 +1,1192 @@
+diff --git a/app/screens/staff/StaffStationOperationalScreen.js b/app/screens/staff/StaffStationOperationalScreen.js
+index 38fc675b91acab1c41ba39f60f7fd1bf15461479..bc643853b2fbae098c766d61be1185397410b395 100644
+--- a/app/screens/staff/StaffStationOperationalScreen.js
++++ b/app/screens/staff/StaffStationOperationalScreen.js
+@@ -190,6 +190,8 @@ export default function StaffStationOperationalScreen({
+   const revokedByOpRef = useRef(0);
+   const [stationAvailabilityOverride, setStationAvailabilityOverride] = useState(null);
+   const prevStationAvailabilityRef = useRef(station.availability);
++  const dialogVerification = useRef(false);
++  const [verifyingDialog, setVerifyingDialog] = useState(false);
+   const effectiveAvailabilityRef = useRef(station.availability ?? 'available');
+   const epoch = auth.getSessionEpoch();
+   const revision = auth.getIdentityRevision();
+@@ -447,12 +449,9 @@ export default function StaffStationOperationalScreen({
+     const target = dialog?.action?.serviceSessionId;
+     if (!dialog || !target || accessDenied) return;
+     const closed = event?.effectivePhase === 'closed' || event?.status === 'closed';
+-    const dashboardPending = station?.pendingServiceSessionId;
+-    const replacedByDashboard = dashboardPending !== undefined
+-      && dashboardPending !== dialog.openedDashboardPending
+-      && dashboardPending !== target;
++
+     const replacedByRead = Boolean(view.data) && view.data.pending?.serviceSessionId !== target;
+-    if (!(closed || replacedByDashboard || replacedByRead || view.error === 'stale')) return;
++    if (!(closed || replacedByRead || view.error === 'stale')) return;
+     dialogRef.current = null;
+     setDialog(null);
+     setView((previous) => ({ ...previous, feedback: { kind: 'blocked' } }));
+@@ -467,24 +466,77 @@ export default function StaffStationOperationalScreen({
+     view.error,
+   ]);
+ 
+-  // STAFF-05 (AUD-03): sincroniza alteração de disponibilidade vinda do /stations do painel.
++  // Uma diferença do painel exige leitura nova, sem presumir ordem dos snapshots.
+   useEffect(() => {
+-    if (station.availability === prevStationAvailabilityRef.current) return;
++    const availabilityChanged = station.availability !== prevStationAvailabilityRef.current;
+     prevStationAvailabilityRef.current = station.availability;
+-    if (station.availability === 'unavailable') {
+-      setStationAvailabilityOverride('unavailable');
++    const expected = dialogRef.current;
++    const target = expected?.action?.serviceSessionId;
++    const pendingChanged = target && station.pendingServiceSessionId !== undefined
++      && station.pendingServiceSessionId !== expected.openedDashboardPending
++      && station.pendingServiceSessionId !== target;
++    if (!availabilityChanged && !pendingChanged) return;
++    generation.current += 1;
++    pollSeq.current += 1;
++    pollingFlight.current = 0;
++    if (availabilityChanged) setStationAvailabilityOverride(station.availability);
++    if (!expected) {
++      if (station.availability === 'available' && !viewRef.current.busy
++          && viewRef.current.status === 'ready') void refresh(true);
+       return;
+     }
+-    setStationAvailabilityOverride(null);
+-    if (
+-      !liveRef.current.accessDenied
+-      && !viewRef.current.busy
+-      && !dialogRef.current
+-      && viewRef.current.status === 'ready'
+-    ) {
+-      void refresh(true);
+-    }
+-  }, [station.availability]);
++    const scope = getContext();
++    const request = generation.current;
++    const visit = visitIdRef.current;
++    if (!scope || liveRef.current.accessDenied || revokedKindRef.current) return;
++    dialogVerification.current = true;
++    setVerifyingDialog(true);
++    const current = () => mounted.current && !liveRef.current.accessDenied
++      && visit === visitIdRef.current && request === generation.current
++      && same(scope, getContext()) && dialogRef.current === expected;
++    void (async () => {
++      try {
++        const data = await fetchStaffStationState(liveRef.current.auth.httpClient,
++          event.id, experience.id, station.id);
++        if (!current()) return;
++        setStationAvailabilityOverride(null);
++        setView(previous => ({ ...previous, data, error: null }));
++        const closed = liveRef.current.event?.effectivePhase === 'closed'
++          || liveRef.current.event?.status === 'closed';
++        if (closed || data.pending?.serviceSessionId !== target) {
++          dialogRef.current = null;
++          setDialog(null);
++          setView(previous => ({ ...previous, feedback: { kind: 'blocked' } }));
++        } else {
++          const verified = { ...expected, readGen: request,
++            openedDashboardPending: station.pendingServiceSessionId };
++          dialogRef.current = verified;
++          setDialog(verified);
++        }
++        dialogVerification.current = false;
++        setVerifyingDialog(false);
++      } catch (error) {
++        if (!current()) return;
++        if (error?.status === 401 || error?.status === 403) {
++          revokeStationAccess(error.status === 401 ? 'session' : 'denied', scope, null);
++        } else if (error?.status === 404) {
++          dialogRef.current = null;
++          setDialog(null);
++          setView(previous => ({ ...previous, data: null, pending: null,
++            status: 'error', error: 'verifying', autoRecoverable: false }));
++          try {
++            await handleStationNotFound(scope, request);
++          } catch {
++            if (mounted.current && request === generation.current && same(scope, getContext())) {
++              setView(previous => ({ ...previous, error: 'unavailable', autoRecoverable: true }));
++            }
++          }
++        }
++        // Falha transitória mantém a confirmação bloqueada até cancelar e atualizar.
++      }
++    })();
++  }, [station.availability, station.pendingServiceSessionId]);
++
+ 
+   useEffect(() => {
+     mounted.current = true;
+@@ -496,6 +548,8 @@ export default function StaffStationOperationalScreen({
+     autoAttempt.current = null;
+     revokedKindRef.current = null;
+     prevStationAvailabilityRef.current = station.availability;
++    dialogVerification.current = false;
++    setVerifyingDialog(false);
+     setStationAvailabilityOverride(null);
+     // A nova visita não herda representação visual nem pending em memória.
+     // refresh relê a intenção persistida; não libera operações por este reset.
+@@ -623,6 +677,7 @@ export default function StaffStationOperationalScreen({
+     if (
+       !expected
+       || dispatching.current
++      || (fromDialog && dialogVerification.current)
+       || acknowledging.current
+       || revokedKindRef.current
+       || liveEvent?.effectivePhase === 'closed'
+@@ -964,8 +1019,11 @@ export default function StaffStationOperationalScreen({
+       <StationConfirmModal
+         visible={hasModalOpen}
+         dialog={dialog}
++        verifying={verifyingDialog}
+         onConfirm={() => dispatch(dialog, true)}
+         onCancel={() => {
++          dialogVerification.current = false;
++          setVerifyingDialog(false);
+           dialogRef.current = null;
+           setDialog(null);
+         }}
+diff --git a/app/screens/staff/components/StaffStationSections.js b/app/screens/staff/components/StaffStationSections.js
+index 146020784e3f3a37876e1b8e53c2ef5b6067b2b7..2603db8eefa5ff6f3f71588213f30e5a07392ed0 100644
+--- a/app/screens/staff/components/StaffStationSections.js
++++ b/app/screens/staff/components/StaffStationSections.js
+@@ -286,7 +286,7 @@ function describeDialog(kind) {
+   }
+ }
+ 
+-export function StationConfirmModal({ visible, dialog, onConfirm, onCancel }) {
++export function StationConfirmModal({ visible, dialog, verifying = false, onConfirm, onCancel }) {
+   const meta = describeDialog(dialog?.action?.kind);
+   return (
+     <Modal transparent animationType="fade" visible={visible} onRequestClose={onCancel}>
+@@ -303,13 +303,14 @@ export function StationConfirmModal({ visible, dialog, onConfirm, onCancel }) {
+               <Text style={styles.modalTitle} accessibilityRole="header">{meta.title}</Text>
+               <Text style={styles.modalText}>{meta.description}</Text>
+               <Text style={styles.modalNote}>
+-                Uma resposta incerta bloqueará novas ações até reconciliação.
++                  {verifying ? 'Verificando a estação. Cancele e atualize se a conexão falhar.'
++                    : 'Uma resposta incerta bloqueará novas ações até reconciliação.'}
+               </Text>
+               <View style={styles.actionsColumn}>
+                 <SemanticActionButton
+                   label="CONFIRMAR OPERAÇÃO"
+                   variant={meta.variant}
+-                  disabled={false}
++                  disabled={verifying}
+                   onPress={onConfirm}
+                 />
+                 <SemanticActionButton
+diff --git a/app/tests/staffEntryControlScreen.test.cjs b/app/tests/staffEntryControlScreen.test.cjs
+index 1d77ce5ec9188289c7741740e96ee284d406623c..23e9151f35bc585c59aa1637af5acecdc0c48812 100644
+--- a/app/tests/staffEntryControlScreen.test.cjs
++++ b/app/tests/staffEntryControlScreen.test.cjs
+@@ -1883,7 +1883,7 @@ test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de
+     currentState = {
+       ...currentState,
+       canManage: true,
+-      canCall: true,
++      canCall: false,
+       canConfirm: true,
+       canMarkAbsent: true,
+       canRemove: true,
+diff --git a/app/tests/staffEventDiscovery.test.cjs b/app/tests/staffEventDiscovery.test.cjs
+index 1f1c8662ab34f690e6eb4efb0c583da1cc628a3b..7daaec6c45a3ab79725a842f072ed54bb6fbead0 100644
+--- a/app/tests/staffEventDiscovery.test.cjs
++++ b/app/tests/staffEventDiscovery.test.cjs
+@@ -1694,18 +1694,19 @@ test('STAFF-05 1.1: estação removida da consulta oficial 200 desmonta subtela
+     await rig.press('Selecionar evento Arena Remocao');
+     await rig.settle();
+     await rig.press('Selecionar estação Estação 01 da experiência Just Dance');
+-    assert.ok(rig.hasText('Estação Estação 01'));
++    assert.ok(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`));
+ 
+     // Falha transitória 503 em /stations NÃO deve remover a estação montada
+     stationsMode = '503';
+     await rig.triggerPolling(':stations:');
+-    assert.ok(rig.hasText('Estação Estação 01'));
++    assert.ok(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`));
+     assert.equal(rig.hasText('Estação indisponível'), false);
+ 
+     // Resposta oficial 200 sem a estação desmonta o contexto operacional da subtela
+     stationsMode = 'removed';
+     await rig.triggerPolling(':stations:');
+     assert.ok(rig.hasText('Estação indisponível'));
++    assert.equal(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`), false);
+     assert.ok(rig.hasText('A estação selecionada não está disponível neste evento. Volte ao painel para atualizar.'));
+   } finally {
+     rig.dispose();
+diff --git a/app/tests/staffStationOperational.test.cjs b/app/tests/staffStationOperational.test.cjs
+index ba17cadbd1c36954e9abef4bc476712ad3a71766..9d56199a778871d7d358e847a7a3244f6ef64db8 100644
+--- a/app/tests/staffStationOperational.test.cjs
++++ b/app/tests/staffStationOperational.test.cjs
+@@ -2558,7 +2558,9 @@ test('STAFF-05 AUD-01 & AUD-06: falha 503 em voo com modal aberto não trava bot
+     await flush(h);
+     assert.equal(postCount, 1);
+     assert.ok(h.hasText('Atendimento concluído. Operação confirmada pelo servidor.'));
+-    assert.equal(h.hasText('Sem atendimento pendente'), true);
++    assert.ok(h.hasExactText('Nenhum participante chamado'));
++    assert.equal(h.hasButton('Concluir experiência'), false);
++    assert.equal(h.hasButton('Chamar próximo'), true);
+   } finally {
+     h.dispose();
+   }
+@@ -2689,3 +2691,106 @@ test('STAFF-05 1.3: HTTP 404 na precondição de /stations aciona onAccessDenied
+     h.dispose();
+   }
+ });
++
++test('STAFF-05 R2: disponibilidade do painel invalida leitura operacional anterior', { skip }, async () => {
++  const oldRead = deferred();
++  const started = deferred();
++  let hold = false;
++  let availability = 'available';
++  let posts = 0;
++  const state = () => ({
++    eventId: EV_A, experienceId: EXP_1, stationId: ST_1,
++    availability, canCall: availability === 'available', waitingCount: 1,
++    waiting: [{ queueEntryId: ENTRY_1, displayName: 'Pessoa sintética', position: 1 }],
++    pending: null,
++  });
++  const h = createStationHarness({
++    onGet: async url => {
++      if (url.endsWith('/operational-state')) {
++        if (hold) { started.resolve(); return oldRead.promise; }
++        return state();
++      }
++      return { eventId: EV_A, stations: [{ id: ST_1, experienceId: EXP_1,
++        label: 'Cabine 01', availability, pendingServiceSessionId: null }] };
++    },
++    onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
++  });
++  try {
++    await h.mount();
++    const previous = state();
++    hold = true;
++    let poll;
++    await h.act(async () => { poll = h.getPolling().read(); await waitForSignal(started, 'R2 operational verification'); });
++    availability = 'unavailable';
++    await h.rerender({ station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01',
++      availability, pendingServiceSessionId: null } });
++    await h.act(async () => { oldRead.resolve(previous); await poll; });
++    assert.ok(h.hasExactText('INDISPONÍVEL'));
++    assert.equal(h.isDisabled('Chamar próximo'), true);
++    hold = false;
++    availability = 'available';
++    await h.rerender({ station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01',
++      availability, pendingServiceSessionId: null } });
++    assert.ok(h.hasExactText('DISPONÍVEL'));
++    assert.equal(h.isDisabled('Chamar próximo'), false);
++    assert.equal(posts, 0);
++  } finally { h.dispose(); }
++});
++
++for (const mode of ['same', 'resolved', 'replaced', 'transient', '401', '403', '404']) {
++  test('STAFF-05 R2: divergência do painel verifica estado oficial antes da confirmação - ' + mode, { skip }, async () => {
++    const verification = deferred();
++    const started = deferred();
++    let hold = false;
++    let posts = 0;
++    const state = pending => ({
++      eventId: EV_A, experienceId: EXP_1, stationId: ST_1, availability: 'available',
++      canCall: false, waitingCount: 0, waiting: [],
++      pending: pending ? { serviceSessionId: pending, queueEntryId: ENTRY_1,
++        displayName: 'Pessoa sintética', calledAt: '2026-11-19T15:00:00.000Z' } : null,
++    });
++    const h = createStationHarness({
++      initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01',
++        availability: 'available', pendingServiceSessionId: SESS_1 },
++      onGet: async url => {
++        if (url.endsWith('/operational-state')) {
++          if (hold) { started.resolve(); return verification.promise; }
++          return state(SESS_1);
++        }
++        return { eventId: EV_A, stations: [] };
++      },
++      onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
++    });
++    try {
++      await h.mount();
++      await h.press('Concluir experiência');
++      assert.equal(h.modals().some(m => m.props.visible), true);
++      const oldConfirm = h.handler('CONFIRMAR OPERAÇÃO');
++      hold = true;
++      await h.rerender({ station: { id: ST_1, experienceId: EXP_1,
++        label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null } });
++      await waitForSignal(started, 'R2 operational verification');
++      assert.equal(h.modals().some(m => m.props.visible), true);
++      assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), true);
++      await h.act(async () => { await oldConfirm?.(); });
++      assert.equal(posts, 0);
++      await h.act(async () => {
++        if (mode === 'transient') verification.reject(Object.assign(new Error('unavailable'), { status: 503 }));
++        else if (/^40[134]$/.test(mode)) verification.reject(Object.assign(new Error('denied'), { status: Number(mode) }));
++        else verification.resolve(state(mode === 'resolved' ? null
++          : mode === 'replaced' ? '88888888-8888-4888-8888-888888888882' : SESS_1));
++      });
++      if (mode === 'same') {
++        assert.equal(h.modals().some(m => m.props.visible), true);
++        assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), false);
++      } else if (mode === 'transient') {
++        assert.equal(h.modals().some(m => m.props.visible), true);
++        assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), true);
++      } else {
++        assert.equal(h.modals().some(m => m.props.visible), false);
++      }
++      await h.act(async () => { await oldConfirm?.(); });
++      assert.equal(posts, 0);
++    } finally { h.dispose(); }
++  });
++}
+diff --git a/backend/test/integration/staff05-concurrency.integration.test.ts b/backend/test/integration/staff05-concurrency.integration.test.ts
+index adbaa6b54dc32c0d5da8ce0376db817df8cb0ab6..f33353b232fdb27da74d22ac2b0ff602ab741925 100644
+--- a/backend/test/integration/staff05-concurrency.integration.test.ts
++++ b/backend/test/integration/staff05-concurrency.integration.test.ts
+@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
+ import { devNull } from "node:os";
+ import { after, before, test } from "node:test";
+ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+-import { Pool } from "pg";
++import { Pool, type PoolClient } from "pg";
+ import * as schema from "../../src/database/schema";
+ import { ProblemException } from "../../src/common/errors/problem.exception";
+ import { assertSafeStaffEntryCallsSchemaDatabase } from "./test-db-guard";
+@@ -111,6 +111,27 @@ after(async () => {
+   if (errors.length) throw new AggregateError(errors, "Falha no encerramento da suíte STAFF-05.");
+ });
+ 
++async function waitForBlocking(operationPid: number, blockerPid: number, eventId?: string) {
++  const until = Date.now() + 4000;
++  while (Date.now() < until) {
++    const row = (await fixturePool.query<{ blocked: boolean; inTime: boolean }>(
++      'SELECT $2::integer = ANY(pg_blocking_pids($1::integer)) AS blocked, CASE WHEN $3::uuid IS NULL THEN true ELSE (SELECT clock_timestamp() < operational_deadline_at FROM events WHERE id=$3::uuid) END AS "inTime"',
++      [operationPid, blockerPid, eventId ?? null],
++    )).rows[0];
++    if (row.blocked) {
++      assert.equal(row.inTime, true, "A contenção precisa ser observada dentro da janela.");
++      return;
++    }
++    await new Promise(resolve => setTimeout(resolve, 10));
++  }
++  assert.fail("A conexão específica não aguardou o bloqueador esperado.");
++}
++
++function capture<T>(operation: Promise<T>) {
++  return operation.then(value => ({ ok: true as const, value }),
++    (error: unknown) => ({ ok: false as const, error }));
++}
++
+ async function createSyntheticUser(withExternalCallFlag = false): Promise<{ userId: string; sessionId: string }> {
+   const userId = randomUUID();
+   const sessionId = randomUUID();
+@@ -498,28 +519,42 @@ test("STAFF-05 PG 6 (AUD-11): caminhos autenticados de ciclo de vida + ciclo cru
+   // vs transação independente no mesmo (eventId, userId) usando events FOR UPDATE -> users FOR UPDATE (sem 40P01).
+   const p2 = await enqueueActiveParticipant(eventId, experienceId, 2n);
+   const lockClient = await fixturePool.connect();
++  let operationClient: PoolClient | undefined;
++  let pendingFinish: ReturnType<typeof capture<{ kind: string }>> | undefined;
++  const errors: unknown[] = [];
+   try {
++    operationClient = await poolA.connect();
++    const blockerPid = (await lockClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
++    const operationPid = (await operationClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+     await lockClient.query("BEGIN");
+-    await lockClient.query(`SELECT id FROM events WHERE id=$1 FOR UPDATE`, [eventId]);
+-
+-    const pendingFinish = new ParticipationLifecycleService(dbA).finishAuthenticated(
++    await lockClient.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
++    pendingFinish = capture(new ParticipationLifecycleService(drizzle(operationClient, { schema })).finishAuthenticated(
+       { userId: p2.userId, participationId: p2.participationId, idempotencyKey: randomUUID(), expiresAt },
+       { userId: p2.userId, sessionId: p2.sessionId },
+-    );
+-    await lockClient.query(`SELECT id FROM users WHERE id=$1 FOR UPDATE`, [p2.userId]);
++    ));
++    await waitForBlocking(operationPid, blockerPid);
++    // A ordem antiga já segura KEY SHARE em users e fecha aqui o ciclo de deadlock.
++    await lockClient.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [p2.userId]);
+     await lockClient.query("COMMIT");
+-
+-    const finishOutcome = await pendingFinish;
+-    assert.equal(finishOutcome.kind, "changed");
+-    const row = (await fixturePool.query<{ status: string; finish_reason: string }>(
+-      `SELECT status, finish_reason FROM participations WHERE id=$1`,
+-      [p2.participationId],
++    const outcome = await pendingFinish;
++    if (!outcome.ok) throw outcome.error;
++    assert.equal(outcome.value.kind, "changed");
++    const row = (await fixturePool.query(
++      "SELECT status, finish_reason FROM participations WHERE id=$1", [p2.participationId],
+     )).rows[0];
+     assert.deepEqual(row, { status: "finished", finish_reason: "voluntary" });
++  } catch (error) {
++    errors.push(error);
+   } finally {
+-    await lockClient.query("ROLLBACK").catch(() => {});
++    try { await lockClient.query("ROLLBACK"); } catch (error) { errors.push(error); }
++    if (pendingFinish) {
++      const outcome = await pendingFinish;
++      if (!outcome.ok && !errors.includes(outcome.error)) errors.push(outcome.error);
++    }
++    operationClient?.release();
+     lockClient.release();
+   }
++  if (errors.length) throw new AggregateError(errors, "Falha na verificação de ordem de locks PG6b.");
+ });
+ 
+ test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resolved_at >= called_at e arena_entered_at = resolved_at", skipOption, async () => {
+@@ -549,11 +584,11 @@ test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resol
+   const toggleRes = await entryCtrl.setEnabled({
+     userId: staff2.userId, sessionId: staff2.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt, enabled: false,
+   });
+-  assert.equal(toggleRes.kind, "changed");
+-  if (toggleRes.kind === "changed") {
+-    assert.equal(toggleRes.releasedCount, 2);
+-    assert.equal(toggleRes.externalQueueEnabled, false);
+-  }
++  assert.equal(toggleRes.eventId, eventId);
++  assert.equal(toggleRes.releasedCount, 2);
++  assert.equal(toggleRes.externalQueueEnabled, false);
++  assert.equal(typeof toggleRes.changedAt, "string");
++  assert.ok(Number.isFinite(Date.parse(toggleRes.changedAt!)));
+ 
+   const verified = (await fixturePool.query<{
+     status: string;
+@@ -592,65 +627,60 @@ test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resol
+ 
+ test("STAFF-05 PG 8 (AUD-09): revalidação temporal em pg_locks rejeita com event_operation_ended quando prazo vence na espera", skipOption, async () => {
+   const { CallNextService } = await import("../../src/events/call-next.service");
+-  // Respeita ck_events_time: starts_at < official_ends_at <= operational_deadline_at
+-  const eventId = await createSyntheticEvent({
+-    officialEndsOffsetSql: "clock_timestamp() - interval '5 minutes'",
+-    deadlineOffsetSql: "clock_timestamp() + interval '400 milliseconds'",
+-  });
++  const eventId = await createSyntheticEvent();
+   const staff1 = await createSyntheticUser();
+   await grantStaff(staff1.userId, eventId);
+   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
+   const queued = await enqueueActiveParticipant(eventId, experienceId, 1n);
+-
+   const lockClient = await fixturePool.connect();
++  let operationClient: PoolClient | undefined;
++  let pendingCall: ReturnType<typeof capture<{ kind: string }>> | undefined;
++  const errors: unknown[] = [];
+   try {
++    operationClient = await poolA.connect();
++    const blockerPid = (await lockClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
++    const operationPid = (await operationClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
++    // O relógio começa depois de preparar todas as entidades e conexões.
++    await fixturePool.query("UPDATE events SET official_ends_at=clock_timestamp()-interval '1 minute', operational_deadline_at=clock_timestamp()+interval '5 seconds' WHERE id=$1", [eventId]);
+     await lockClient.query("BEGIN");
+-    await lockClient.query(`SELECT id FROM experiences WHERE id=$1 FOR UPDATE`, [experienceId]);
+-
+-    const pendingCall = new CallNextService(dbA).callNext({
+-      staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
+-    });
+-
+-    // Comprova deterministicamente no PostgreSQL que a operação entrou dentro do prazo e está aguardando o lock
+-    let lockObserved = false;
+-    for (let attempt = 0; attempt < 50; attempt++) {
+-      const blocked = (await fixturePool.query<{ count: string }>(
+-        `SELECT count(*)::text AS count FROM pg_locks WHERE granted = false AND mode = 'ExclusiveLock' OR (granted = false AND relation = 'public.experiences'::regclass)`,
++    await lockClient.query("SELECT id FROM experiences WHERE id=$1 FOR UPDATE", [experienceId]);
++    pendingCall = capture(new CallNextService(drizzle(operationClient, { schema })).callNext({
++      staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0],
++      idempotencyKey: randomUUID(), expiresAt,
++    }));
++    await waitForBlocking(operationPid, blockerPid, eventId);
++    let expired = false;
++    const until = Date.now() + 6500;
++    while (Date.now() < until) {
++      const row = (await fixturePool.query<{ passed: boolean }>(
++        "SELECT clock_timestamp() >= operational_deadline_at AS passed FROM events WHERE id=$1", [eventId],
+       )).rows[0];
+-      if (Number(blocked.count) > 0) {
+-        lockObserved = true;
+-        break;
+-      }
+-      await new Promise((resolve) => setTimeout(resolve, 15));
+-    }
+-    assert.equal(lockObserved, true, "CallNextService deve alcançar a espera pelo lock antes de liberar.");
+-
+-    // Aguarda deterministicamente o relógio do PostgreSQL ultrapassar operational_deadline_at antes do COMMIT do lock
+-    for (let attempt = 0; attempt < 60; attempt++) {
+-      const expired = (await fixturePool.query<{ passed: boolean }>(
+-        `SELECT clock_timestamp() >= operational_deadline_at AS passed FROM events WHERE id=$1`,
+-        [eventId],
+-      )).rows[0];
+-      if (expired?.passed) break;
+-      await new Promise((resolve) => setTimeout(resolve, 25));
++      if (row.passed) { expired = true; break; }
++      await new Promise(resolve => setTimeout(resolve, 20));
+     }
++    assert.equal(expired, true, "O prazo precisa vencer antes de liberar o lock.");
+     await lockClient.query("COMMIT");
+-
+     const outcome = await pendingCall;
+-    assert.equal(outcome.kind, "event_operation_ended");
+-
++    if (!outcome.ok) throw outcome.error;
++    assert.equal(outcome.value.kind, "event_operation_ended");
+     const sessionsCount = (await fixturePool.query<{ count: string }>(
+-      `SELECT count(*)::text AS count FROM service_sessions WHERE queue_entry_id=$1`,
+-      [queued.queueEntryId],
++      "SELECT count(*)::text AS count FROM service_sessions WHERE queue_entry_id=$1", [queued.queueEntryId],
+     )).rows[0];
+     const queueRow = (await fixturePool.query<{ status: string }>(
+-      `SELECT status FROM queue_entries WHERE id=$1`,
+-      [queued.queueEntryId],
++      "SELECT status FROM queue_entries WHERE id=$1", [queued.queueEntryId],
+     )).rows[0];
+     assert.equal(sessionsCount.count, "0");
+     assert.equal(queueRow.status, "waiting");
++  } catch (error) {
++    errors.push(error);
+   } finally {
+-    await lockClient.query("ROLLBACK").catch(() => {});
++    try { await lockClient.query("ROLLBACK"); } catch (error) { errors.push(error); }
++    if (pendingCall) {
++      const outcome = await pendingCall;
++      if (!outcome.ok && !errors.includes(outcome.error)) errors.push(outcome.error);
++    }
++    operationClient?.release();
+     lockClient.release();
+   }
++  if (errors.length) throw new AggregateError(errors, "Falha na verificação temporal PG8.");
+ });
+diff --git a/backend/test/unit/admin-external-queue-http.test.ts b/backend/test/unit/admin-external-queue-http.test.ts
+index 8a7c2e6f231d90ce263e730fabb0d5c6c04f0848..10935293d72906a8fadce3f18e4af6544a69c3ad 100644
+--- a/backend/test/unit/admin-external-queue-http.test.ts
++++ b/backend/test/unit/admin-external-queue-http.test.ts
+@@ -1,3 +1,4 @@
++import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
+ import "reflect-metadata";
+ import assert from "node:assert/strict";
+ import { after, before, test } from "node:test";
+@@ -18,6 +19,9 @@ import { AdminExternalQueueService } from "../../src/events/admin-external-queue
+ import { AdminIdempotencyPolicy } from "../../src/events/admin-idempotency.policy";
+ import type { AdminExternalQueueInput, AdminExternalQueueResult } from "../../src/events/admin-external-queue.types";
+ 
++// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
++useHttpUnitEnvironment();
++
+ const id=(n:number)=>`abcdef00-0000-4000-8000-${String(n).padStart(12,"0")}`;
+ const eventId=id(1),userId=id(2),sessionId=id(3),at=new Date("2026-11-03T15:00:00Z");
+ const route=`/api/v1/admin/events/${eventId}/external-queue`,body={enabled:false,reason:"Operação autorizada"};
+@@ -33,13 +37,10 @@ const calls:AdminExternalQueueInput[]=[];
+ ]})
+ class HttpUnitModule{}
+ let app:INestApplication;
+-const variables=["ADMIN_IDEMPOTENCY_TTL_SECONDS","STAFF_IDEMPOTENCY_TTL_SECONDS","PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"];
+-const previous=variables.map(name=>process.env[name]);
+ before(async()=>{
+-  for(const name of variables)process.env[name]="60";
+-  app=await NestFactory.create(HttpUnitModule,{logger:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");
++  app=await NestFactory.create(HttpUnitModule,{logger:false, abortOnError:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");
+ });
+-after(async()=>{await app?.close();variables.forEach((name,n)=>{if(previous[n]===undefined)delete process.env[name];else process.env[name]=previous[n];});});
++after(async()=>{await app?.close();});
+ const patch=(url=route)=>supertest(app.getHttpServer()).patch(url).set("Authorization","Bearer unit-admin").set("Idempotency-Key","  opaque key  ");
+ function reset(){calls.length=0;failure=undefined;result={kind:"completed",...state};}
+ function problem(r:supertest.Response,status:number,code:string){assert.equal(r.status,status);assert.equal(r.body.status,status);assert.equal(r.body.code,code);assert.match(r.headers["content-type"],/application\/problem\+json/);}
+@@ -94,7 +95,8 @@ test("E08.6 TTL Admin é obrigatório e independente dos TTLs Staff/participante
+   }finally{if(original===undefined)delete process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS;else process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS=original;}
+ });
+ test("E08.6 DI real sob tsx liga controller, orquestrador, E05 e EventsService ao mesmo banco",async()=>{
+-  const real=await NestFactory.create(AdminEventsModule,{logger:false});
++  // Somente composicao DI: nao chamar init/listen (DatabaseLifecycle executaria SELECT 1).
++  const real=await NestFactory.create(AdminEventsModule,{logger:false, abortOnError:false});
+   try{
+     const service=real.get(AdminExternalQueueService),e05=real.get(ParticipationsService),events=real.get(EventsService),database=real.get(DRIZZLE_DATABASE);
+     assert.equal(Reflect.get(real.get(AdminExternalQueueController),"queue"),service);assert.equal(Reflect.get(service,"participations"),e05);
+diff --git a/backend/test/unit/external-queue.test.ts b/backend/test/unit/external-queue.test.ts
+index 2f6fe9c9d401e88ae0633fce22fad1ae87003e82..f59b6eeddc5c5068d6da9b06dc68d682dcb5d620 100644
+--- a/backend/test/unit/external-queue.test.ts
++++ b/backend/test/unit/external-queue.test.ts
+@@ -95,8 +95,11 @@ test("E05 libera waiting na mesma transação e usa o relógio após todos os lo
+   assert.equal(writes.length, 2);
+   assert.match(writes[0].text, /clock_timestamp\(\)[\s\S]*UPDATE events e SET[\s\S]*d.at < e.official_ends_at/);
+   assert.deepEqual(writes[0].params, [false, eventId]);
+-  assert.match(writes[1].text, /^update "participations" set "status" = \$1, "arena_entered_at" = \$2 where/);
+-  assert.deepEqual(writes[1].params, ["active", decisionAt.toISOString(), eventId, "waiting"]);
++  // Copia o instante PostgreSQL integral; não aceita Date/ISO como parâmetro da liberação.
++  assert.match(writes[1].text, /^update "participations" set "status" = \$1, "arena_entered_at" = \(SELECT updated_at FROM events WHERE id = \$2\) where/);
++  assert.deepEqual(writes[1].params, ["active", eventId, eventId, "waiting"]);
++  assert.doesNotMatch(writes[0].text + writes[1].text, /date_trunc|date_bin|round\(/i);
++  assert.match(writes[0].text, /updated_at\s*=\s*d\.at/);
+   assert.equal(queries.at(-1)?.text, "commit");
+ });
+ 
+diff --git a/backend/test/unit/helpers/http-unit-environment.ts b/backend/test/unit/helpers/http-unit-environment.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c9c07723f96529934f5326759f37b01fc8e57362
+--- /dev/null
++++ b/backend/test/unit/helpers/http-unit-environment.ts
+@@ -0,0 +1,27 @@
++import { after, before, mock } from "node:test";
++import { Pool } from "pg";
++
++/** Políticas reais continuam sendo instanciadas; só os valores de configuração são sintéticos. */
++export function useHttpUnitEnvironment(): void {
++  const names = ["ADMIN_IDEMPOTENCY_TTL_SECONDS", "STAFF_IDEMPOTENCY_TTL_SECONDS",
++    "PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS", "EVALUATION_IDEMPOTENCY_TTL_SECONDS"];
++  const previous = new Map<string, string | undefined>();
++  let connectionGuard: ReturnType<typeof mock.method> | undefined;
++  before(() => {
++    // Composicao DI com Pool/Drizzle reais; qualquer abertura fisica falha explicitamente.
++    connectionGuard = mock.method(Pool.prototype, "connect", () => {
++      throw new Error("HTTP_UNIT_DATABASE_CONNECTION_FORBIDDEN");
++    });
++    for (const name of names) {
++      previous.set(name, process.env[name]);
++      process.env[name] = "60";
++    }
++  });
++  after(() => {
++    connectionGuard?.mock.restore();
++    for (const [name, value] of previous) {
++      if (value === undefined) delete process.env[name];
++      else process.env[name] = value;
++    }
++  });
++}
+diff --git a/backend/test/unit/mutation-session-http.test.ts b/backend/test/unit/mutation-session-http.test.ts
+index 747cdaa2c623ebbf07ac0d644ee4aa003e64f813..ed3c9bdecfe46cf3f08f68beca1c51dc6989802e 100644
+--- a/backend/test/unit/mutation-session-http.test.ts
++++ b/backend/test/unit/mutation-session-http.test.ts
+@@ -1,3 +1,4 @@
++import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
+ import "reflect-metadata";
+ import assert from "node:assert/strict";
+ import { after, before, test } from "node:test";
+@@ -24,6 +25,9 @@ import { EvaluationWriteService } from "../../src/evaluations/evaluation-write.s
+ import { ParticipationLifecycleService } from "../../src/participations/participation-lifecycle.service";
+ import { ParticipationQueryService } from "../../src/participations/participation-query.service";
+ 
++// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
++useHttpUnitEnvironment();
++
+ const id = "abcdef00-0000-4000-8000-000000000001", sid = "abcdef00-0000-4000-8000-000000000002";
+ let calls = 0, mode = "valid", app: INestApplication;
+ function invoke(input: { userId?: string; staffUserId?: string }, context: MutationSession) {
+@@ -46,7 +50,7 @@ function invoke(input: { userId?: string; staffUserId?: string }, context: Mutat
+     { provide: ParticipationLifecycleService, useValue: { cancelAuthenticated: invoke, finishAuthenticated: invoke } },
+     { provide: ParticipationQueryService, useValue: {} },
+   ] }) class HttpModule {}
+-before(async () => { app = await NestFactory.create(HttpModule, { logger: false }); app.setGlobalPrefix("api/v1");
++before(async () => { app = await NestFactory.create(HttpModule, { logger: false, abortOnError: false }); app.setGlobalPrefix("api/v1");
+   app.useGlobalFilters(new ProblemDetailsExceptionFilter()); await app.listen(0, "127.0.0.1"); });
+ after(async () => { await app?.close(); });
+ const routes = [
+diff --git a/backend/test/unit/participation-lifecycle-http.test.ts b/backend/test/unit/participation-lifecycle-http.test.ts
+index c7912c15ea0d644e3e77a6cff2111ba2763127af..88d0dffaced866a2fe789133b50a76589e0ed7fe 100644
+--- a/backend/test/unit/participation-lifecycle-http.test.ts
++++ b/backend/test/unit/participation-lifecycle-http.test.ts
+@@ -1,3 +1,4 @@
++import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
+ import type { MutationSession } from "../../src/auth/mutation-session";
+ import "reflect-metadata";
+ import assert from "node:assert/strict";
+@@ -20,6 +21,9 @@ import type { ParticipationView } from "../../src/participations/participation-l
+ import { ParticipationLifecycleService, type LifecycleResult, type LifecycleFailure } from "../../src/participations/participation-lifecycle.service";
+ import { ParticipationQueryService } from "../../src/participations/participation-query.service";
+ 
++// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
++useHttpUnitEnvironment();
++
+ const id=(n:number)=>`abcdef00-0000-4000-8000-${String(n).padStart(12,"0")}`,uid=id(1),uidB=id(50),pid=id(2),pidB=id(52),at="2026-11-04T15:00:00.123456Z";
+ const value: ParticipationView = {
+   id: pid,
+@@ -61,7 +65,7 @@ let recordsByUser = new Map<string, ParticipationView>([[uid, value]]);
+   {provide:EvaluationReadService,useValue:{getHistory:()=>({items:[],nextCursor:null}),getReturnState:()=>({recentFinalization:null,pendingEvaluationParticipationIds:[]}),getPending:()=>({items:[]})}},
+ ]})class HttpModule{}
+ let app:INestApplication;
+-before(async()=>{app=await NestFactory.create(HttpModule,{logger:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");});
++before(async()=>{app=await NestFactory.create(HttpModule,{logger:false, abortOnError:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");});
+ after(async()=>{await app?.close();});
+ function request(mode:"current"|"byId"|"cancel"|"finish",token="participant",resource=pid){
+   const r=mode==="current"?supertest(app.getHttpServer()).get('/api/v1/participations/current'):mode==="byId"?supertest(app.getHttpServer()).get(`/api/v1/participations/${resource}`):supertest(app.getHttpServer()).post(`/api/v1/participations/${resource}/${mode}`);
+@@ -115,7 +119,8 @@ test("E08.12 HTTP Staff/Admin agem como participantes próprios sem prerrogativa
+   reset();for(const actor of ["staff","admin"])for(const mode of ["current","byId","cancel","finish"]as const)assert.equal((await request(mode,actor).send(mode==="cancel"||mode==="finish"?{}:undefined)).status,200);
+ });
+ test("E08.12 DI Nest resolve serviços reais e reutiliza TTL explícito sem conectar",async()=>{
+-  const real=await NestFactory.create(EventsModule,{logger:false});try{
++  // Somente composicao DI: nao chamar init/listen (DatabaseLifecycle executaria SELECT 1).
++  const real=await NestFactory.create(EventsModule,{logger:false, abortOnError:false});try{
+     const controller=real.get(ParticipationLifecycleController),queries=real.get(ParticipationQueryService),writes=real.get(ParticipationLifecycleService);
+     assert.equal(Reflect.get(controller,"queries"),queries);assert.equal(Reflect.get(controller,"writes"),writes);assert.equal(Reflect.get(controller,"policy"),real.get(ParticipantQueueIdempotencyPolicy));
+     assert.equal(Reflect.get(writes,"database"),real.get(DRIZZLE_DATABASE));assert.equal(Reflect.get(queries,"database"),real.get(DRIZZLE_DATABASE));assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount,0);
+diff --git a/backend/test/unit/station-availability-http.test.ts b/backend/test/unit/station-availability-http.test.ts
+index 41d3d8fcdf029d500a3c46acc3ec86b0e5c86ca1..9bb26924dbdf512970cde8be2fee0cae96f223db 100644
+--- a/backend/test/unit/station-availability-http.test.ts
++++ b/backend/test/unit/station-availability-http.test.ts
+@@ -1,3 +1,4 @@
++import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
+ import "reflect-metadata";
+ import assert from "node:assert/strict";
+ import { after, before, test } from "node:test";
+@@ -15,6 +16,9 @@ import { StationAvailabilityController } from "../../src/events/station-availabi
+ import { StationAvailabilityService } from "../../src/events/station-availability.service";
+ import type { SetStationAvailabilityInput, StationAvailabilityResult } from "../../src/events/station-availability.types";
+ 
++// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
++useHttpUnitEnvironment();
++
+ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
+ const eventId = id(1), stationId = id(2), userId = id(3), sessionId = id(4);
+ const route = `/api/v1/staff/events/${eventId}/stations/${stationId}/availability`;
+@@ -33,7 +37,7 @@ const calls: SetStationAvailabilityInput[] = [];
+ class HttpUnitModule {}
+ let app: INestApplication;
+ before(async () => {
+-  app = await NestFactory.create(HttpUnitModule, { logger: false }); app.setGlobalPrefix("api/v1");
++  app = await NestFactory.create(HttpUnitModule, { logger: false, abortOnError: false }); app.setGlobalPrefix("api/v1");
+   app.useGlobalFilters(new ProblemDetailsExceptionFilter()); await app.listen(0, "127.0.0.1");
+ });
+ after(async () => { await app?.close(); });
+@@ -92,11 +96,10 @@ test("E08.5 HTTP filtra propriedades internas e erros privados de auditoria", as
+   problem(r,500,"INTERNAL_SERVER_ERROR"); assert.equal(JSON.stringify(r.body).includes("PRIVATE"),false); assert.equal(JSON.stringify(r.body).includes("example.test"),false);
+ });
+ test("E08.5 DI real sob tsx injeta controller/serviço/banco e não abre conexão", async () => {
+-  const names = ["STAFF_IDEMPOTENCY_TTL_SECONDS","PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"], previous = names.map(name => process.env[name]);
+-  for (const name of names) process.env[name] = "60";
+-  const real = await NestFactory.create(EventsModule,{logger:false});
++  // Somente composicao DI: nao chamar init/listen (DatabaseLifecycle executaria SELECT 1).
++  const real = await NestFactory.create(EventsModule,{logger:false, abortOnError:false});
+   try {
+     const service = real.get(StationAvailabilityService); assert.equal(Reflect.get(real.get(StationAvailabilityController),"stations"),service);
+     assert.equal(Reflect.get(service,"database"),real.get(DRIZZLE_DATABASE)); assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount,0);
+-  } finally { await real.close(); names.forEach((name,index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index]; }); }
++  } finally { await real.close(); }
+ });
+diff --git a/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md b/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
+index c7ce38502908d50ff9ce7982b0eac2029a612cac..604a5690d98a9c1f8550333e0f677e09af167be3 100644
+--- a/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
++++ b/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
+@@ -1,5 +1,7 @@
+ # ArenaGo — STAFF-05 | Concorrência e regras operacionais críticas
+ 
++**Estado em 02/12/2026:** validação automatizada e PostgreSQL aprovados; homologação manual reportada pelo responsável como 5/5 aprovada. O encerramento acadêmico da STAFF-05 está concluído no escopo definido; a situação de commit/push é registrada na seção 19. Permanecem para STAFF-06 as verificações físicas complementares ali delimitadas. As seções anteriores preservam o histórico das tentativas e correções.
++
+ ## 1. Objetivo e escopo
+ 
+ Verificar e corrigir pontualmente a corretude das operações Staff sob concorrência de múltiplos operadores, estações compartilhando a mesma fila FIFO, alterações de disponibilidade, cortes temporais, encerramentos, revogação de autorização e instabilidade de rede/armazenamento. O backend permanece autoridade única sobre ordem, estados, horários, permissões e resultados. Fora de escopo: STAFF-06, arquitetura C2, recuperação automática/excepcional da HOMOL-05, novas migrations, `SKIP LOCKED`, lock global ou redesenho de autenticação/UI.
+@@ -159,3 +161,419 @@ Auditoria realizada sobre o commit `116f3038bb6b93ab1150bf3c7ebce7c98cb7d994` da
+ | **Compatibilidade `test:integration`** | P1 | Adicionado skip automático seguro em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts) quando `STAFF05_POSTGRES_CONCURRENCY_TEST` estiver ausente, sem afrouxar guardas quando definido. | [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts) (não executado) |
+ 
+ *(Observação: após o responsável confirmar ou criar um banco PostgreSQL local dedicado e descartável para esta campanha, nenhuma escrita foi executada em banco nesta etapa; o conjunto completo aguarda autorização de execução automatizada e confirmação do destino dedicado.)*
++
++## 13. Integração e correções R2 — 02/12/2026
++
++### 13.1 Integração
++
++HEAD Staff anterior `04dc82189e1af3c068442621cd62c26ae3d5fbb8`; develop incorporada `5a9dc6af62f702521244f2e6274dc627bd2a7d9d`. Merge autorizado `f9b75fbab14c276803243c84420b506a9a756336`, por ort, sem conflitos. A branch Admin permanece em `35b196647f847a58b7a135877980efe567f297bf`.
++
++O merge foi concluído antes das correções. A composição de participations.service.ts preserva admissão idempotente, lookup/abandono e precisão D06. httpClient.js, join-idempotency.ts e participant-admission.controller.ts correspondem à develop incorporada. A ordem evento antes da reserva no ciclo de vida permanece. As correções R2 ficam sem staging e sem commit.
++
++### 13.2 Correções e cobertura preparada
++
++| Achado | Alteração |
++|---|---|
++| R2-01 | PG7 valida o DTO público de setEnabled, eventId, false, releasedCount=2 e changedAt válido, sem kind. Mantém todas as verificações SQL de liberação, cancelamento da chamada, motivo, ausência de pending e igualdade temporal exata. |
++| R2-02 | Mudança de disponibilidade invalida leituras operacionais anteriores. Divergência do painel com modal solicita leitura operacional nova e bloqueia confirmação por ref e botão. A leitura confirmada preserva o modal legítimo ou invalida o alvo resolvido/substituído. Callbacks antigos perdem elegibilidade. 401/403 revogam e 404 utiliza a verificação existente. Falha transitória mantém confirmação bloqueada até cancelar e atualizar. |
++| R2-03 | PG6b fixa a conexão concorrente e observa pg_blocking_pids para os dois PIDs antes do lock users. Na ordem antiga, a reserva segura KEY SHARE e esse lock fecha o ciclo; na corrigida, users está livre. Captura imediata de rejeições, rollback antes de drenar promises e liberação das conexões preservam erros relevantes. |
++| R2-04 | PG8 prepara todas as entidades e conexões antes da janela de cinco segundos. Exige observar a conexão exata bloqueada ainda dentro do prazo e comprovar vencimento no relógio PostgreSQL antes de liberar o lock. Preserva event_operation_ended, zero sessões e entrada waiting. |
++
++Arquivos R2: StaffStationOperationalScreen.js, StaffStationSections.js, staffStationOperational.test.cjs, staff05-concurrency.integration.test.ts e este documento. O componente compartilhado recebeu somente o estado opcional verifying do modal, com mensagem e botão desabilitado.
++
++Oito regressões App novas usam promises controladas para resposta operacional antiga, retorno à disponibilidade, confirmação bloqueada na verificação, manutenção do modal legítimo, resolução/substituição, callback antigo, erro 503 e recusas 401/403/404. As regressões anteriores permanecem.
++
++PG7 verifica as invariantes no banco, mas não garante falha da implementação antiga em toda execução: dois instantes reais podem cair em milissegundos distintos. A regressão unitária BUG-01 verifica deterministicamente o SQL sem date_trunc e a cópia direta de updated_at. As duas coberturas se complementam.
++
++### 13.3 Compatibilidade e cobertura cruzada reutilizada
++
++- Admissão versus D06 nas duas ordens: cenário E05 de ingresso concorrente em external-queue.integration.test.ts, incluindo ausência de waiting após desligamento.
++- Lookup/abandono versus ingresso concluído: participant-admission-intents.test.ts, testes HTTP e integração correspondente, inclusive concorrência da mesma chave e eventos distintos.
++- Cancelamento/finalização versus resolução Staff: unitários do ciclo de vida e PG6a autenticado.
++- Revogação de sessão/concessão: mutation-session-http.test.ts, staff-http.test.ts e cenários App de autorização.
++- Respostas tardias: regressões R2 e regressões existentes do ingresso/cliente HTTP do Participante.
++
++As integrações E05 e de admissão possuem guardas e destinos próprios. Sua execução requer autorização específica e não está incluída automaticamente na campanha física STAFF-05.
++
++### 13.4 Roteiro da próxima validação
++
++Executar com Luna Medium após inspeção de scripts, confirmação de branch e NODE_ENV=test. Isolar URLs e dotenv nos unitários sem imprimir segredos. O harness App depende de Babel em app/node_modules e React/react-test-renderer em qa/regression/node_modules. Não aceitar skips por dependências ausentes nem instalar pacotes automaticamente.
++
++Em app/, executar os comandos individualmente:
++
++```powershell
++$env:NODE_ENV = 'test'
++node --test tests/staffStationOperational.test.cjs
++node --test tests/staffEntryControlScreen.test.cjs
++node --test tests/staffEventDiscovery.test.cjs
++node --test tests/staffEntryControl.test.cjs
++node --test tests/staffOperationsService.integration.test.cjs
++node --test tests/roleRoutingIntegration.test.cjs
++node --test tests/participante01Revisao02.test.cjs
++node --test tests/participante01Revisao03.test.cjs
++```
++
++Em backend/, com ambiente isolado:
++
++```powershell
++node_modules/.bin/tsx.cmd --test test/unit/staff-entry.test.ts test/unit/participation-lifecycle.test.ts test/unit/staff-entry-call.test.ts test/unit/external-queue.test.ts test/unit/admin-external-queue.test.ts test/unit/participant-admission-intents.test.ts test/unit/participant-admission-intents-http.test.ts test/unit/mutation-session-http.test.ts test/unit/staff-http.test.ts
++node_modules/.bin/tsc.cmd --project tsconfig.json --noEmit --incremental false
++npm.cmd run typecheck:test
++npm.cmd run lint
++npm.cmd run build
++npm.cmd test
++```
++
++Depois, npm.cmd test em app/ e npm.cmd test em qa/regression/. Interromper ampliação na primeira falha. Usar app/ para resolução correta dos plugins Babel. Registrar resultados reais, duração, exit e contagens. Nenhum desses comandos foi executado nesta rodada.
++
++### 13.5 Campanha PostgreSQL pendente
++
++Destino recomendado condicionado à autorização e isolamento: 127.0.0.1:55432/arenago_staff_homolog_20261111, role apropriada e três URLs idênticas fornecidas seguramente. Não foi consultada sua disponibilidade. Confirmar identidade autenticada, migrations 0001–0008 no journal, triggers da 0008 habilitadas, constraints/índices e inventário dos dados preexistentes. O to_regclass da fixture não substitui o preflight.
++
++Sem opt-in, o arquivo usa skip. Qualquer valor definido exige authorized-local, NODE_ENV=test, destino exato e URLs idênticas sem redirecionamento. Pools têm connectionTimeoutMillis, statement_timeout e lock_timeout. PG6b/PG8 usam conexão fixa, observação limitada e captura imediata das promises; rollback precede a drenagem e a liberação.
++
++```powershell
++# Em backend/, SOMENTE após autorização física e preflight:
++$env:NODE_ENV = 'test'
++$env:STAFF05_POSTGRES_CONCURRENCY_TEST = 'authorized-local'
++node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 test/integration/staff05-concurrency.integration.test.ts
++```
++
++Nenhuma migration ou seed integra esse comando. A limpeza remove somente UUIDs próprios dos grupos sem chamadas externas. Cenários externos deixam chamadas imutáveis e dependências sintéticas; registrar os resíduos por execução no destino dedicado. Não excluir chamadas históricas, remover triggers ou efetuar limpeza global. Preparação adicional do banco exige autorização separada.
++
++## 14. Campanha automatizada pós-R2 — 02/12/2026
++
++Executor autorizado pelo responsável: GPT-6 Luna Medium. Execução feita pelo Codex após conferência da branch `feature/staff-05-concorrencia`, HEAD `f9b75fbab14c276803243c84420b506a9a756336`, working tree R2 esperado e índice vazio. `NODE_ENV=test` foi usado nos testes. Nenhum arquivo de produção ou teste foi alterado pela campanha; não houve staging, publicação Git, migration, seed ou conexão ao PostgreSQL.
++
++### 14.1 Suítes focadas do App
++
++Os comandos foram executados individualmente dentro de `app/`:
++
++| Comando | Exit | Aprovados | Falhos | Ignorados | Cancelados | Duração externa | Resultado relevante |
++|---|---:|---:|---:|---:|---:|---:|---|
++| `node --test tests/staffStationOperational.test.cjs` | 1 | 26 | 8 | 0 | 0 | 31,204 ms | Oito falhas: uma asserção anterior à R2 não encontrou `Sem atendimento pendente` após o feedback de conclusão; os sete cenários R2 expiraram aguardando a leitura `/operational-state` (`waitForSignal`, linha 46; acionamento esperado na linha 2769). |
++| `node --test tests/staffEntryControlScreen.test.cjs` | 1 | 19 | 1 | 0 | 0 | 5,420 ms | `STAFF-05 AUD-04/AUD-05`, linha 1893: o harness esperava um único handler `Marcar ausência`, mas encontrou zero após a atualização simulada. |
++| `node --test tests/staffEventDiscovery.test.cjs` | 1 | 15 | 1 | 0 | 0 | 3,329 ms | `STAFF-05 1.1`, linha 1697: não apareceu o texto esperado `Estação Estação 01` após selecionar a estação. |
++| `node --test tests/staffOperationsService.integration.test.cjs` | 0 | 69 | 0 | 0 | 0 | 1,520 ms | Aprovada. |
++| `node --test tests/staffEntryControl.test.cjs` | 0 | 43 | 0 | 0 | 0 | 1,077 ms | Aprovada. |
++| `node --test tests/roleRoutingIntegration.test.cjs` | 0 | 104 | 0 | 0 | 0 | 64,426 ms | Aprovada; inclui integração Admin/Staff. |
++| `node --test tests/participante01Revisao02.test.cjs` | 0 | 24 | 0 | 0 | 0 | 1,355 ms | Aprovada. |
++| `node --test tests/participante01Revisao03.test.cjs` | 0 | 52 | 0 | 0 | 0 | 635 ms | Aprovada. |
++
++Consolidado sem duplicar execuções: 362 testes, 352 aprovados, 10 falhos, 0 ignorados e 0 cancelados. As três falhas funcionais do App permanecem sem correção nesta campanha. Nos sete novos casos R2, o sinal de início do GET esperado não foi observado; isso não comprova os resultados de resposta, autorização ou invalidação que vêm depois do GET.
++
++Avisos do App: `react-test-renderer is deprecated`; avisos do React sobre componentes de tela chamados `default`; avisos de atualizações de estado fora de `act(...)`; e aviso de carregamento ESM de `staffOperationsService.js`. Não houve skips por dependência ausente.
++
++### 14.2 Testes focados do Backend
++
++Dentro de `backend/`, foi executado um comando `tsx --test --test-reporter=spec` com 17 arquivos unitários/HTTP existentes: `staff-entry`, `staff-entry-http`, `staff-entry-call`, `participation-lifecycle`, `participation-lifecycle-http`, `external-queue`, `admin-external-queue`, `admin-external-queue-http`, `call-next`, `complete`, `absent`, `station-availability`, `station-availability-http`, `participant-admission-intents`, `participant-admission-intents-http`, `mutation-session-http` e `staff-http` (todos com sufixo `.test.ts`). Exit 1, 9,237 ms: 327 contabilizados, 322 aprovados, 5 falhos, 0 ignorados e 0 cancelados.
++
++Falhas observadas:
++
++- `test/unit/external-queue.test.ts:84`: a asserção esperava `arena_entered_at = $2`; o SQL efetivo usa `(SELECT updated_at FROM events WHERE id = $2)`. A expectativa e o contrato precisam ser reconciliados pelo responsável/modelo de implementação; não foram modificados aqui.
++- O runner reportou falha em nível de arquivo para `admin-external-queue-http.test.ts`, `participation-lifecycle-http.test.ts` e `station-availability-http.test.ts`. Cada um contém teste que cria o módulo Nest real, o qual importa `DatabaseModule`; `backend/src/database/database.module.ts` executa `pool.query("SELECT 1")` no `onModuleInit`. Para manter a proibição de acesso ao banco, as URLs do processo de teste foram substituídas por destino local sintético na porta 55439, sem listener. O reporter não exibiu a exceção interna desses três casos; eles não comprovam falha funcional no PostgreSQL nem aprovação das verificações de DI.
++- `mutation-session-http.test.ts` também foi reportado como falha de arquivo no comando agregado, embora construa um módulo HTTP com providers simulados. Duas repetições diagnósticas com ambiente isolado mantiveram o erro genérico `test failed`, sem stack interno. Uma execução diagnóstica separada sem `DATABASE_URL` terminou com erro de configuração (`environment.ts:43`, variável obrigatória ausente); essa execução não integra a contagem da campanha e não caracteriza defeito funcional.
++
++O arquivo `admin-external-queue-http.test.ts` foi repetido para recuperar detalhes do reporter, primeiro com `--test-reporter=spec` e depois `--test-reporter=tap`: em cada repetição, 7 aprovados e 1 falho (o arquivo de DI), sem ignorados/cancelados, exits 1; durações externas de 2,312 ms e 2,411 ms. Essas repetições são diagnósticas e não são adicionadas ao consolidado de 327.
++
++O tipo de falha de `external-queue.test.ts` é contratual/asserção SQL. O grupo de falhas em nível de arquivo é de execução/configuração do harness sob a restrição de não conectar ao banco; a causa interna do caso `mutation-session-http` permanece indeterminada. Nenhum valor de credencial foi registrado ou exibido. Não foi acessado PostgreSQL real.
++
++### 14.3 Typechecks, lint e build
++
++Executados em `backend/`:
++
++| Comando | Exit | Resultado | Duração externa |
++|---|---:|---|---:|
++| `node_modules/.bin/tsc.cmd --project tsconfig.json --noEmit --incremental false` | 0 | Typecheck de produção aprovado | 5,139 ms |
++| `npm.cmd run typecheck:test` | 0 | Typecheck de testes aprovado, incluindo `staff05-concurrency.integration.test.ts` | 8,686 ms |
++| `npm.cmd run lint` | 0 | ESLint aprovado | 7,026 ms |
++| `npm.cmd run build` | 0 | Build local aprovado | 8,181 ms |
++
++Esses resultados são checks de compilação/análise; não substituem os testes falhos nem executam a campanha física PostgreSQL.
++
++### 14.4 Regressões não executadas e campanha física
++
++As regressões completas do App, Backend e QA não foram iniciadas porque as suítes focadas falharam. Também não foi executado `npm run test:integration`, o teste `staff05-concurrency.integration.test.ts`, qualquer migration ou seed.
++
++Levantamento local sem conexão: `psql`, `pg_ctl` e `initdb` não estão resolvidos no PATH; o serviço Windows `postgresql-x64-18` está em execução e a porta 55432 está em escuta. Isso não comprova a identidade do banco ou que seja dedicado/descartável. A porta e o nome são fixados na guarda da fixture em `127.0.0.1:55432/arenago_staff_homolog_20261111`; não usar a instância existente antes de autorização e preflight autenticado. Outro cluster descartável em porta diferente não passa na guarda atual. Não se deve parar, reconfigurar ou reutilizar o serviço existente nesta task.
++
++Para campanha física futura, permanecem necessários autorização específica e preflight read-only autenticado confirmando host, porta, `current_database()`, URLs idênticas `DATABASE_URL`, `DATABASE_DIRECT_URL`, `EVENTS_TEST_DATABASE_URL`, migrations 0001–0008 aplicadas, inventário preexistente, constraints/índices e triggers habilitados da 0008. A fixture requer `NODE_ENV=test` e `STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local`; o comando, somente após essas confirmações, é o da seção 13.5.
++
++Na migration 0008 devem ser verificados os seis triggers (`protect_external_entry_call`, `resolve_external_call_on_participation`, `check_external_call_integrity`, `check_external_call_participation`, `check_external_call_event`, `prevent_external_calls_truncate`), as constraints de estado/resolução e os três índices (`uq_external_calls_pending_event`, `uq_external_calls_pending_participation`, `ix_external_calls_participation_time`). A fixture contém oito cenários PG1–PG8. PG3, PG4 e PG7 criam chamadas externas sintéticas imutáveis; são esperadas três chamadas e seus registros dependentes (evento, participação/entrada, ator/sessão, idempotência/auditoria aplicáveis), preservados pelos triggers. A limpeza apaga somente UUIDs dos grupos sem chamadas externas; não há `DELETE` de `external_entry_calls`, `TRUNCATE` ou `DROP`. Confirmar o inventário antes e registrar os resíduos após uma execução autorizada.
++
++### 14.5 Parecer desta campanha
++
++- **Validação automatizada focada: REPROVADA/BLOQUEADA.** O App teve 10 falhas; o Backend teve 5 falhas, incluindo uma asserção de SQL. Typechecks, lint e build passaram.
++- **Regressões completas App/Backend/QA: não executadas**, condicionadas à resolução das falhas focadas.
++- **Campanha PostgreSQL: NO-GO nesta rodada**, sem autorização específica e com identidade do serviço atual não comprovada.
++- **Homologação física: NO-GO.**
++- **Integração definitiva na `develop`: NO-GO.** A STAFF-05 não está aprovada para integração final.
++
++As evidências desta execução pertencem à campanha de validação pós-R2; os patches históricos permanecem preservados. Nenhuma correção foi feita automaticamente. A próxima ação deve corrigir/explicar as expectativas e fixtures falhas e substituir, nos testes HTTP, qualquer bootstrap que tente conexão real por provider controlado, sem enfraquecer contratos. Depois, repetir apenas as suítes afetadas antes de autorizar regressões completas.
++
++### 13.6 Evidência e parecer
++
++Os patches STAFF-05-changes.diff e STAFF-05-audit-R1.diff permanecem históricos intactos. STAFF-05-audit-R2.diff é incremental desde o merge f9b75fb, exclui o próprio patch e contém somente R2 e este registro.
++
++Foram realizadas inspeções de contratos/diff, análise sintática AST e verificações Git/evidência. Testes, lint, typecheck, build e PostgreSQL permanecem sem execução nesta rodada. GO para a próxima campanha focada com Luna Medium; campanha física requer autorização própria. Integração definitiva e encerramento dependem das validações e da homologação.
++
++Resultados estáticos efetivos: os quatro arquivos JS/CJS/TS alterados foram aceitos pelo parser AST; git diff --check em app/backend/docs, git apply --stat e git apply --reverse --check da evidência passaram. O índice ficou vazio após o merge. Os dois patches históricos têm blobs idênticos a 04dc821; os bytes locais correspondem ao filtro de checkout CRLF do Git. Seus SHA-256 de blob permanecem 3849deab4f4eed9a2d19865f3091646926070c73e44be483b9087d53e94d9cba e 4e26bfe8911e82290315e9c90e9d0ce2ef1bc6272bc1a9f66280d36af80194bb, respectivamente. A diferença dos hashes brutos locais decorre exclusivamente dos finais de linha do checkout.
++
++## 15. Correção das falhas pós-R2 — 02/12/2026
++
++Rodada de implementação e inspeção estática, sem testes, lint, typecheck, build ou acesso a banco. Branch e HEAD continuam `feature/staff-05-concorrencia` / `f9b75fbab14c276803243c84420b506a9a756336`. Os números da seção 14 permanecem resultados históricos da árvore anterior às correções abaixo, não aprovação desta árvore. Nenhuma alteração adicional de produção foi necessária; as alterações permanentes R1/R2 existentes foram preservadas, inclusive PG6b, PG7 e PG8.
++
++### 15.1 Diagnóstico das 15 falhas reportadas
++
++| Grupo / quantidade | Causa encontrada por inspeção | Classificação e correção | Estado |
++|---|---|---|---|
++| A1 / 7 | `createStationHarness` recebe `initialStation`; os sete casos novos passavam `station`, argumento ignorado. O painel começava com `pendingServiceSessionId:null`; o rerender também enviava null, sem alteração de dependência para disparar o efeito R2. | Fixture R2: usar `initialStation` com a chamada original, confirmar modal aberto e manter promises controladas, timeout limitado, callback anterior, 401/403/404 e zero POSTs. | Causa comum identificada; execução pendente. |
++| A2 / 1 | `CurrentServiceCard` exibe `Nenhum participante chamado` quando pending é null; `Sem atendimento pendente` pertence ao painel de estações, não a essa tela. | Asserção textual desatualizada: exigir o texto exato real, ausência da ação Concluir e presença de Chamar próximo, além do POST único e feedback de confirmação já exigidos. | Correção preparada; execução pendente. |
++| B / 1 | Segundo snapshot tinha chamada pendente e `canCall:true`. `parseEntryState` exige `canCall === (canManage && externalQueueEnabled && !pendingCall && waiting.length > 0)`, rejeitando esse payload. | Fixture incompatível: `canCall:false`; preservados margem residual, modal anterior ao fechamento, callback obsoleto, bloqueio closed e limite de um POST. | Correção preparada; execução pendente. |
++| C / 1 | O harness usa `StationStub`, que emite `StationOp:eventId:experienceId:stationId`; não emite `Estação Estação 01`. | Asserção incompatível com o harness: exigir a tripla exata antes/depois de 503, e sua ausência após 200 que remove a estação. Proteção de identidade e desmontagem reforçada. | Correção preparada; execução pendente. |
++| D / 1 | D06 copia `events.updated_at` diretamente no PostgreSQL para preservar microssegundos; a expectativa parametrizava um Date/ISO e pertence ao contrato anterior. | Asserção SQL desatualizada: exigir subconsulta exata, parâmetros `[active,eventId,eventId,waiting]`, atribuição `updated_at=d.at` e ausência de truncamento/arredondamento. | Correção preparada; execução pendente. |
++| E / 4 arquivos | Fixtures não configuravam todas as políticas TTL obrigatórias da composição: falta EVALUATION nos módulos Events e no módulo HTTP de sessão; lifecycle não configurava sequer seu TTL participante. `NestFactory` com `abortOnError` padrão e logger desligado encerra o processo em falha de provider, ocultando a causa. | Configuração de testes preexistente: novo helper instala/restaura quatro TTLs sintéticos; `abortOnError:false` propaga falhas ao runner. Guarda em `Pool.prototype.connect` impede conexão física e falha explicitamente caso algum caminho tente abrir banco. | Lacunas concretas corrigidas; a execução deve confirmar se eram as únicas causas das quatro falhas genéricas. |
++
++Localizações: A1/A2 em `app/tests/staffStationOperational.test.cjs` (cenários AUD-01/AUD-06 e loop R2); B em `staffEntryControlScreen.test.cjs` (segundo snapshot AUD-04/AUD-05); C em `staffEventDiscovery.test.cjs` (STAFF-05 1.1); D em `backend/test/unit/external-queue.test.ts` (primeiro teste); E em `admin-external-queue-http.test.ts`, `participation-lifecycle-http.test.ts`, `station-availability-http.test.ts`, `mutation-session-http.test.ts` e `helpers/http-unit-environment.ts`.
++
++Retificação expressa da interpretação anterior da seção 14: no Nest 12.1.3 instalado, `NestFactory.create()` instancia providers, mas não chama `app.init()` nem `listen()` automaticamente. Os três testes de DI chamam apenas create/get/close e verificam `Pool.totalCount === 0`. Portanto, a presença de `DatabaseModule` não prova tentativa de SELECT 1 e não foi demonstrado que a URL sintética causou aquelas falhas. `DatabaseLifecycle.onModuleInit` executaria SELECT 1 apenas se init/listen fosse chamado. O código do Nest em `node_modules/@nestjs/core/nest-factory.js` mostra a criação separada da inicialização da aplicação. Os HTTPs simulados usam seus próprios módulos com serviços substituídos e listen apenas em loopback. A guarda de conexão no helper protege também qualquer futura inicialização indevida.
++
++Os quatro arquivos HTTP e as lacunas de configuração também estão presentes na versão Git anterior ao merge e/ou na develop incorporada; não foram introduzidos pelo delta R2. Os novos casos A1 foram adicionados pela R2. B/C e D já tinham expectativas incompatíveis na árvore integrada. Não há comprovação de defeito operacional de produção a partir dessas falhas. A classificação anterior de todas as falhas App como funcionais fica substituída por esta análise, sem apagar os resultados executados.
++
++### 15.2 Preservação e validação preparada
++
++Não foram removidos testes, introduzidos skips ou alterados parsers, permissões, idempotência, locks, cortes, intervalo de polling ou código operacional. O helper altera apenas TTLs do processo filho de testes, restaura valores anteriores e restaura o mock de connect no teardown. Mantém controllers, serviços, políticas e módulos reais dos testes de composição. Uma falha de DI será apresentada como falha do teste, sem catch genérico ou autorização simulada.
++
++Após seleção manual de Luna Medium, reexecutar primeiro as três suítes App que falharam, dentro de `app/`, com `NODE_ENV=test`:
++
++```powershell
++node --test tests/staffStationOperational.test.cjs
++node --test tests/staffEntryControlScreen.test.cjs
++node --test tests/staffEventDiscovery.test.cjs
++```
++
++Em `backend/`, com `NODE_ENV=test`, dotenv isolado em arquivo temporário vazio, override false e URL sintética apenas para satisfazer o schema de ambiente (nunca usar credencial real):
++
++```powershell
++node_modules/.bin/tsx.cmd --test test/unit/external-queue.test.ts test/unit/admin-external-queue-http.test.ts test/unit/participation-lifecycle-http.test.ts test/unit/station-availability-http.test.ts test/unit/mutation-session-http.test.ts
++```
++
++Se esses comandos passarem sem skips, confirmar os demais focados da seção 13.4 e as famílias adicionais da seção 14.2. Depois executar `npm.cmd test` em app/, backend/ e qa/regression/; em backend/ executar `node_modules/.bin/tsc.cmd --project tsconfig.json --noEmit --incremental false`, `npm.cmd run typecheck:test`, `npm.cmd run lint` e `npm.cmd run build`. Cada comando exige inspeção e isolamento conforme AGENTS. Não executar `test:integration` ou qualquer campanha PostgreSQL nesta autorização. Os 352/322 aprovados históricos não são uma expectativa numérica obrigatória para a nova campanha; arquivos antes encerrados prematuramente poderão revelar mais testes.
++
++**Parecer estático: GO para nova validação focada com Luna Medium.** Sem nova aprovação automatizada nesta rodada. Se houver outra falha de inicialização, `abortOnError:false` agora permite obter a exceção concreta antes de qualquer correção adicional. PostgreSQL, homologação física e merge definitivo continuam pendentes.
++
++### 15.3 Evidência acumulada
++
++`STAFF-05-audit-R2.diff` continua incremental desde `f9b75fb`, inclui as correções locais anteriores, as fixtures desta rodada, o helper HTTP e este documento, excluindo o próprio patch. `STAFF-05-changes.diff` e `STAFF-05-audit-R1.diff` não são regenerados. O hash corretamente transcrito da versão anterior da evidência R2 era `ba43c3564f9c19a57f8f4f9869e1ebe3800acfa5ac9fd20ea244fe465847e7b7`; o espaço da resposta anterior era erro de apresentação. O SHA-256 da nova evidência deve ser obtido do próprio arquivo e informado na entrega, sem autorreferência dentro do patch.
++
++Verificações desta rodada: parser AST aceitou os 12 arquivos JS/CJS/TS locais envolvidos (incluindo o novo helper); `git diff --check` passou. A evidência acumulada deve conter 13 arquivos (12 rastreados e o novo helper), sem o próprio patch. A composição anterior de produção e a fixture PostgreSQL permanecem incluídas por serem alterações R2 anteriores, não alterações funcionais adicionais desta correção. A inspeção sintática não substitui typecheck ou execução dos testes.
++
++## 16. Revalidação automatizada final — 02/12/2026
++
++Execução autorizada pelo responsável com GPT-6 Luna Medium. Branch/HEAD conferidos: `feature/staff-05-concorrencia` / `f9b75fbab14c276803243c84420b506a9a756336`; índice vazio e 12 arquivos rastreados mais dois não rastreados conforme seção 15. As dependências dos harnesses foram resolvidas nos diretórios corretos. O `NODE_ENV=test` foi usado nos runners. Nenhum arquivo do projeto foi alterado pelos testes; os únicos ajustes desta consolidação são este registro e a evidência R2 atualizada.
++
++O App foi executado dentro de `app/`. As suítes Backend foram executadas dentro de `backend/`, com dotenv apontando para arquivo temporário vazio, `DOTENV_CONFIG_OVERRIDE=false`, três URLs iguais e sintéticas apontando para `127.0.0.1:55439` (sem listener) e, nos testes HTTP, quatro TTLs sintéticos de 60 segundos. O helper de testes HTTP protege `Pool.connect`; os HTTPs simulados usam loopback. O script `backend` `test` executa apenas `test/unit/*.test.ts`; o script PostgreSQL `test:integration` não foi executado. A regressão QA é independente e não acessa banco.
++
++### 16.1 Suítes focadas
++
++| Diretório / comando | Exit | Aprovados | Falhos | Ignorados | Cancelados | Duração externa |
++|---|---:|---:|---:|---:|---:|---:|
++| `app/` — `node --test tests/staffStationOperational.test.cjs` | 0 | 34 | 0 | 0 | 0 | 11.994 ms |
++| `app/` — `node --test tests/staffEntryControlScreen.test.cjs` | 0 | 20 | 0 | 0 | 0 | 5.600 ms |
++| `app/` — `node --test tests/staffEventDiscovery.test.cjs` | 0 | 16 | 0 | 0 | 0 | 3.530 ms |
++| `app/` — `node --test tests/staffEntryControl.test.cjs` | 0 | 43 | 0 | 0 | 0 | 1.124 ms |
++| `app/` — `node --test tests/staffOperationsService.integration.test.cjs` | 0 | 69 | 0 | 0 | 0 | 1.901 ms |
++| `app/` — `node --test tests/roleRoutingIntegration.test.cjs` | 0 | 104 | 0 | 0 | 0 | 92.426 ms |
++| `app/` — `node --test tests/participante01Revisao02.test.cjs` | 0 | 24 | 0 | 0 | 0 | 1.635 ms |
++| `app/` — `node --test tests/participante01Revisao03.test.cjs` | 0 | 52 | 0 | 0 | 0 | 719 ms |
++| `backend/` — `tsx --test test/unit/external-queue.test.ts` | 0 | 6 | 0 | 0 | 0 | 1.244 ms |
++| `backend/` — `tsx --test test/unit/admin-external-queue-http.test.ts` | 0 | 10 | 0 | 0 | 0 | 2.714 ms |
++| `backend/` — `tsx --test test/unit/participation-lifecycle-http.test.ts` | 0 | 29 | 0 | 0 | 0 | 2.592 ms |
++| `backend/` — `tsx --test test/unit/station-availability-http.test.ts` | 0 | 9 | 0 | 0 | 0 | 2.556 ms |
++| `backend/` — `tsx --test test/unit/mutation-session-http.test.ts` | 0 | 54 | 0 | 0 | 0 | 2.547 ms |
++| `backend/` — `tsx --test test/unit/staff-entry.test.ts` | 0 | 19 | 0 | 0 | 0 | 1.455 ms |
++| `backend/` — `tsx --test test/unit/participation-lifecycle.test.ts` | 0 | 81 | 0 | 0 | 0 | 1.546 ms |
++| `backend/` — `tsx --test test/unit/staff-entry-call.test.ts` | 0 | 17 | 0 | 0 | 0 | 1.465 ms |
++| `backend/` — `tsx --test test/unit/admin-external-queue.test.ts` | 0 | 24 | 0 | 0 | 0 | 1.338 ms |
++| `backend/` — `tsx --test test/unit/participant-admission-intents.test.ts` | 0 | 11 | 0 | 0 | 0 | 1.405 ms |
++| `backend/` — `tsx --test test/unit/participant-admission-intents-http.test.ts` | 0 | 8 | 0 | 0 | 0 | 2.673 ms |
++| `backend/` — `tsx --test test/unit/staff-http.test.ts` | 0 | 11 | 0 | 0 | 0 | 2.693 ms |
++
++As três suítes App reprovadas na campanha anterior foram aprovadas. Os sete casos `STAFF-05 R2` (same, resolved, replaced, transient, 401, 403 e 404) alcançaram e passaram as asserções comportamentais; não houve timeout ou skip. As duas famílias de testes complementares do App também passaram. Total focado distinto: App 362/362 e Backend 279/279; esses números são subconjuntos das regressões completas abaixo e não devem ser somados a elas.
++
++### 16.2 Regressões completas e checks
++
++| Diretório / comando | Exit | Aprovados | Falhos | Ignorados | Cancelados | Duração externa / observação |
++|---|---:|---:|---:|---:|---:|---|
++| `app/` — `npm.cmd test` | 0 | 1.365 | 0 | 0 | 0 | 124.993 s |
++| `backend/` — primeira `npm.cmd test`, sem TTL global completo | 1 | 1.341 | 8 | 0 | 0 | 24.703 s; falhas no nível dos arquivos HTTP/DI listados abaixo |
++| `backend/` — `npm.cmd test`, com quatro TTLs sintéticos | 0 | 1.375 | 0 | 0 | 0 | 22.481 s |
++| `qa/regression/` — `npm.cmd test` | 0 | 52 | 0 | 0 | 0 | 6.717 s |
++| `backend/` — `tsc.cmd --project tsconfig.json --noEmit --incremental false` | 0 | — | — | — | — | 5.994 s |
++| `backend/` — `npm.cmd run typecheck:test` | 0 | — | — | — | — | 10.345 s |
++| `backend/` — `npm.cmd run lint` | 0 | — | — | — | — | 7.697 s |
++| `backend/` — `npm.cmd run build` | 0 | — | — | — | — | 9.352 s |
++
++A primeira regressão Backend falhou nos arquivos `admin-close-http`, `admin-schedule-http`, `evaluation-read-http`, `experience-queue-control-http`, `experiences-http`, `participant-queue-http`, `queue-entry-di` e `staff-queries-http`. A reprodução isolada de `admin-close-http` mostrou 6/7 com falha de composição DI; ao definir os quatro TTLs sintéticos, o mesmo arquivo passou 8/8. A hipótese de configuração de TTL incompleta foi confirmada nesse arquivo e a regressão completa, repetida com os quatro valores de teste, passou 1.375/1.375. A primeira tentativa fica registrada como falha de configuração de execução, não como resultado final da suíte; não se afirma que as sete falhas restantes foram reproduzidas individualmente.
++
++Avisos observados no App: depreciação de `react-test-renderer`, nomes `default` em componentes de navegação, atualizações React fora de `act(...)` em uma suíte focada e aviso `MODULE_TYPELESS_PACKAGE_JSON` para `staffOperationsService.js`. Não foram bloqueantes. Nenhum aviso relevante de Backend ou QA foi reportado. Não houve falhas, skips ou cancelamentos nos resultados finais.
++
++Total das três regressões completas, sem dupla contagem: **2.792/2.792 aprovados**, zero falhas, ignorados ou cancelados. Typechecks, lint e build aprovados. Não houve acesso a PostgreSQL/Neon, execução de migrations ou seeds, nem staging ou operações Git de publicação.
++
++### 16.3 Parecer e evidência
++
++**Validação automatizada local: APROVADA.** **GO condicionado para avançar à campanha PostgreSQL dedicada**, após autorização específica e preflight autenticado e read-only que confirme o banco dedicado, URLs idênticas, migrations, triggers, fixtures e preservação de dados, conforme AGENTS.md e seção 13.5. A campanha física não foi executada e não está aprovada por este resultado.
++
++`STAFF-05-audit-R2.diff` foi atualizado como patch acumulado desde `f9b75fb`, incluindo este registro, excluindo a si próprio e preservando os patches históricos original e R1. Integridade conferida após a atualização com `git diff --check`, `git apply --stat` e `git apply --reverse --check`; o SHA-256 atualizado é registrado no relatório da campanha.
++
++## 17. Campanha PostgreSQL dedicada — preflight local bloqueado — 02/12/2026
++
++A campanha PostgreSQL foi autorizada pelo responsável somente para `127.0.0.1:55432/arenago_staff_homolog_20261111`, role `arenago_staff_homolog`, condicionada a um preflight read-only aprovado. Branch/HEAD conferidos: `feature/staff-05-concorrencia` / `f9b75fbab14c276803243c84420b506a9a756336`; índice vazio; working tree com as 12 alterações rastreadas e dois arquivos não rastreados já registrados. As dependências locais dos executáveis PostgreSQL e `tsx` estão presentes.
++
++### 17.1 Verificações locais sem conexão SQL
++
++O serviço Windows `postgresql-x64-18` está ativo e seu binário aponta para `C:\Program Files\PostgreSQL\18\data`; o listener TCP `127.0.0.1:55432` pertence ao processo do serviço. Os binários locais `psql`, `pg_ctl`, `initdb` e `pg_controldata` são PostgreSQL 18.6. A leitura da configuração confirma `listen_addresses=127.0.0.1`, `port=55432`, `password_encryption=scram-sha-256` e regras `pg_hba.conf` para loopback TCP com SCRAM-SHA-256. Nenhuma regra local de `trust` foi encontrada nas regras TCP consultadas. Isso identifica o cluster local e a proteção de transporte, mas não prova a identidade, isolamento, schema ou conteúdo do banco-alvo.
++
++A fixture `staff05-concurrency.integration.test.ts` foi inspecionada: exige `NODE_ENV=test`, opt-in `STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local`, três URLs idênticas e a combinação exata host/porta/banco; o `before()` confere banco, porta e a presença da tabela de chamadas. Os oito testes PG1–PG8 e a limpeza foram inspecionados estaticamente. A limpeza seleciona somente UUIDs registrados pela própria fixture sem chamada externa; as linhas protegidas de `external_entry_calls` e respectivas entidades sintéticas podem permanecer. Isso não substitui o preflight catalogal completo exigido nesta campanha.
++
++### 17.2 Bloqueio de proveniência de credenciais e estado
++
++Nenhuma variável de processo de conexão PostgreSQL estava disponível. Não há `.pgpass` nem destino correspondente no Windows Credential Manager. O arquivo `backend/.env` foi avaliado somente em memória, sem exibir valores: as três URLs não correspondem ao host, porta, banco e role autorizados e **não foram usadas**. `app/.env` e `backend/.env.neon.local` não foram abertos nem usados. Portanto, a origem de uma credencial local autorizada para `arenago_staff_homolog` não pôde ser estabelecida.
++
++Por regra da task, a execução foi interrompida antes de qualquer conexão SQL. Não foram executadas consultas de identidade, `BEGIN READ ONLY`, inspeção de journal/tabelas/índices/constraints/triggers, nem qualquer teste PG1–PG8. Nenhum dado do banco foi lido ou alterado; não houve migration, seed, escrita, limpeza, transação ou conexão de banco a encerrar. As informações de `pg_controldata` identificam apenas o cluster, não o banco autorizado, e não são tratadas como confirmação de `current_database()`.
++
++### 17.3 Condição mínima para retomada
++
++O responsável precisa disponibilizar a credencial da role local autorizada por uma origem temporária e segura acessível ao executor, limitada ao processo, ou executar manualmente o preflight autenticado e fornecer seu relatório sanitizado. Não usar `backend/.env`, `.env.neon.local`, `app/.env` ou credenciais de outros ambientes. Após obter a proveniência, retomar pelo preflight em transação read-only; só prosseguir aos testes se banco, role, host, porta, versão, estado de isolamento, journal 0001–0008, tabelas, índices, constraints `ck_events_time`, triggers e permissões forem aprovados. Nenhuma alteração ou execução de teste é liberada por esta constatação local.
++
++**Estado da campanha PostgreSQL STAFF-05: BLOQUEADA antes da conexão por falta de credencial local autorizada com proveniência verificável.** A identidade física do serviço e a configuração loopback/SCRAM foram conferidas; a identidade SQL e a finalidade exclusiva do banco não foram comprovadas. O patch R2 acumulado registra este resultado sem incluir credenciais, URLs, dados pessoais ou identificadores privados.
++
++## 18. Campanha PostgreSQL dedicada e preparação da homologação manual — 02/12/2026
++
++### 18.1 Preflight e campanha física — execução manual pelo responsável
++
++O responsável executou manualmente o procedimento PowerShell após os ajustes operacionais. As dificuldades da primeira tentativa foram atribuídas ao script PowerShell e resolvidas sem mudanças no código do ArenaGo. O preflight foi confirmado com `PREFLIGHT-STAFF05-PASS`; nenhuma credencial foi registrada nesta documentação.
++
++Resultado sanitizado do preflight informado pelo responsável: banco `arenago_staff_homolog_20261111`, role `arenago_staff_homolog`, host `127.0.0.1`, porta `55432`, PostgreSQL 18.6. A role foi verificada como sem privilégios administrativos. As oito migrations e seus hashes corresponderam aos arquivos locais; tabelas, índices, constraints, triggers e privilégios necessários à fixture foram aprovados. A consulta foi read-only. Estes resultados são evidência fornecida pelo responsável; não foram obtidos por conexão executada pelo Codex.
++
++O arquivo dedicado `backend/test/integration/staff05-concurrency.integration.test.ts` foi executado pelo responsável com o runner e concorrência definidos no projeto. Resultado reportado:
++
++| Cenário | Resultado | Duração individual | Comprovação exercitada pela fixture |
++|---|---:|---:|---|
++| PG1 — chamadas concorrentes em duas estações e FIFO estrito | Aprovado | 540,2799 ms | Duas chamadas simultâneas, seleção FIFO com múltiplos aguardando e caso com apenas um restante. |
++| PG2 — disputa na mesma estação | Aprovado | 24,3638 ms | No máximo uma sessão pendente após chamadas concorrentes. |
++| PG3 — chamadas concorrentes no Controle de Entrada | Aprovado | 101,2713 ms | Uma chamada externa pendente e rejeição da operação concorrente. |
++| PG4 — resoluções terminais concorrentes | Aprovado | 163,1322 ms | Um único vencedor terminal legítimo, rejeições concorrentes e coerência da projeção. |
++| PG5 — chamada versus disponibilidade da estação | Aprovado | 33,8583 ms | Um resultado serializado coerente entre a chamada e a alteração de disponibilidade. |
++| PG6 — ciclo autenticado e ordem de locks | Aprovado | 154,8199 ms | Contenção observada nos caminhos exercitados e conclusão sem deadlock nesse cenário específico. |
++| PG7 — D06 após chamada pendente | Aprovado | 78,8392 ms | Liberação coletiva (`releasedCount = 2`), chamada cancelada e invariantes temporais reportadas como aprovadas. |
++| PG8 — prazo durante espera por lock | Aprovado | 5.033,8064 ms | Bloqueio observado, vencimento antes da liberação, `event_operation_ended` e ausência da sessão indevida. |
++
++Resumo real fornecido: `tests 8`, `pass 8`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`; duração total 7.173,6021 ms; `CAMPANHA_EXIT_CODE=0`. O postflight read-only foi concluído. A execução foi manual pelo responsável, não pelo Codex.
++
++Os tempos e resultados comprovam os cenários específicos executados pela fixture e não demonstram ausência universal de deadlocks nem prontidão para produção. Nenhuma outra suíte PostgreSQL foi executada ou aprovada por este resultado.
++
++### 18.2 Conferência estática dos resíduos reportados
++
++As contagens read-only reportadas pelo responsável foram:
++
++| Tabela | Antes | Depois | Variação |
++|---|---:|---:|---:|
++| `users` | 0 | 11 | +11 |
++| `events` | 0 | 3 | +3 |
++| `external_entry_calls` | 0 | 3 | +3 |
++| `audit_logs` | 0 | 6 | +6 |
++| `sessions` | 0 | 11 | +11 |
++
++A inspeção estática da fixture confirma três grupos intencionalmente retidos porque exercitam chamadas externas imutáveis: PG3, PG4b e PG7. Cada grupo tem um evento; seus dois operadores Staff e participantes somam 4 + 3 + 4 = 11 usuários/sessões; cada grupo deixa uma `external_entry_calls`. Os registros associados protegidos não são removidos pela limpeza. A fixture limpa apenas IDs próprios dos grupos sem chamadas externas, e não executa `DELETE` de `external_entry_calls`, `TRUNCATE` ou limpeza global. As seis linhas de auditoria informadas são compatíveis com as operações dos três grupos, considerando chamadas, resolução e liberação da fila.
++
++Essa conferência é estática, baseada no código da fixture e nas contagens fornecidas. O Codex não acessou o banco para validar os valores, identificar outros resíduos ou consultar tabelas adicionais. Não foi realizada limpeza posterior; o histórico imutável das chamadas externas foi preservado conforme a autorização.
++
++### 18.3 Consolidação automatizada
++
++Resultados acumulados das campanhas finais aprovadas, sem somar novamente suítes focadas que integram as regressões completas:
++
++| Campanha | Aprovados | Falhos | Ignorados | Cancelados |
++|---|---:|---:|---:|---:|
++| App | 1.365 | 0 | 0 | 0 |
++| Backend unitário | 1.375 | 0 | 0 | 0 |
++| QA independente | 52 | 0 | 0 | 0 |
++| PostgreSQL STAFF-05 | 8 | 0 | 0 | 0 |
++| **Total** | **2.800** | **0** | **0** | **0** |
++
++Typecheck de produção, typecheck de testes, lint e build também foram aprovados nas campanhas correspondentes. O consolidado distingue validações executadas anteriormente pelo Codex e a campanha PostgreSQL executada manualmente pelo responsável. Não foram repetidos testes, lint, typechecks ou build nesta atualização documental.
++
++### 18.4 Roteiro mínimo de homologação manual
++
++Usar somente ambiente de homologação autorizado, API e Expo compatíveis com a branch validada, dados sintéticos e duas contas Staff distintas com acesso ao mesmo evento. Preparar dois dispositivos/sessões separados para que as ações concorrentes ocorram sem compartilhar estado de interface. Configurar uma experiência com duas estações disponíveis e participantes sintéticos aguardando. Não reutilizar dados reais nem repetir a campanha automatizada.
++
++#### Indispensável para encerramento da STAFF-05
++
++| Cenário e preparação | Passos | Resultado esperado / aprovação |
++|---|---|---|
++| Concorrência entre duas estações: experiência com duas estações e pelo menos dois participantes ordenados na fila | Em dois dispositivos Staff, acionar a chamada quase simultaneamente, uma estação por dispositivo; depois repetir com apenas um participante restante. | Não há duplicidade; cada sessão ocupa uma estação; a ordem respeita FIFO. Com um único participante, somente uma chamada é criada e a outra estação mostra fila vazia. |
++| Disputa pela mesma estação: uma estação e pelo menos dois participantes | Acionar “Chamar próximo” em ambos os dispositivos quase simultaneamente para a mesma estação. | Uma única sessão pendente é criada; o outro operador recebe feedback operacional coerente, sem segunda chamada para a estação. |
++| Resolução concorrente e modal obsoleto: uma chamada pendente | Abrir a resolução da mesma chamada nos dois dispositivos. Confirmar em um; tentar resolver pelo modal já aberto no outro. | Existe um único estado terminal legítimo; a segunda sessão atualiza/rejeita sem duplicar efeitos e o modal obsoleto não conclui uma operação incompatível. |
++| Controle de Entrada concorrente: evento com fila externa ativa e ao menos dois participantes aguardando | Acionar “Chamar próximo” nas duas sessões; depois, para uma chamada pendente, competir entre confirmação, ausência e remoção em dispositivos separados. | Só uma chamada externa pendente é criada; somente uma resolução terminal é aceita; projeção da participação e chamada permanecem coerentes. |
++| Disponibilidade versus chamada: estação disponível e participante interno aguardando | Em dispositivos distintos, executar chamada e tornar a estação indisponível quase simultaneamente. | Um dos resultados serializados vence; estado da estação e sessão permanecem coerentes, sem sessão pendente em estação indisponível. |
++
++Critério geral de aprovação: observar feedback em ambas as sessões, atualização/polling do estado, ausência de duplicidade e consistência final da UI. Registrar apenas evento sintético, horários, resultado e capturas sem dados pessoais. Não inferir garantias além dos comportamentos observados.
++
++#### Pode ser consolidado com a homologação final da STAFF-06
++
++| Cenário | Preparação e passos | Resultado esperado |
++|---|---|---|
++| Revogação de acesso, se o ambiente oferecer fluxo administrativo autorizado | Com sessão Staff aberta, revogar a concessão pelo fluxo normal em outra sessão e tentar atualizar/operar. | A tela perde acesso e as ações posteriores são recusadas; não há mutação após revogação. Se não for possível revogar com segurança, registrar como não executado e planejar para STAFF-06. |
++| Retorno após navegação/retomada de aplicativo | Navegar para fora e voltar; opcionalmente alternar o app para segundo plano e retomá-lo, sem repetir mutações. | Contexto e autorização são revalidados; o estado exibido corresponde ao servidor. |
++
++Esses itens adicionais não substituem os cinco cenários indispensáveis. Não é necessário repetir manualmente as 2.800 aprovações automatizadas nem refazer os oito ensaios PostgreSQL físicos.
++
++### 18.5 Parecer e evidência
++
++**Campanha automatizada App/Backend/QA: APROVADA. Campanha PostgreSQL dedicada STAFF-05: APROVADA pelo resultado manual reportado, 8/8. GO para a homologação manual funcional descrita acima.** O fechamento formal da STAFF-05 permanece condicionado ao registro dos cenários indispensáveis e à decisão do responsável. Isso não equivale a prontidão para produção.
++
++`STAFF-05-audit-R2.diff` deve permanecer como patch incremental acumulado desde `f9b75fb`, incluindo este registro e excluindo o próprio patch. Os patches históricos original e R1 permanecem preservados; hashes e aplicação reversa devem ser conferidos após a atualização.
++
++## 19. Encerramento formal da STAFF-05 — 02/12/2026
++
++### 19.1 Aprovação e proveniência
++
++O responsável reportou a conclusão e aprovação dos cinco cenários indispensáveis de homologação funcional. Essa evidência é manual, fornecida pelo responsável; não foi executada nem observada pelo Codex:
++
++| Cenário | Resultado reportado |
++|---|---|
++| Concorrência entre duas estações | Aprovado |
++| Concorrência na mesma estação | Aprovado |
++| Resolução concorrente e modal obsoleto | Aprovado |
++| Concorrência no Controle de Entrada | Aprovado |
++| Chamada versus disponibilidade | Aprovado |
++
++Não foram fornecidos horários, nomes de contas, modelos de dispositivos ou identificadores de registros; nenhum desses detalhes é atribuído à homologação.
++
++### 19.2 Consolidação final
++
++| Validação | Resultado | Proveniência |
++|---|---:|---|
++| Regressão completa App | 1.365/1.365, sem falhas, skips ou cancelamentos | Execução anterior pelo Codex, documentada na seção 16 |
++| Regressão unitária completa Backend | 1.375/1.375, sem falhas, skips ou cancelamentos | Execução anterior pelo Codex, documentada na seção 16 |
++| Regressão QA independente | 52/52, sem falhas, skips ou cancelamentos | Execução anterior pelo Codex, documentada na seção 16 |
++| Campanha PostgreSQL dedicada PG1–PG8 | 8/8, sem falhas, skips ou cancelamentos | Execução manual reportada pelo responsável, seção 18 |
++| Homologação manual funcional indispensável | 5/5 aprovados | Confirmação manual reportada pelo responsável, seção 19.1 |
++
++Total automatizado: **2.800/2.800**, contando App, Backend unitário, QA e os oito testes PostgreSQL uma única vez. Typecheck de produção, typecheck de testes, lint e build foram aprovados nas execuções já registradas. As suítes focadas são subconjuntos e não são somadas novamente. As falhas e bloqueios das tentativas anteriores permanecem no histórico; a aprovação refere-se às campanhas finais aprovadas, não apaga as tentativas anteriores.
++
++Os doze achados R1 (`STAFF05-AUD-01` a `STAFF05-AUD-12`) estão registrados na tabela de remediação da seção 12. As quatro correções R2 (`R2-01` a `R2-04`) estão detalhadas na seção 13.2. As correções de fixtures, harness, configuração sintética dos TTLs e asserções de SQL que surgiram durante as campanhas estão preservadas nas seções 14–16. A revalidação final do App/Backend/QA e a campanha PostgreSQL concluíram sem falhas nos resultados finais registrados.
++
++A develop foi integrada na feature pelo merge `f9b75fbab14c276803243c84420b506a9a756336` antes das alterações R2, conforme o histórico Git. O conjunto de correções, testes, documentação e evidência STAFF-05 foi publicado seletivamente em `origin/feature/staff-05-concorrencia` no commit `210cd019c4da75e0579c66bf346512889538a1e4`. Esta atualização registra o estado de publicação; seu próprio commit documental e a confirmação do push final constam no relatório desta task. Não houve merge definitivo na develop.
++
++### 19.3 Limites, resíduos e pendências
++
++A aprovação cobre os cenários e ambientes efetivamente exercitados. Ela não demonstra ausência universal de deadlocks, prontidão para produção ou comportamento em toda topologia/dispositivo. Permanecem para a STAFF-06 as verificações físicas complementares de revogação de acesso e retomada do aplicativo, além das pendências já planejadas para essa task. Essas atividades não impedem o encerramento acadêmico da STAFF-05 definido nesta entrega.
++
++As contagens pós-campanha informadas pelo responsável e a análise estática de seus resíduos estão na seção 18.2. Os três registros de `external_entry_calls` e entidades dependentes deliberadamente preservados permanecem no banco dedicado, protegidos pela imutabilidade da migration 0008. Nenhuma limpeza adicional foi realizada ou autorizada nesta task.
++
++HOMOL-05 definitiva e C2 continuam fora do escopo e não são reabertas nem declaradas resolvidas por esta aprovação. A STAFF-05 está **CONCLUÍDA E APROVADA NO ESCOPO ACADÊMICO DEFINIDO**, sem declaração de prontidão universal para produção.
++
++### 19.4 Evidências
++
++`STAFF-05-changes.diff` e `STAFF-05-audit-R1.diff` permanecem preservados sem modificação. `STAFF-05-audit-R2.diff` é atualizado para refletir cumulativamente, desde `f9b75fb`, as alterações R2 e esta consolidação, sem incluir a si próprio. Os hashes finais e as verificações de integridade são informados no relatório de execução. Nenhuma credencial, URL autenticada ou dado pessoal da homologação é incorporado aos arquivos publicados.

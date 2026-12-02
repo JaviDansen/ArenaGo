@@ -1638,3 +1638,77 @@ test('STAFF04-AUD-06: evento selecionado consolida exatamente um agendador de 60
     rig.dispose();
   }
 });
+
+test('STAFF-05 1.1: estação removida da consulta oficial 200 desmonta subtela e exibe indisponibilidade; falha 503 não remove estação', async () => {
+  let stationsMode = 'present';
+  const rig = createStaffUiHarness({
+    initialAuth: makeAuthIdentity('u-1', 1, 1),
+    onGet: (url) => {
+      if (url === '/staff/events') {
+        return Promise.resolve({
+          events: [{ id: EV_A, name: 'Arena Remocao', status: 'open', effectivePhase: 'open' }],
+        });
+      }
+      if (url === `/staff/events/${EV_A}/stations`) {
+        if (stationsMode === '503') return Promise.reject(Object.assign(new Error('503'), { status: 503 }));
+        return Promise.resolve({
+          eventId: EV_A,
+          stations: stationsMode === 'present'
+            ? [{ id: ST_1, experienceId: EXP_1, label: 'Estação 01', availability: 'available', pendingServiceSessionId: null }]
+            : [],
+        });
+      }
+      if (url === `/staff/events/${EV_A}/experiences`) {
+        return Promise.resolve({ eventId: EV_A, experiences: [{ id: EXP_1, name: 'Just Dance' }] });
+      }
+      if (url === `/staff/events/${EV_A}/entry-control`) {
+        return Promise.resolve({
+          eventId: EV_A,
+          externalQueueEnabled: true,
+          canManage: true,
+          observedAt: '2026-11-17T15:00:00.000Z',
+          canCall: false,
+          canConfirm: false,
+          canMarkAbsent: false,
+          canRemove: false,
+          waitingCount: 0,
+          waiting: [],
+          pendingCall: null,
+        });
+      }
+      if (url === `/staff/events/${EV_A}/experiences/${EXP_1}/queue`) {
+        return Promise.resolve({
+          eventId: EV_A,
+          experienceId: EXP_1,
+          waitingCount: 0,
+          canCallWaitingEntries: false,
+          firstWaitingQueueEntryId: null,
+        });
+      }
+      return Promise.reject(new Error(`URL inesperada: ${url}`));
+    },
+  });
+
+  try {
+    await rig.mount();
+    await rig.press('Selecionar evento Arena Remocao');
+    await rig.settle();
+    await rig.press('Selecionar estação Estação 01 da experiência Just Dance');
+    assert.ok(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`));
+
+    // Falha transitória 503 em /stations NÃO deve remover a estação montada
+    stationsMode = '503';
+    await rig.triggerPolling(':stations:');
+    assert.ok(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`));
+    assert.equal(rig.hasText('Estação indisponível'), false);
+
+    // Resposta oficial 200 sem a estação desmonta o contexto operacional da subtela
+    stationsMode = 'removed';
+    await rig.triggerPolling(':stations:');
+    assert.ok(rig.hasText('Estação indisponível'));
+    assert.equal(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`), false);
+    assert.ok(rig.hasText('A estação selecionada não está disponível neste evento. Volte ao painel para atualizar.'));
+  } finally {
+    rig.dispose();
+  }
+});

@@ -1,3 +1,4 @@
+import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -18,6 +19,9 @@ import { AdminExternalQueueService } from "../../src/events/admin-external-queue
 import { AdminIdempotencyPolicy } from "../../src/events/admin-idempotency.policy";
 import type { AdminExternalQueueInput, AdminExternalQueueResult } from "../../src/events/admin-external-queue.types";
 
+// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
+useHttpUnitEnvironment();
+
 const id=(n:number)=>`abcdef00-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const eventId=id(1),userId=id(2),sessionId=id(3),at=new Date("2026-11-03T15:00:00Z");
 const route=`/api/v1/admin/events/${eventId}/external-queue`,body={enabled:false,reason:"Operação autorizada"};
@@ -33,13 +37,10 @@ const calls:AdminExternalQueueInput[]=[];
 ]})
 class HttpUnitModule{}
 let app:INestApplication;
-const variables=["ADMIN_IDEMPOTENCY_TTL_SECONDS","STAFF_IDEMPOTENCY_TTL_SECONDS","PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"];
-const previous=variables.map(name=>process.env[name]);
 before(async()=>{
-  for(const name of variables)process.env[name]="60";
-  app=await NestFactory.create(HttpUnitModule,{logger:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");
+  app=await NestFactory.create(HttpUnitModule,{logger:false, abortOnError:false});app.setGlobalPrefix("api/v1");app.useGlobalFilters(new ProblemDetailsExceptionFilter());await app.listen(0,"127.0.0.1");
 });
-after(async()=>{await app?.close();variables.forEach((name,n)=>{if(previous[n]===undefined)delete process.env[name];else process.env[name]=previous[n];});});
+after(async()=>{await app?.close();});
 const patch=(url=route)=>supertest(app.getHttpServer()).patch(url).set("Authorization","Bearer unit-admin").set("Idempotency-Key","  opaque key  ");
 function reset(){calls.length=0;failure=undefined;result={kind:"completed",...state};}
 function problem(r:supertest.Response,status:number,code:string){assert.equal(r.status,status);assert.equal(r.body.status,status);assert.equal(r.body.code,code);assert.match(r.headers["content-type"],/application\/problem\+json/);}
@@ -94,7 +95,8 @@ test("E08.6 TTL Admin é obrigatório e independente dos TTLs Staff/participante
   }finally{if(original===undefined)delete process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS;else process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS=original;}
 });
 test("E08.6 DI real sob tsx liga controller, orquestrador, E05 e EventsService ao mesmo banco",async()=>{
-  const real=await NestFactory.create(AdminEventsModule,{logger:false});
+  // Somente composicao DI: nao chamar init/listen (DatabaseLifecycle executaria SELECT 1).
+  const real=await NestFactory.create(AdminEventsModule,{logger:false, abortOnError:false});
   try{
     const service=real.get(AdminExternalQueueService),e05=real.get(ParticipationsService),events=real.get(EventsService),database=real.get(DRIZZLE_DATABASE);
     assert.equal(Reflect.get(real.get(AdminExternalQueueController),"queue"),service);assert.equal(Reflect.get(service,"participations"),e05);

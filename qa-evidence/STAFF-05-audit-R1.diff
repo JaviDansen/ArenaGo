@@ -1,0 +1,1129 @@
+diff --git a/app/screens/staff/StaffEntryControlRealScreen.js b/app/screens/staff/StaffEntryControlRealScreen.js
+index d21c08a..aaa0f02 100644
+--- a/app/screens/staff/StaffEntryControlRealScreen.js
++++ b/app/screens/staff/StaffEntryControlRealScreen.js
+@@ -289,7 +289,9 @@ export default function StaffEntryControlRealScreen({
+   const ownPending = snapshot.pending
+     && ['userId', 'sessionId', 'eventId'].every((key) => snapshot.pending[key] === snapshot.context[key]);
+   const pending = ownPending ? snapshot.pending : null;
+-  const disabled = snapshot.busy
++  const eventClosed = event?.effectivePhase === 'closed' || event?.status === 'closed';
++  const disabled = eventClosed
++    || snapshot.busy
+     || snapshot.status !== 'ready'
+     || snapshot.error === 'stale'
+     || !snapshot.data
+@@ -299,8 +301,11 @@ export default function StaffEntryControlRealScreen({
+ 
+   const runDirect = (action) => {
+     const latest = store.getSnapshot();
++    const liveEvent = liveRef.current.event;
+     if (
+       liveRef.current.accessDenied
++      || liveEvent?.effectivePhase === 'closed'
++      || liveEvent?.status === 'closed'
+       || disabled
+       || dialogRef.current
+       || latest.busy
+@@ -338,7 +343,7 @@ export default function StaffEntryControlRealScreen({
+       observedHasPendingCall: Boolean(latest.data.pendingCall),
+       observedAffectedCount: getDisableAffectedCount(latest.data.waitingCount, latest.data.pendingCall),
+     };
+-    const check = evaluateEntryDialog(candidate, latest, store);
++    const check = evaluateEntryDialog(candidate, latest, store, liveRef.current.event);
+     if (!check.valid) {
+       setNotice(null);
+       setStaleDialogMessage(staleMessageForReason(check.reason));
+diff --git a/app/screens/staff/StaffStationOperationalScreen.js b/app/screens/staff/StaffStationOperationalScreen.js
+index 2d5d83a..38fc675 100644
+--- a/app/screens/staff/StaffStationOperationalScreen.js
++++ b/app/screens/staff/StaffStationOperationalScreen.js
+@@ -188,6 +188,9 @@ export default function StaffStationOperationalScreen({
+   const opSeqRef = useRef(0);
+   const activeOpIdRef = useRef(0);
+   const revokedByOpRef = useRef(0);
++  const [stationAvailabilityOverride, setStationAvailabilityOverride] = useState(null);
++  const prevStationAvailabilityRef = useRef(station.availability);
++  const effectiveAvailabilityRef = useRef(station.availability ?? 'available');
+   const epoch = auth.getSessionEpoch();
+   const revision = auth.getIdentityRevision();
+   const context = getContext();
+@@ -298,6 +301,7 @@ export default function StaffStationOperationalScreen({
+     try {
+       const data = await fetchStaffStationState(liveRef.current.auth.httpClient, event.id, experience.id, station.id);
+       if (!current()) return false;
++      setStationAvailabilityOverride(null);
+       revokedKindRef.current = null;
+       revokedByOpRef.current = 0;
+       let pending = null;
+@@ -364,6 +368,7 @@ export default function StaffStationOperationalScreen({
+     try {
+       const data = await fetchStaffStationState(liveRef.current.auth.httpClient, event.id, experience.id, station.id);
+       if (visitAtStart !== visitIdRef.current || request !== generation.current || seq !== pollSeq.current || !same(scope, getContext()) || revokedKindRef.current) return;
++      setStationAvailabilityOverride(null);
+       if (wasReady) {
+         setView((previous) => ({ ...previous, data, error: null, autoRecoverable: false }));
+         return;
+@@ -396,6 +401,9 @@ export default function StaffStationOperationalScreen({
+         return;
+       }
+       if (wasReady) {
++        // Falha transitória em voo com modal aberto não bloqueia o botão de confirmação:
++        // dispatch() revalida o estado oficial no servidor antes de enviar a mutação.
++        if (dialogRef.current) return;
+         setView((previous) => ({ ...previous, error: 'stale', autoRecoverable: false }));
+         return;
+       }
+@@ -432,15 +440,17 @@ export default function StaffStationOperationalScreen({
+     `${event.id}:${station.id}:${epoch}:${revision}`,
+   );
+ 
+-  // STAFF-05 (D.2): invalida o modal de confirmação quando o estado oficial muda sob ele
+-  // (outro operador resolveu/substituiu a chamada, evento encerrado, leitura desatualizada).
+-  // Não envia mutação: apenas fecha, avisa e relê o estado oficial.
++  // STAFF-05 (D.2 / AUD-02): invalida o modal quando houver mudança oficial posterior à abertura
++  // (outro operador resolveu/substituiu a chamada, evento encerrado ou leitura oficial divergente),
++  // sem derrubar um modal legítimo por snapshot atrasado do painel que já era null na abertura.
+   useEffect(() => {
+     const target = dialog?.action?.serviceSessionId;
+     if (!dialog || !target || accessDenied) return;
+     const closed = event?.effectivePhase === 'closed' || event?.status === 'closed';
+     const dashboardPending = station?.pendingServiceSessionId;
+-    const replacedByDashboard = dashboardPending !== undefined && dashboardPending !== target;
++    const replacedByDashboard = dashboardPending !== undefined
++      && dashboardPending !== dialog.openedDashboardPending
++      && dashboardPending !== target;
+     const replacedByRead = Boolean(view.data) && view.data.pending?.serviceSessionId !== target;
+     if (!(closed || replacedByDashboard || replacedByRead || view.error === 'stale')) return;
+     dialogRef.current = null;
+@@ -457,6 +467,25 @@ export default function StaffStationOperationalScreen({
+     view.error,
+   ]);
+ 
++  // STAFF-05 (AUD-03): sincroniza alteração de disponibilidade vinda do /stations do painel.
++  useEffect(() => {
++    if (station.availability === prevStationAvailabilityRef.current) return;
++    prevStationAvailabilityRef.current = station.availability;
++    if (station.availability === 'unavailable') {
++      setStationAvailabilityOverride('unavailable');
++      return;
++    }
++    setStationAvailabilityOverride(null);
++    if (
++      !liveRef.current.accessDenied
++      && !viewRef.current.busy
++      && !dialogRef.current
++      && viewRef.current.status === 'ready'
++    ) {
++      void refresh(true);
++    }
++  }, [station.availability]);
++
+   useEffect(() => {
+     mounted.current = true;
+     visitIdRef.current += 1;
+@@ -466,6 +495,8 @@ export default function StaffStationOperationalScreen({
+     acknowledging.current = false;
+     autoAttempt.current = null;
+     revokedKindRef.current = null;
++    prevStationAvailabilityRef.current = station.availability;
++    setStationAvailabilityOverride(null);
+     // A nova visita não herda representação visual nem pending em memória.
+     // refresh relê a intenção persistida; não libera operações por este reset.
+     dialogRef.current = null;
+@@ -563,7 +594,9 @@ export default function StaffStationOperationalScreen({
+     })();
+   }, [accessDenied, view.pending, view.scope, coordinator]);
+ 
++  const eventClosed = event?.effectivePhase === 'closed' || event?.status === 'closed';
+   const blocked = !same(view.scope, context)
++    || eventClosed
+     || Boolean(revokedKindRef.current)
+     || view.busy
+     || view.status !== 'ready'
+@@ -574,21 +607,26 @@ export default function StaffStationOperationalScreen({
+     || (view.pending && view.pending.kind !== 'none');
+ 
+   const open = (action) => {
+-    if (blocked || !context) return;
+-    // Descarta leitura de /operational-state em voo antes de abrir o modal: ela não pode
+-    // atualizar os dados por trás do modal nem marcar stale com polling pausado.
+-    generation.current += 1;
+-    pollSeq.current += 1;
+-    pollingFlight.current = 0;
+-    setDialog({ action, context, observed: view.data, readGen: generation.current });
++    if (!blocked && context) {
++      setDialog({
++        action,
++        context,
++        observed: view.data,
++        readGen: generation.current,
++        openedDashboardPending: station?.pendingServiceSessionId,
++      });
++    }
+   };
+ 
+   async function dispatch(expected, fromDialog = false) {
++    const liveEvent = liveRef.current.event;
+     if (
+       !expected
+       || dispatching.current
+       || acknowledging.current
+       || revokedKindRef.current
++      || liveEvent?.effectivePhase === 'closed'
++      || liveEvent?.status === 'closed'
+       || !coordinator
+       || expected.readGen !== generation.current
+       || (fromDialog && dialogRef.current !== expected)
+@@ -607,6 +645,7 @@ export default function StaffStationOperationalScreen({
+         || viewRef.current.data.pending
+         || viewRef.current.data.waitingCount === 0
+         || viewRef.current.data.availability !== 'available'
++        || effectiveAvailabilityRef.current !== 'available'
+       )
+     ) return;
+     dispatching.current = true;
+@@ -729,16 +768,15 @@ export default function StaffStationOperationalScreen({
+ 
+   const data = view.data;
+   const pending = view.pending;
+-  const effectiveAvailability = station.availability === 'unavailable'
+-    ? 'unavailable'
+-    : (data?.availability ?? station.availability);
++  const effectiveAvailability = stationAvailabilityOverride ?? data?.availability ?? station.availability;
++  effectiveAvailabilityRef.current = effectiveAvailability;
+   const callDisabled = blocked
+     || !data?.canCall
+     || Boolean(data?.pending)
+     || (data?.waitingCount ?? 0) === 0
+-    || data?.availability !== 'available';
+-  const showUnavailableHint = Boolean(data && !data.pending && data.availability === 'unavailable');
+-  const showCallClosedHint = Boolean(data && !data.pending && data.availability === 'available' && !data.canCall && data.waitingCount > 0);
++    || effectiveAvailability !== 'available';
++  const showUnavailableHint = Boolean(data && !data.pending && effectiveAvailability === 'unavailable');
++  const showCallClosedHint = Boolean(data && !data.pending && effectiveAvailability === 'available' && !data.canCall && data.waitingCount > 0);
+   const feedbackNotice = describeStationFeedback(view.feedback);
+   const pollingIndicator = resolveStaffPollingIndicator({
+     hidden: accessDenied || (view.status === 'error' && (view.error === 'denied' || view.error === 'session')),
+diff --git a/app/tests/staffEntryControlScreen.test.cjs b/app/tests/staffEntryControlScreen.test.cjs
+index 7743a22..1d77ce5 100644
+--- a/app/tests/staffEntryControlScreen.test.cjs
++++ b/app/tests/staffEntryControlScreen.test.cjs
+@@ -1833,7 +1833,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
+   h.unmount();
+ });
+ 
+-test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase mudar para closed (0 POSTs) e preserva ausência em closing', { skip }, async () => {
++test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de evento closed e bloqueia novas mutações preservando leitura', { skip }, async () => {
+   const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+   let postCount = 0;
+   let currentState = {
+@@ -1867,17 +1867,29 @@ test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase
+   try {
+     await h.mount();
+ 
+-    // 1) Em encerramento controlado ('closing' = margem residual), ausência ainda permitida pelo servidor continua funcional
++    // 1) Margem residual temporal (status='open' após officialEndsAt, antes do limite operacional):
++    // confirmar entrada e chamar ficam bloqueados no contrato, mas Marcar ausência e Remover continuam permitidos.
+     currentState = { ...currentState, canManage: false, canConfirm: false, canMarkAbsent: true, canRemove: true };
+-    await h.rerender({ event: { id: EV_A, name: 'Arena Oficial UNDB', status: 'closing', effectivePhase: 'closing' } });
+     await h.act(async () => { await h.getPolling().read(); });
+     await h.press('Marcar ausência');
+     assert.equal(h.modals().some((m) => m.props.visible), true);
+     await h.press('CONFIRMAR ALTERAÇÃO');
+     await flush(h);
+     assert.equal(postCount, 1);
+-
+-    // 2) Novo modal aberto enquanto effectivePhase ainda é 'closing'; transição para 'closed' fecha modal com 0 POSTs
++    assert.ok(h.hasText('Após o corte de entrada, o participante não retornou à fila externa.'));
++
++    // 2) Novo modal aberto antes do encerramento; transição para effectivePhase='closed' fecha modal (0 POSTs),
++    // bloqueia disabled/open/runDirect para novas mutações e preserva leitura na tela.
++    currentState = {
++      ...currentState,
++      canManage: true,
++      canCall: true,
++      canConfirm: true,
++      canMarkAbsent: true,
++      canRemove: true,
++      pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
++    };
++    await h.press('Atualizar fila de entrada');
+     await h.press('Marcar ausência');
+     assert.equal(h.modals().some((m) => m.props.visible), true);
+     const staleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');
+@@ -1888,6 +1900,11 @@ test('STAFF-05 1.2 (tela Entrada): modal aberto é invalidado se effectivePhase
+     assert.ok(h.hasText('O evento foi encerrado. Nenhuma operação na fila externa pode ser confirmada.'));
+     await h.act(async () => { await staleConfirm?.(); });
+     assert.equal(postCount, 1, 'nenhum POST após evento encerrado');
++    // Botões de novas mutações ficam bloqueados, mantendo dados de leitura visíveis.
++    assert.ok(h.hasText('Ana Clara'));
++    assert.equal(h.isDisabled('Marcar ausência'), true);
++    assert.equal(h.isDisabled('Remover da fila'), true);
++    assert.equal(h.isDisabled('Desativar fila externa'), true);
+   } finally {
+     h.unmount();
+   }
+diff --git a/app/tests/staffStationOperational.test.cjs b/app/tests/staffStationOperational.test.cjs
+index cd917f7..ba17cad 100644
+--- a/app/tests/staffStationOperational.test.cjs
++++ b/app/tests/staffStationOperational.test.cjs
+@@ -2402,18 +2402,18 @@ test('STAFF04-AUD-10 (tela Estação): exibe "Registrando resultado com seguran
+   }
+ });
+ 
+-// STAFF-05 (D.2 & 1.3): cobertura comportamental com createStationHarness (react-test-renderer).
+-test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro operador resolve/substitui a chamada ou altera disponibilidade', { skip }, async () => {
++// STAFF-05 (AUD-01, AUD-02, AUD-03, AUD-04, AUD-06): cobertura comportamental completa com createStationHarness (react-test-renderer).
++test('STAFF-05 AUD-02: preserva modal legítimo quando painel estava atrasado com null, e invalida quando outro operador resolve ou substitui', { skip }, async () => {
+   const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
++  const SESS_2 = '88888888-8888-4888-8888-888888888882';
+   let activeSessionId = SESS_1;
+-  let availability = 'available';
+   let postCount = 0;
+ 
+   const makeState = () => ({
+     eventId: EV_A,
+     experienceId: EXP_1,
+     stationId: ST_1,
+-    availability,
++    availability: 'available',
+     canCall: false,
+     waitingCount: 0,
+     waiting: [],
+@@ -2428,11 +2428,13 @@ test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro o
+   });
+ 
+   const h = createStationHarness({
++    // Painel começa atrasado com pendingServiceSessionId: null enquanto /operational-state retorna SESS_1
++    station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
+     onGet: async (url) => {
+       if (url.endsWith('/operational-state')) return makeState();
+       return {
+         eventId: EV_A,
+-        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability, pendingServiceSessionId: activeSessionId }],
++        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: activeSessionId }],
+       };
+     },
+     onPost: async () => {
+@@ -2444,53 +2446,61 @@ test('STAFF-05 D.2: modal da Estação fecha com aviso e sem POST quando outro o
+   try {
+     await h.mount();
+     assert.ok(h.hasText('Ana Clara'));
+-    assert.ok(h.hasExactText('DISPONÍVEL'));
+ 
+-    // Abre modal para concluir SESS_1
++    // 1) Abre modal com snapshot atrasado null no painel -> NÃO deve invalidar o modal legítimo
+     await h.press('Concluir experiência');
+     assert.equal(h.modals().some((m) => m.props.visible), true);
+-    const staleConfirm = h.handler('CONFIRMAR OPERAÇÃO');
++    assert.equal(h.hasText('O estado operacional mudou antes do envio.'), false);
+ 
+-    // Outro operador resolve SESS_1 e chama SESS_2, e estação passa para unavailable no /stations
+-    const SESS_2 = '88888888-8888-4888-8888-888888888882';
++    // 2) Painel passa de null -> SESS_2 (outro operador resolveu SESS_1 e chamou SESS_2) -> fecha modal e 0 POSTs
++    const staleConfirmSubstitute = h.handler('CONFIRMAR OPERAÇÃO');
+     activeSessionId = SESS_2;
+-    availability = 'unavailable';
+     await h.rerender({
+-      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'unavailable', pendingServiceSessionId: SESS_2 },
++      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_2 },
+     });
+     await flush(h);
+-
+-    // Modal fecha automaticamente, exibe aviso de estado alterado, zero POSTs e cabeçalho reflete INDISPONÍVEL
+     assert.equal(h.modals().some((m) => m.props.visible), false);
+     assert.ok(h.hasText('Lucas Ferreira'));
+-    assert.ok(h.hasExactText('INDISPONÍVEL'));
+     assert.ok(h.hasText('O estado operacional mudou antes do envio.'));
++    await h.act(async () => { await staleConfirmSubstitute?.(); });
++    assert.equal(postCount, 0);
+ 
+-    // Mesmo invocando a referência antiga de confirmação após fechamento, nenhum POST é disparado
+-    await h.act(async () => { await staleConfirm?.(); });
++    // 3) Abre modal para SESS_2 com painel sincronizado; outro operador resolve para null -> fecha modal e 0 POSTs
++    await h.press('Concluir experiência');
++    assert.equal(h.modals().some((m) => m.props.visible), true);
++    const staleConfirmResolve = h.handler('CONFIRMAR OPERAÇÃO');
++    activeSessionId = null;
++    await h.rerender({
++      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
++    });
++    await flush(h);
++    assert.equal(h.modals().some((m) => m.props.visible), false);
++    assert.ok(h.hasText('O estado operacional mudou antes do envio.'));
++    await h.act(async () => { await staleConfirmResolve?.(); });
+     assert.equal(postCount, 0);
+   } finally {
+     h.dispose();
+   }
+ });
+ 
+-test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503 e preserva botão de confirmação funcional', { skip }, async () => {
++test('STAFF-05 AUD-01 & AUD-06: falha 503 em voo com modal aberto não trava botão; conclusão usa contrato completo', { skip }, async () => {
+   const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+   let pollGate = null;
+   let holdNextOperationalGet = false;
++  let completed = false;
+   let postCount = 0;
+ 
+-  const makeState = (withPending = true) => ({
++  const makeState = () => ({
+     eventId: EV_A,
+     experienceId: EXP_1,
+     stationId: ST_1,
+     availability: 'available',
+-    canCall: !withPending,
++    canCall: false,
+     waitingCount: 0,
+     waiting: [],
+-    pending: withPending
+-      ? { serviceSessionId: SESS_1, queueEntryId: ENTRY_1, displayName: 'Ana Clara', calledAt: '2026-11-19T15:00:00.000Z' }
+-      : null,
++    pending: completed
++      ? null
++      : { serviceSessionId: SESS_1, queueEntryId: ENTRY_1, displayName: 'Ana Clara', calledAt: '2026-11-19T15:00:00.000Z' },
+   });
+ 
+   const h = createStationHarness({
+@@ -2501,15 +2511,16 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503
+           pollGate = deferred();
+           return pollGate.promise;
+         }
+-        return makeState(true);
++        return makeState();
+       }
+       return {
+         eventId: EV_A,
+-        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 }],
++        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: completed ? null : SESS_1 }],
+       };
+     },
+     onPost: async () => {
+       postCount += 1;
++      completed = true;
+       return {
+         serviceSession: {
+           id: SESS_1,
+@@ -2519,7 +2530,8 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503
+           status: 'completed',
+           resolvedAt: '2026-11-19T15:05:00.000Z',
+         },
+-        participation: { id: 'p-1', status: 'active' },
++        queueEntry: { id: ENTRY_1, status: 'closed', closeReason: 'completed' },
++        participation: { id: 'p-1', status: 'active', currentQueueEntryId: null },
+       };
+     },
+   });
+@@ -2531,7 +2543,7 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503
+     await h.press('Concluir experiência');
+     assert.equal(h.modals().some((m) => m.props.visible), true);
+ 
+-    // O polling em voo falha com 503 enquanto o modal está aberto: deve ser descartado sem marcar stale
++    // O polling em voo falha com 503 enquanto o modal está aberto: não degrada para stale e mantém botão funcional
+     await h.act(async () => {
+       pollGate.reject(Object.assign(new Error('503'), { status: 503 }));
+       await inflightPoll;
+@@ -2539,13 +2551,82 @@ test('STAFF-05 D.2: abertura do modal descarta polling em voo que falha com 503
+     await flush(h);
+ 
+     assert.equal(h.modals().some((m) => m.props.visible), true);
+-    assert.equal(h.hasText('Dados possivelmente desatualizados'), false);
++    assert.equal(h.hasText('Dados da estação possivelmente desatualizados'), false);
+ 
+-    // Botão de confirmação continua responsivo e executa a operação legítima
++    // Botão de confirmação continua responsivo e executa conclusão compatível com parseCompletedSession
+     await h.press('CONFIRMAR OPERAÇÃO');
+     await flush(h);
+     assert.equal(postCount, 1);
+     assert.ok(h.hasText('Atendimento concluído. Operação confirmada pelo servidor.'));
++    assert.equal(h.hasText('Sem atendimento pendente'), true);
++  } finally {
++    h.dispose();
++  }
++});
++
++test('STAFF-05 AUD-03 & AUD-04: unifica effectiveAvailability (available <-> unavailable em ambas as ordens) e bloqueia ações em evento closed', { skip }, async () => {
++  const flush = (h) => h.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
++  let serverAvailability = 'available';
++  let postCount = 0;
++
++  const makeState = () => ({
++    eventId: EV_A,
++    experienceId: EXP_1,
++    stationId: ST_1,
++    availability: serverAvailability,
++    canCall: serverAvailability === 'available',
++    waitingCount: 1,
++    waiting: [{ queueEntryId: ENTRY_1, displayName: 'Ana Clara', position: 1 }],
++    pending: null,
++  });
++
++  const h = createStationHarness({
++    onGet: async (url) => {
++      if (url.endsWith('/operational-state')) return makeState();
++      return {
++        eventId: EV_A,
++        stations: [{ id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: serverAvailability, pendingServiceSessionId: null }],
++      };
++    },
++    onPost: async () => {
++      postCount += 1;
++      return { ok: true };
++    },
++  });
++
++  try {
++    await h.mount();
++    assert.ok(h.hasExactText('DISPONÍVEL'));
++    assert.equal(h.isDisabled('Chamar próximo'), false);
++
++    // Ordem 1: /stations informa unavailable antes de /operational-state
++    const callRefWhileAvailable = h.handler('Chamar próximo');
++    await h.rerender({
++      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'unavailable', pendingServiceSessionId: null },
++    });
++    await flush(h);
++    assert.ok(h.hasExactText('INDISPONÍVEL'));
++    assert.equal(h.isDisabled('Chamar próximo'), true);
++    assert.ok(h.hasText('Estação indisponível no momento. A fila da experiência continua visível para consulta.'));
++    await h.act(async () => { await callRefWhileAvailable?.(); });
++    assert.equal(postCount, 0, 'dispatch bloqueia chamada enquanto effectiveAvailability é unavailable');
++
++    // Ordem 2: /operational-state continua available, mas /stations passa de unavailable -> available e dispara refresh oficial
++    serverAvailability = 'available';
++    await h.rerender({
++      station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
++    });
++    await flush(h);
++    assert.ok(h.hasExactText('DISPONÍVEL'));
++    assert.equal(h.isDisabled('Chamar próximo'), false);
++
++    // AUD-04: evento encerrado (effectivePhase === 'closed') bloqueia novas ações preservando leitura da fila
++    await h.rerender({
++      event: { id: EV_A, name: 'Evento encerrado', status: 'closed', effectivePhase: 'closed' },
++    });
++    await flush(h);
++    assert.equal(h.isDisabled('Chamar próximo'), true);
++    assert.ok(h.hasText('Ana Clara'));
+   } finally {
+     h.dispose();
+   }
+diff --git a/backend/test/integration/staff05-concurrency.integration.test.ts b/backend/test/integration/staff05-concurrency.integration.test.ts
+index 61c6262..adbaa6b 100644
+--- a/backend/test/integration/staff05-concurrency.integration.test.ts
++++ b/backend/test/integration/staff05-concurrency.integration.test.ts
+@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
+ import { randomUUID } from "node:crypto";
+ import { devNull } from "node:os";
+ import { after, before, test } from "node:test";
+-import { drizzle } from "drizzle-orm/node-postgres";
++import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+ import { Pool } from "pg";
+ import * as schema from "../../src/database/schema";
+ import { ProblemException } from "../../src/common/errors/problem.exception";
+@@ -10,8 +10,15 @@ import { assertSafeStaffEntryCallsSchemaDatabase } from "./test-db-guard";
+ 
+ // Campanha PostgreSQL dedicada da STAFF-05 (NÃO usar arenago_events_test, pois linhas
+ // comprometidas de external_entry_calls são imutáveis pelos triggers da migration 0008).
+-// Exige NODE_ENV=test, opt-in STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local e 3 URLs
+-// idênticas apontando exclusivamente para 127.0.0.1:55432/arenago_staff_homolog_20261111.
++// Compatível com `npm run test:integration`: sem STAFF05_POSTGRES_CONCURRENCY_TEST definido,
++// os cenários ficam explicitamente ignorados (skip) sem falhar campanhas destinadas a outros bancos.
++// Quando qualquer valor for definido em STAFF05_POSTGRES_CONCURRENCY_TEST, exige estritamente
++// `authorized-local`, NODE_ENV=test e as 3 URLs idênticas para 127.0.0.1:55432/arenago_staff_homolog_20261111.
++const staff05OptIn = process.env.STAFF05_POSTGRES_CONCURRENCY_TEST;
++const skipOption: { skip: string } | Record<string, never> = staff05OptIn === undefined
++  ? { skip: "STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local não definido para campanha dedicada." }
++  : {};
++
+ function authorizedDatabaseUrl(): string {
+   if (process.env.NODE_ENV !== "test" || process.env.STAFF05_POSTGRES_CONCURRENCY_TEST !== "authorized-local") {
+     throw new Error("Campanha PostgreSQL da STAFF-05 exige NODE_ENV=test e STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local.");
+@@ -33,29 +40,36 @@ function authorizedDatabaseUrl(): string {
+   return urls[0];
+ }
+ 
+-const connectionString = authorizedDatabaseUrl();
+-process.env.DOTENV_CONFIG_PATH = devNull;
+-
+-const poolConfig = {
+-  connectionString,
+-  ssl: false as const,
+-  max: 4,
+-  connectionTimeoutMillis: 3000,
+-  statement_timeout: 10000,
+-  lock_timeout: 8000,
+-};
++type Database = NodePgDatabase<typeof schema>;
+ 
+-const fixturePool = new Pool(poolConfig);
+-const poolA = new Pool(poolConfig);
+-const poolB = new Pool(poolConfig);
+-const dbA = drizzle(poolA, { schema });
+-const dbB = drizzle(poolB, { schema });
++let fixturePool: Pool;
++let poolA: Pool;
++let poolB: Pool;
++let dbA: Database;
++let dbB: Database;
+ 
+ const created = { eventsWithoutExternalCalls: [] as string[], usersWithoutExternalCalls: [] as string[] };
+ const expiresAt = new Date("2099-01-01T00:00:00.000Z");
+ const baseOrder = 9007199254742000n;
+ 
+ before(async () => {
++  if (staff05OptIn === undefined) return;
++  const connectionString = authorizedDatabaseUrl();
++  process.env.DOTENV_CONFIG_PATH = devNull;
++  const poolConfig = {
++    connectionString,
++    ssl: false as const,
++    max: 4,
++    connectionTimeoutMillis: 3000,
++    statement_timeout: 10000,
++    lock_timeout: 8000,
++  };
++  fixturePool = new Pool(poolConfig);
++  poolA = new Pool(poolConfig);
++  poolB = new Pool(poolConfig);
++  dbA = drizzle(poolA, { schema });
++  dbB = drizzle(poolB, { schema });
++
+   const row = (await fixturePool.query("SELECT current_database() AS name, inet_server_port() AS port")).rows[0];
+   assert.deepEqual(row, { name: "arenago_staff_homolog_20261111", port: 55432 });
+   assert.ok(
+@@ -65,6 +79,7 @@ before(async () => {
+ });
+ 
+ after(async () => {
++  if (staff05OptIn === undefined || !fixturePool) return;
+   const errors: unknown[] = [];
+   if (created.eventsWithoutExternalCalls.length > 0) {
+     const client = await fixturePool.connect();
+@@ -90,7 +105,7 @@ after(async () => {
+       client.release();
+     }
+   }
+-  for (const res of await Promise.allSettled([poolA.end(), poolB.end(), fixturePool.end()])) {
++  for (const res of await Promise.allSettled([poolA?.end(), poolB?.end(), fixturePool?.end()])) {
+     if (res.status === "rejected") errors.push(res.reason);
+   }
+   if (errors.length) throw new AggregateError(errors, "Falha no encerramento da suíte STAFF-05.");
+@@ -115,16 +130,18 @@ async function createSyntheticUser(withExternalCallFlag = false): Promise<{ user
+ 
+ async function createSyntheticEvent(options: {
+   externalQueueEnabled?: boolean;
++  officialEndsOffsetSql?: string;
+   deadlineOffsetSql?: string;
+   withExternalCalls?: boolean;
+ } = {}) {
+   const eventId = randomUUID();
++  const officialEndsExpr = options.officialEndsOffsetSql ?? "clock_timestamp() + interval '1 hour'";
+   const deadlineExpr = options.deadlineOffsetSql ?? "clock_timestamp() + interval '90 minutes'";
+   await fixturePool.query(
+     `INSERT INTO events(id,name,access_code_normalized,timezone,starts_at,official_ends_at,operational_deadline_at,
+       status,external_queue_enabled,external_last_order,created_at,updated_at)
+      VALUES($1,'STAFF-05 Evento Concorrência',$2,'America/Sao_Paulo',
+-      clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',
++      clock_timestamp()-interval '1 hour',${officialEndsExpr},
+       ${deadlineExpr},'open',$3,0,clock_timestamp(),clock_timestamp())`,
+     [eventId, `ST05-${eventId.slice(0, 12).toUpperCase()}`, Boolean(options.externalQueueEnabled)],
+   );
+@@ -160,7 +177,7 @@ async function createExperienceWithStations(eventId: string, stationCount = 2) {
+ }
+ 
+ async function enqueueActiveParticipant(eventId: string, experienceId: string, orderOffset: bigint, trackCleanup = true) {
+-  const { userId } = await createSyntheticUser(!trackCleanup);
++  const { userId, sessionId } = await createSyntheticUser(!trackCleanup);
+   const participationId = randomUUID();
+   const queueEntryId = randomUUID();
+   const queueOrder = (baseOrder + orderOffset).toString();
+@@ -182,7 +199,7 @@ async function enqueueActiveParticipant(eventId: string, experienceId: string, o
+     `UPDATE experiences SET last_queue_order=GREATEST(last_queue_order, $1::bigint) WHERE id=$2`,
+     [queueOrder, experienceId],
+   );
+-  return { userId, participationId, queueEntryId, queueOrder };
++  return { userId, sessionId, participationId, queueEntryId, queueOrder };
+ }
+ 
+ async function enqueueWaitingExternalParticipant(eventId: string, externalOrder: number) {
+@@ -200,8 +217,9 @@ async function enqueueWaitingExternalParticipant(eventId: string, externalOrder:
+   return { userId, participationId };
+ }
+ 
+-test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e com apenas 1 aguardando (FIFO estrito)", async () => {
++test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e com apenas 1 aguardando (FIFO estrito)", skipOption, async () => {
+   const { CallNextService } = await import("../../src/events/call-next.service");
++  const { CompleteService } = await import("../../src/events/complete.service");
+   const callerA = new CallNextService(dbA);
+   const callerB = new CallNextService(dbB);
+ 
+@@ -216,7 +234,6 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
+   const p2 = await enqueueActiveParticipant(eventId, experienceId, 2n);
+   const p3 = await enqueueActiveParticipant(eventId, experienceId, 3n);
+ 
+-  // Rodada 1a: 2 estações chamam ao mesmo tempo (>=2 aguardando)
+   const [res1, res2] = await Promise.all([
+     callerA.callNext({ staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt }),
+     callerB.callNext({ staffUserId: staff2.userId, eventId, experienceId, stationId: stationIds[1], idempotencyKey: randomUUID(), expiresAt }),
+@@ -224,12 +241,9 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
+   assert.equal(res1.kind, "created");
+   assert.equal(res2.kind, "created");
+   if (res1.kind === "created" && res2.kind === "created") {
+-    const calledIds = [res1.serviceSession.queueEntryId, res2.serviceSession.queueEntryId].sort();
+-    assert.deepEqual(calledIds, [p1.queueEntryId, p2.queueEntryId].sort());
++    assert.deepEqual([res1.serviceSession.queueEntryId, res2.serviceSession.queueEntryId].sort(), [p1.queueEntryId, p2.queueEntryId].sort());
+   }
+ 
+-  // Libera Estação 0 e Estação 1 concluindo via CompleteService ou marcando diretamente para testar a rodada com 1 aguardando
+-  const { CompleteService } = await import("../../src/events/complete.service");
+   const completer = new CompleteService(dbA);
+   if (res1.kind === "created") {
+     await completer.complete({ staffUserId: staff1.userId, eventId, serviceSessionId: res1.serviceSession.id, idempotencyKey: randomUUID(), expiresAt });
+@@ -238,15 +252,12 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
+     await completer.complete({ staffUserId: staff2.userId, eventId, serviceSessionId: res2.serviceSession.id, idempotencyKey: randomUUID(), expiresAt });
+   }
+ 
+-  // Rodada 1b: 2 estações livres disputam o único restante (p3)
+   const [singleA, singleB] = await Promise.all([
+     callerA.callNext({ staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt }),
+     callerB.callNext({ staffUserId: staff2.userId, eventId, experienceId, stationId: stationIds[1], idempotencyKey: randomUUID(), expiresAt }),
+   ]);
+-  const createdCount = [singleA, singleB].filter((r) => r.kind === "created").length;
+-  const emptyCount = [singleA, singleB].filter((r) => r.kind === "queue_empty").length;
+-  assert.equal(createdCount, 1);
+-  assert.equal(emptyCount, 1);
++  assert.equal([singleA, singleB].filter((r) => r.kind === "created").length, 1);
++  assert.equal([singleA, singleB].filter((r) => r.kind === "queue_empty").length, 1);
+ 
+   const persisted = await fixturePool.query<{ queue_entry_id: string }>(
+     `SELECT queue_entry_id FROM service_sessions WHERE experience_id=$1 AND status='pending'`,
+@@ -256,7 +267,7 @@ test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e c
+   assert.equal(persisted.rows[0].queue_entry_id, p3.queueEntryId);
+ });
+ 
+-test("STAFF-05 PG 2: duas chamadas concorrentes para a mesma estação criam no máximo uma sessão pendente", async () => {
++test("STAFF-05 PG 2: duas chamadas concorrentes para a mesma estação criam no máximo uma sessão pendente", skipOption, async () => {
+   const { CallNextService } = await import("../../src/events/call-next.service");
+   const callerA = new CallNextService(dbA);
+   const callerB = new CallNextService(dbB);
+@@ -276,9 +287,15 @@ test("STAFF-05 PG 2: duas chamadas concorrentes para a mesma estação criam no
+   ]);
+   assert.equal([r1, r2].filter((r) => r.kind === "created").length, 1);
+   assert.equal([r1, r2].filter((r) => r.kind === "station_has_pending_call").length, 1);
++
++  const rows = await fixturePool.query<{ id: string }>(
++    `SELECT id FROM service_sessions WHERE station_id=$1 AND status='pending'`,
++    [stationIds[0]],
++  );
++  assert.equal(rows.rows.length, 1);
+ });
+ 
+-test("STAFF-05 PG 3: duas chamadas concorrentes no Controle de Entrada garantem única external_entry_calls pending", async () => {
++test("STAFF-05 PG 3 (AUD-08): duas chamadas concorrentes no Controle de Entrada com evento pronto garantem única external_entry_calls pending", skipOption, async () => {
+   const { EventsService } = await import("../../src/events/events.service");
+   const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
+   const entryA = new StaffEntryCallService(dbA, new EventsService(dbA));
+@@ -289,6 +306,7 @@ test("STAFF-05 PG 3: duas chamadas concorrentes no Controle de Entrada garantem
+   const staff2 = await createSyntheticUser(true);
+   await grantStaff(staff1.userId, eventId);
+   await grantStaff(staff2.userId, eventId);
++  await createExperienceWithStations(eventId, 1);
+   const p1 = await enqueueWaitingExternalParticipant(eventId, 1);
+   await enqueueWaitingExternalParticipant(eventId, 2);
+ 
+@@ -311,7 +329,7 @@ test("STAFF-05 PG 3: duas chamadas concorrentes no Controle de Entrada garantem
+   assert.equal(pendingCalls.rows[0].participation_id, p1.participationId);
+ });
+ 
+-test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle de Entrada) produzem resultado único", async () => {
++test("STAFF-05 PG 4 (AUD-08 & AUD-10): resoluções terminais concorrentes produzem resultado único e consistente", skipOption, async () => {
+   const { CallNextService } = await import("../../src/events/call-next.service");
+   const { CompleteService } = await import("../../src/events/complete.service");
+   const { AbsentService } = await import("../../src/events/absent.service");
+@@ -319,14 +337,14 @@ test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle d
+   const { EventsService } = await import("../../src/events/events.service");
+   const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
+ 
+-  // 4a) Estação: complete vs absent vs remove
++  // 4a) Estação: complete vs absent vs remove (aceita qualquer vencedor terminal legítimo + 2 service_not_pending)
+   const eventId = await createSyntheticEvent();
+   const staff1 = await createSyntheticUser();
+   const staff2 = await createSyntheticUser();
+   await grantStaff(staff1.userId, eventId);
+   await grantStaff(staff2.userId, eventId);
+   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
+-  await enqueueActiveParticipant(eventId, experienceId, 1n);
++  const p = await enqueueActiveParticipant(eventId, experienceId, 1n);
+ 
+   const called = await new CallNextService(dbA).callNext({
+     staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
+@@ -339,16 +357,41 @@ test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle d
+     new AbsentService(dbB).absent({ staffUserId: staff2.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt }),
+     new CalledRemovalService(dbA).remove({ staffUserId: staff1.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt }),
+   ]);
+-  assert.equal([rComplete, rAbsent, rRemove].filter((r) => r.kind === "completed").length, 1);
++
++  const wonComplete = rComplete.kind === "completed";
++  const wonAbsent = rAbsent.kind === "absent";
++  const wonRemove = rRemove.kind === "removed";
++  assert.equal([wonComplete, wonAbsent, wonRemove].filter(Boolean).length, 1);
+   assert.equal([rComplete, rAbsent, rRemove].filter((r) => r.kind === "service_not_pending").length, 2);
+ 
+-  // 4b) Controle de Entrada: confirm vs absent vs remove
++  const sessionRow = (await fixturePool.query<{ status: string }>(
++    `SELECT status FROM service_sessions WHERE id=$1`,
++    [called.serviceSession.id],
++  )).rows[0];
++  const entryRow = (await fixturePool.query<{ status: string; close_reason: string }>(
++    `SELECT status, close_reason FROM queue_entries WHERE id=$1`,
++    [p.queueEntryId],
++  )).rows[0];
++  assert.equal(entryRow.status, "closed");
++  if (wonComplete) {
++    assert.equal(sessionRow.status, "completed");
++    assert.equal(entryRow.close_reason, "completed");
++  } else if (wonAbsent) {
++    assert.equal(sessionRow.status, "absent");
++    assert.equal(entryRow.close_reason, "absent");
++  } else {
++    assert.equal(sessionRow.status, "canceled");
++    assert.equal(entryRow.close_reason, "staff_queue_removed");
++  }
++
++  // 4b) Controle de Entrada com evento pronto: confirm vs absent vs remove
+   const extEventId = await createSyntheticEvent({ externalQueueEnabled: true, withExternalCalls: true });
+   const extStaff1 = await createSyntheticUser(true);
+   const extStaff2 = await createSyntheticUser(true);
+   await grantStaff(extStaff1.userId, extEventId);
+   await grantStaff(extStaff2.userId, extEventId);
+-  await enqueueWaitingExternalParticipant(extEventId, 1);
++  await createExperienceWithStations(extEventId, 1);
++  const extPerson = await enqueueWaitingExternalParticipant(extEventId, 1);
+ 
+   const entryServiceA = new StaffEntryCallService(dbA, new EventsService(dbA));
+   const entryServiceB = new StaffEntryCallService(dbB, new EventsService(dbB));
+@@ -358,11 +401,29 @@ test("STAFF-05 PG 4: resoluções terminais concorrentes (Estação e Controle d
+     entryServiceB.execute("absent", { userId: extStaff2.userId, sessionId: extStaff2.sessionId, eventId: extEventId, callId: extCall.call.id, idempotencyKey: randomUUID(), expiresAt }),
+     entryServiceA.execute("remove", { userId: extStaff1.userId, sessionId: extStaff1.sessionId, eventId: extEventId, callId: extCall.call.id, idempotencyKey: randomUUID(), expiresAt }),
+   ]);
+-  assert.equal(extSettled.filter((s) => s.status === "fulfilled").length, 1);
+-  assert.equal(extSettled.filter((s) => s.status === "rejected").length, 2);
++  const extWins = extSettled.filter((s) => s.status === "fulfilled");
++  const extFails = extSettled.filter((s) => s.status === "rejected");
++  assert.equal(extWins.length, 1);
++  assert.equal(extFails.length, 2);
++  for (const failed of extFails) {
++    const reason = (failed as PromiseRejectedResult).reason;
++    assert.ok(reason instanceof ProblemException && (reason.getResponse() as { code: string }).code === "ENTRY_CALL_NOT_PENDING");
++  }
++  const persistedCall = (await fixturePool.query<{ status: string }>(
++    `SELECT status FROM external_entry_calls WHERE id=$1`,
++    [extCall.call.id],
++  )).rows[0];
++  const persistedParticipation = (await fixturePool.query<{ status: string }>(
++    `SELECT status FROM participations WHERE id=$1`,
++    [extPerson.participationId],
++  )).rows[0];
++  assert.ok(["confirmed", "absent", "removed"].includes(persistedCall.status));
++  if (persistedCall.status === "confirmed") assert.equal(persistedParticipation.status, "active");
++  if (persistedCall.status === "absent") assert.equal(persistedParticipation.status, "waiting");
++  if (persistedCall.status === "removed") assert.equal(persistedParticipation.status, "canceled");
+ });
+ 
+-test("STAFF-05 PG 5: chamada concorrente com alteração de disponibilidade preserva coerência sem pendência em estação indisponível", async () => {
++test("STAFF-05 PG 5 (AUD-07): chamada concorrente com alteração de disponibilidade respeita StationAvailabilityTypes e persiste coerência", skipOption, async () => {
+   const { CallNextService } = await import("../../src/events/call-next.service");
+   const { StationAvailabilityService } = await import("../../src/events/station-availability.service");
+ 
+@@ -377,27 +438,42 @@ test("STAFF-05 PG 5: chamada concorrente com alteração de disponibilidade pres
+   const [callRes, availRes] = await Promise.all([
+     new CallNextService(dbA).callNext({ staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt }),
+     new StationAvailabilityService(dbB).setAvailability({
+-      actorUserId: staff2.userId, sessionId: staff2.sessionId, eventId, stationId: stationIds[0], availability: "unavailable",
++      userId: staff2.userId, sessionId: staff2.sessionId, eventId, stationId: stationIds[0], availability: "unavailable",
+     }),
+   ]);
++
++  const stationRow = (await fixturePool.query<{ availability: string }>(
++    `SELECT availability FROM stations WHERE id=$1`,
++    [stationIds[0]],
++  )).rows[0];
++  const pendingRows = (await fixturePool.query<{ id: string }>(
++    `SELECT id FROM service_sessions WHERE station_id=$1 AND status='pending'`,
++    [stationIds[0]],
++  )).rows;
++
+   if (callRes.kind === "created") {
+-    assert.equal(availRes.kind, "pending_call");
++    assert.equal(availRes.kind, "station_has_pending_call");
++    assert.equal(stationRow.availability, "available");
++    assert.equal(pendingRows.length, 1);
+   } else {
+     assert.equal(callRes.kind, "station_unavailable");
+-    assert.equal(availRes.kind, "updated");
++    assert.equal(availRes.kind, "changed");
++    assert.equal(stationRow.availability, "unavailable");
++    assert.equal(pendingRows.length, 0);
+   }
+ });
+ 
+-test("STAFF-05 PG 6: ciclo de vida da participação concorrente (LOCK-01) executa sem deadlock entre finish e criação/admissão", async () => {
++test("STAFF-05 PG 6 (AUD-11): caminhos autenticados de ciclo de vida + ciclo cruzado events/users (LOCK-01) executam sem deadlock", skipOption, async () => {
+   const { ParticipationLifecycleService } = await import("../../src/participations/participation-lifecycle.service");
+   const { CompleteService } = await import("../../src/events/complete.service");
+   const { CallNextService } = await import("../../src/events/call-next.service");
+ 
++  // 6a) Caminhos autenticados: finishAuthenticated vs completeAuthenticated
+   const eventId = await createSyntheticEvent();
+   const staff1 = await createSyntheticUser();
+   await grantStaff(staff1.userId, eventId);
+   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
+-  const participant = await enqueueActiveParticipant(eventId, experienceId, 1n);
++  const p1 = await enqueueActiveParticipant(eventId, experienceId, 1n);
+ 
+   const called = await new CallNextService(dbA).callNext({
+     staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
+@@ -406,14 +482,47 @@ test("STAFF-05 PG 6: ciclo de vida da participação concorrente (LOCK-01) execu
+   if (called.kind !== "created") return;
+ 
+   const [finishRes, completeRes] = await Promise.all([
+-    new ParticipationLifecycleService(dbA).finish({ userId: participant.userId, participationId: participant.participationId, idempotencyKey: randomUUID(), expiresAt }),
+-    new CompleteService(dbB).complete({ staffUserId: staff1.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt }),
++    new ParticipationLifecycleService(dbA).finishAuthenticated(
++      { userId: p1.userId, participationId: p1.participationId, idempotencyKey: randomUUID(), expiresAt },
++      { userId: p1.userId, sessionId: p1.sessionId },
++    ),
++    new CompleteService(dbB).completeAuthenticated(
++      { staffUserId: staff1.userId, eventId, serviceSessionId: called.serviceSession.id, idempotencyKey: randomUUID(), expiresAt },
++      { userId: staff1.userId, sessionId: staff1.sessionId },
++    ),
+   ]);
+   assert.equal(finishRes.kind, "changed");
+   assert.ok(completeRes.kind === "completed" || completeRes.kind === "service_not_pending");
++
++  // 6b) Ciclo exato de LOCK-01: finishAuthenticated (events FOR UPDATE -> KEY SHARE users)
++  // vs transação independente no mesmo (eventId, userId) usando events FOR UPDATE -> users FOR UPDATE (sem 40P01).
++  const p2 = await enqueueActiveParticipant(eventId, experienceId, 2n);
++  const lockClient = await fixturePool.connect();
++  try {
++    await lockClient.query("BEGIN");
++    await lockClient.query(`SELECT id FROM events WHERE id=$1 FOR UPDATE`, [eventId]);
++
++    const pendingFinish = new ParticipationLifecycleService(dbA).finishAuthenticated(
++      { userId: p2.userId, participationId: p2.participationId, idempotencyKey: randomUUID(), expiresAt },
++      { userId: p2.userId, sessionId: p2.sessionId },
++    );
++    await lockClient.query(`SELECT id FROM users WHERE id=$1 FOR UPDATE`, [p2.userId]);
++    await lockClient.query("COMMIT");
++
++    const finishOutcome = await pendingFinish;
++    assert.equal(finishOutcome.kind, "changed");
++    const row = (await fixturePool.query<{ status: string; finish_reason: string }>(
++      `SELECT status, finish_reason FROM participations WHERE id=$1`,
++      [p2.participationId],
++    )).rows[0];
++    assert.deepEqual(row, { status: "finished", finish_reason: "voluntary" });
++  } finally {
++    await lockClient.query("ROLLBACK").catch(() => {});
++    lockClient.release();
++  }
+ });
+ 
+-test("STAFF-05 PG 7: D06 concorrente com chamada externa preserva clock_timestamp (>= called_at) sem HTTP 500", async () => {
++test("STAFF-05 PG 7 (AUD-08 & AUD-12): D06 após chamada pendente preserva resolved_at >= called_at e arena_entered_at = resolved_at", skipOption, async () => {
+   const { EventsService } = await import("../../src/events/events.service");
+   const { ParticipationsService } = await import("../../src/participations/participations.service");
+   const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
+@@ -424,36 +533,74 @@ test("STAFF-05 PG 7: D06 concorrente com chamada externa preserva clock_timestam
+   const staff2 = await createSyntheticUser(true);
+   await grantStaff(staff1.userId, eventId);
+   await grantStaff(staff2.userId, eventId);
+-  await enqueueWaitingExternalParticipant(eventId, 1);
+-  await enqueueWaitingExternalParticipant(eventId, 2);
++  await createExperienceWithStations(eventId, 1);
++  const p1 = await enqueueWaitingExternalParticipant(eventId, 1);
++  const p2 = await enqueueWaitingExternalParticipant(eventId, 2);
+ 
+   const eventsA = new EventsService(dbA);
+   const eventsB = new EventsService(dbB);
+   const entryCall = new StaffEntryCallService(dbA, eventsA);
+   const entryCtrl = new StaffEntryService(dbB, eventsB, new ParticipationsService(dbB, eventsB));
+ 
+-  // Execução concorrente imediata no mesmo milissegundo/microssegundos: call-next vs D06 disable
+-  const [callRes, toggleRes] = await Promise.allSettled([
+-    entryCall.execute("call", { userId: staff1.userId, sessionId: staff1.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt }),
+-    entryCtrl.setEnabled({ userId: staff2.userId, sessionId: staff2.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt, enabled: false }),
+-  ]);
+-  assert.equal(toggleRes.status, "fulfilled", "D06 não deve falhar com HTTP 500 por precisão temporal");
+-  if (callRes.status === "fulfilled") {
+-    const callState = (await fixturePool.query<{ status: string }>(
+-      `SELECT status FROM external_entry_calls WHERE id=$1`,
+-      [callRes.value.call.id],
+-    )).rows[0];
+-    assert.equal(callState.status, "canceled");
++  // Cria chamada pendente com called_at em microssegundos e imediatamente desativa D06 em conexão separada
++  const called = await entryCall.execute("call", {
++    userId: staff1.userId, sessionId: staff1.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt,
++  });
++  const toggleRes = await entryCtrl.setEnabled({
++    userId: staff2.userId, sessionId: staff2.sessionId, eventId, idempotencyKey: randomUUID(), expiresAt, enabled: false,
++  });
++  assert.equal(toggleRes.kind, "changed");
++  if (toggleRes.kind === "changed") {
++    assert.equal(toggleRes.releasedCount, 2);
++    assert.equal(toggleRes.externalQueueEnabled, false);
+   }
++
++  const verified = (await fixturePool.query<{
++    status: string;
++    reason: string;
++    nonDecreasing: boolean;
++    exactMatch: boolean;
++  }>(
++    `SELECT c.status, c.resolution_reason AS reason,
++       (c.resolved_at >= c.called_at) AS "nonDecreasing",
++       (p.arena_entered_at = c.resolved_at) AS "exactMatch"
++     FROM external_entry_calls c
++     JOIN participations p ON p.id = c.participation_id
++     WHERE c.id=$1`,
++    [called.call.id],
++  )).rows[0];
++  assert.deepEqual(verified, {
++    status: "canceled",
++    reason: "external_queue_disabled",
++    nonDecreasing: true,
++    exactMatch: true,
++  });
++
++  const parts = await fixturePool.query<{ status: string }>(
++    `SELECT status FROM participations WHERE id = ANY($1::uuid[])`,
++    [[p1.participationId, p2.participationId]],
++  );
++  assert.equal(parts.rows.length, 2);
++  assert.ok(parts.rows.every((r) => r.status === "active"));
++
++  const pendingLeft = await fixturePool.query<{ count: string }>(
++    `SELECT count(*)::text AS count FROM external_entry_calls WHERE event_id=$1 AND status='pending'`,
++    [eventId],
++  );
++  assert.equal(pendingLeft.rows[0].count, "0");
+ });
+ 
+-test("STAFF-05 PG 8: revalidação temporal após espera por lock rejeita chamada se prazo operacional vencer", async () => {
++test("STAFF-05 PG 8 (AUD-09): revalidação temporal em pg_locks rejeita com event_operation_ended quando prazo vence na espera", skipOption, async () => {
+   const { CallNextService } = await import("../../src/events/call-next.service");
+-  const eventId = await createSyntheticEvent({ deadlineOffsetSql: "clock_timestamp() + interval '150 milliseconds'" });
++  // Respeita ck_events_time: starts_at < official_ends_at <= operational_deadline_at
++  const eventId = await createSyntheticEvent({
++    officialEndsOffsetSql: "clock_timestamp() - interval '5 minutes'",
++    deadlineOffsetSql: "clock_timestamp() + interval '400 milliseconds'",
++  });
+   const staff1 = await createSyntheticUser();
+   await grantStaff(staff1.userId, eventId);
+   const { experienceId, stationIds } = await createExperienceWithStations(eventId, 1);
+-  await enqueueActiveParticipant(eventId, experienceId, 1n);
++  const queued = await enqueueActiveParticipant(eventId, experienceId, 1n);
+ 
+   const lockClient = await fixturePool.connect();
+   try {
+@@ -463,12 +610,45 @@ test("STAFF-05 PG 8: revalidação temporal após espera por lock rejeita chamad
+     const pendingCall = new CallNextService(dbA).callNext({
+       staffUserId: staff1.userId, eventId, experienceId, stationId: stationIds[0], idempotencyKey: randomUUID(), expiresAt,
+     });
+-    // Segura o lock real de experiência até ultrapassar o prazo de 150 ms no servidor PostgreSQL
+-    await new Promise((resolve) => setTimeout(resolve, 260));
++
++    // Comprova deterministicamente no PostgreSQL que a operação entrou dentro do prazo e está aguardando o lock
++    let lockObserved = false;
++    for (let attempt = 0; attempt < 50; attempt++) {
++      const blocked = (await fixturePool.query<{ count: string }>(
++        `SELECT count(*)::text AS count FROM pg_locks WHERE granted = false AND mode = 'ExclusiveLock' OR (granted = false AND relation = 'public.experiences'::regclass)`,
++      )).rows[0];
++      if (Number(blocked.count) > 0) {
++        lockObserved = true;
++        break;
++      }
++      await new Promise((resolve) => setTimeout(resolve, 15));
++    }
++    assert.equal(lockObserved, true, "CallNextService deve alcançar a espera pelo lock antes de liberar.");
++
++    // Aguarda deterministicamente o relógio do PostgreSQL ultrapassar operational_deadline_at antes do COMMIT do lock
++    for (let attempt = 0; attempt < 60; attempt++) {
++      const expired = (await fixturePool.query<{ passed: boolean }>(
++        `SELECT clock_timestamp() >= operational_deadline_at AS passed FROM events WHERE id=$1`,
++        [eventId],
++      )).rows[0];
++      if (expired?.passed) break;
++      await new Promise((resolve) => setTimeout(resolve, 25));
++    }
+     await lockClient.query("COMMIT");
+ 
+     const outcome = await pendingCall;
+-    assert.equal(outcome.kind, "event_ended");
++    assert.equal(outcome.kind, "event_operation_ended");
++
++    const sessionsCount = (await fixturePool.query<{ count: string }>(
++      `SELECT count(*)::text AS count FROM service_sessions WHERE queue_entry_id=$1`,
++      [queued.queueEntryId],
++    )).rows[0];
++    const queueRow = (await fixturePool.query<{ status: string }>(
++      `SELECT status FROM queue_entries WHERE id=$1`,
++      [queued.queueEntryId],
++    )).rows[0];
++    assert.equal(sessionsCount.count, "0");
++    assert.equal(queueRow.status, "waiting");
+   } finally {
+     await lockClient.query("ROLLBACK").catch(() => {});
+     lockClient.release();
+diff --git a/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md b/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
+index ff3eecd..c7ce385 100644
+--- a/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
++++ b/docs/STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md
+@@ -31,7 +31,7 @@ Preservadas integralmente: **D01, D04, D05, D06, D07, D09** e complementos **C-0
+ | `STAFF05-APP-02` | P1 | Leitura `/operational-state` já em voo ao abrir o modal podia marcar `stale` com polling pausado, deixando `"CONFIRMAR OPERAÇÃO"` sem ação. | `open()` incrementa `generation.current`/`pollSeq.current` e zera `pollingFlight.current`, descartando leituras anteriores ao modal. | [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js) |
+ | `STAFF05-APP-03` | P2 | `effectiveAvailability` priorizava `view.data.availability` antigo em vez de `station.availability === 'unavailable'` atualizado pelo polling de `/stations`. | `effectiveAvailability` prioriza `station.availability === 'unavailable'`. | [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js) |
+ | `STAFF05-APP-04` *(1.1)* | P2 | Quando `/stations` retornava `200` válido sem a estação selecionada, `activeStationMetaRef` preservava os metadados antigos e impedia desmontar a subtela. | Limpa `activeStationMetaRef.current = null` quando `ready && stationError !== 'stale' && experienceError !== 'stale' && (!station || !stationExperience)`, exibindo `'Estação indisponível'` sem confundir falhas `stale` (503/rede) com remoção. | [StaffEventsNavigator.js](../app/screens/staff/StaffEventsNavigator.js) |
+-| `STAFF05-APP-05` *(1.2)* | P2 | `evaluateEntryDialog` não invalidava o modal do Controle de Entrada quando `event.effectivePhase === 'closed'`. | `evaluateEntryDialog` passa a invalidar o modal se `event.effectivePhase === 'closed'` (em efeito reativo, `dialogVisible` e `confirm()`), preservando intacto o estado `'closing'` (margem residual com ausência/remoção permitidas). | [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js) |
++| `STAFF05-APP-05` *(1.2)* | P2 | `evaluateEntryDialog` não invalidava o modal do Controle de Entrada quando `event.effectivePhase === 'closed'`. | `evaluateEntryDialog`, `disabled`, `runDirect` e `open()` passam a bloquear novas mutações em `effectivePhase === 'closed'`, preservando leitura, auto-reconhecimento e margem residual temporal legítima (`status = 'open'` após `officialEndsAt`, distinta de `closing`). | [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js) |
+ | `STAFF05-APP-06` *(1.3)* | P2 | Precondição `fetchStaffStations` com HTTP `404` não acionava `onAuthError` imediato na guarda paralela. | `createPreconditionAuthGuard` aceita `{ treatNotFoundAsDenied: true }` especificamente nas chamadas a `fetchStaffStations`, acionando `onAuthError('denied')` imediato e mantendo `503`/rede como erro transitório. | [staffOperationsService.js](../app/services/staffOperationsService.js) |
+ 
+ ### Análise de ordem de locks após `STAFF05-LOCK-01`
+@@ -47,7 +47,7 @@ A reordenação elimina o ciclo cruzado (`users → events` vs `events → users
+ 
+ - **App (comportamentais com harness real e `react-test-renderer`):**
+   - [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs): 3 novas suítes cobrindo resolução/substituição concorrente de chamada com modal aberto, alteração de disponibilidade para `INDISPONÍVEL`, descarte de polling `503` em voo recuperando `"CONFIRMAR OPERAÇÃO"`, `404` em `/stations` acionando `onAccessDenied` imediato (0 POSTs) e `503` temporário preservando estação/acesso.
+-  - [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs): suíte cobrindo modal fechado com `0 POSTs` em `effectivePhase === 'closed'` e preservação de `Marcar ausência` em `closing`.
++  - [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs): suíte cobrindo margem residual temporal (`status = 'open'` após corte oficial) separada do bloqueio de novas mutações em `effectivePhase === 'closed'` (`0 POSTs`).
+   - [staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs): suíte cobrindo estação mantida sob `503` (`stale`) e desmontada para `'Estação indisponível'` sob `200` oficial sem a estação.
+ - **Backend unitários:**
+   - [staff-entry.test.ts](../backend/test/unit/staff-entry.test.ts): regressão SQL `STAFF-05 BUG-01` validando `updated_at=d.at` sem `date_trunc` e `arena_entered_at` copiado de `events.updated_at`.
+@@ -135,3 +135,27 @@ Pré-requisitos: dois aparelhos, duas contas Staff distintas autorizadas no mesm
+ - **Limitações técnicas:** testes automatizados e suíte PostgreSQL ainda não executados aguardando autorização; ausência de falha em execução isolada não prova exaustivamente todos os entrelaçamentos possíveis em carga; homologação física com dois aparelhos pendente.
+ - **Backlog já aceito (fora de escopo):** HOMOL-02 física, HOMOL-05 definitiva, arquitetura C2, divergência histórica de 2ª antecipação em encerramento controlado.
+ - **Parecer final:** **NO-GO provisório** para integração à `develop` até execução e aprovação das suítes automatizadas, dos checks do Backend e da campanha PostgreSQL dedicada mediante sua autorização.
++
++---
++
++## 12. Auditoria Independente — Rodada 1 (R1)
++
++Auditoria realizada sobre o commit `116f3038bb6b93ab1150bf3c7ebce7c98cb7d994` da branch `feature/staff-05-concorrencia` (base `22215f2166ff2e5c04bcd50a158f4051cd2e9f5b`). Evidência incremental separada em [qa-evidence/STAFF-05-audit-R1.diff](../qa-evidence/STAFF-05-audit-R1.diff), preservando intacto [qa-evidence/STAFF-05-changes.diff](../qa-evidence/STAFF-05-changes.diff).
++
++| Achado | Prioridade | Resolução efetiva aplicada | Testes correspondentes preparados |
++|---|---|---|---|
++| `STAFF05-AUD-01` | P1 | Removida a invalidação de `generation`/`pollSeq` em `open()` de [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js); falhas transitórias em voo com modal aberto não marcam `stale`, preservando `401`/`403`/`404` relevantes e a regressão existente (`618–658`). | [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) (`STAFF-05 AUD-01 & AUD-06` + linhas `618–658` intactas) |
++| `STAFF05-AUD-02` | P1 | `useEffect` de invalidação do modal em [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js) guarda `openedDashboardPending` e só invalida via `/stations` quando há mudança posterior à abertura, evitando derrubar modal legítimo por painel atrasado com `null`. | [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) (`STAFF-05 AUD-02`) |
++| `STAFF05-AUD-03` | P2 | Estado `stationAvailabilityOverride` + `effectiveAvailability` unificados em [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js) para cabeçalho, `callDisabled`, hints e `dispatch()`, disparando `refresh(true)` quando volta a `'available'`. | [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) (`STAFF-05 AUD-03 & AUD-04`) |
++| `STAFF05-AUD-04` | P2 | Adicionado `eventClosed` (`effectivePhase === 'closed' \|\| status === 'closed'`) em `disabled`/`runDirect`/`open()` de [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js) e em `blocked`/`dispatch()` de [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js), preservando leitura e recuperação local. | [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs) (`STAFF-05 AUD-04/AUD-05`), [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) |
++| `STAFF05-AUD-05` | P1 | Corrigida a fixture em [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs) para separar margem residual temporal (`status = 'open'` pós-corte) de encerramento administrativo/efetivo (`closing`/`closed`), mantendo o contrato do backend inalterado. | [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs) (`STAFF-05 AUD-04/AUD-05`) |
++| `STAFF05-AUD-06` | P1 | Atualizada a resposta de conclusão simulada em [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) com todos os campos exigidos por `parseCompletedSession`, leitura pós-mutação (`pending: null`) e combinações válidas de disponibilidade/atendimento. | [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) (`STAFF-05 AUD-01 & AUD-06`) |
++| `STAFF05-AUD-07` | P1 | Corrigido PG5 em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts): `userId`, `'station_has_pending_call'`, `'changed'` e conferência persistida de `stations` e `service_sessions`. | `STAFF-05 PG 5` (não executado) |
++| `STAFF05-AUD-08` | P1 | Adicionada criação prévia de experiência/estação disponível em PG3, PG4b e PG7 em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts). | `STAFF-05 PG 3`, `PG 4b`, `PG 7` (não executados) |
++| `STAFF05-AUD-09` | P1 | Corrigido PG8 em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts): janela `official_ends_at` válida para `ck_events_time`, observação de espera em `pg_locks`, espera determinística até `clock_timestamp() >= operational_deadline_at`, asserção `event_operation_ended` e conferência de `0` mutações persistidas. | `STAFF-05 PG 8` (não executado) |
++| `STAFF05-AUD-10` | P1 | Corrigido PG4a (aceita qualquer vencedor terminal legítimo `completed`/`absent`/`removed` + 2 `service_not_pending`) e PG4b (valida exatamente 2 rejeições `ENTRY_CALL_NOT_PENDING` e estados finais em `external_entry_calls`/`participations`). | `STAFF-05 PG 4` (não executado) |
++| `STAFF05-AUD-11` | P1 | Ampliado PG6 em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts) para usar caminhos autenticados (`finishAuthenticated` vs `completeAuthenticated`) e subcenário dedicado exercitando `events FOR UPDATE` vs `users FOR UPDATE` + `finishAuthenticated` sem deadlock (`40P01`). | `STAFF-05 PG 6` (não executado) |
++| `STAFF05-AUD-12` | P2 | Reforçado PG7 em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts) para validar em SQL `c.resolved_at >= c.called_at`, `p.arena_entered_at = c.resolved_at`, `releasedCount === 2`, todos `active` e `0` pendentes. | `STAFF-05 PG 7` (não executado) |
++| **Compatibilidade `test:integration`** | P1 | Adicionado skip automático seguro em [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts) quando `STAFF05_POSTGRES_CONCURRENCY_TEST` estiver ausente, sem afrouxar guardas quando definido. | [staff05-concurrency.integration.test.ts](../backend/test/integration/staff05-concurrency.integration.test.ts) (não executado) |
++
++*(Observação: após o responsável confirmar ou criar um banco PostgreSQL local dedicado e descartável para esta campanha, nenhuma escrita foi executada em banco nesta etapa; o conjunto completo aguarda autorização de execução automatizada e confirmação do destino dedicado.)*

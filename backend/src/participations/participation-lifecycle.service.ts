@@ -54,6 +54,9 @@ export class ParticipationLifecycleService {
         const target=(await tx.execute<Target>(sql`SELECT event_id AS "eventId" FROM participations
           WHERE id=${input.participationId}::uuid AND user_id=${input.userId}::uuid`)).rows[0];
         if (!target) block("access_denied");
+        // STAFF-05: events FOR UPDATE ANTES da reserva (que toma KEY SHARE em users), evitando
+        // inversão de ordem com E03 e a gestão de papéis (events -> users). Contrato de join-idempotency.ts.
+        ensure((await tx.execute(sql`SELECT id FROM events WHERE id=${target.eventId}::uuid FOR UPDATE`)).rows.length===1);
         const intent=await reserveIdempotencyOperationWithTx(tx,{actorUserId:input.userId,
           operation:mode==="cancel"?CANCEL_PARTICIPATION_OPERATION:FINISH_PARTICIPATION_OPERATION,idempotencyKey:input.idempotencyKey,
           requestHash:lifecycleFingerprint(mode,input.userId,input.participationId),expiresAt:input.expiresAt});
@@ -63,7 +66,6 @@ export class ParticipationLifecycleService {
         }
         // Exclusivo no evento: a descoberta da fila fica estável inclusive contra troca de experiência.
         // Mesma ordem de E03/E08.8/E08.9; todo escritor operacional anterior usa FOR SHARE/UPDATE no evento.
-        ensure((await tx.execute(sql`SELECT id FROM events WHERE id=${target.eventId}::uuid FOR UPDATE`)).rows.length===1);
         const entry=(await tx.execute<Entry>(sql`SELECT q.id,q.experience_id AS "experienceId",q.status,
           s.id AS "sessionId",s.status AS "sessionStatus",s.station_id AS "stationId"
           FROM participations p JOIN queue_entries q ON q.id=p.current_queue_entry_id AND q.participation_id=p.id AND q.event_id=p.event_id

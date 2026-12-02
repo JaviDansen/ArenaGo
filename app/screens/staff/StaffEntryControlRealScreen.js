@@ -23,7 +23,7 @@ import {
 } from './components/StaffSyncFeedback';
 import { useStaffPolling } from './useStaffPolling';
 
-function evaluateEntryDialog(candidate, currentSnapshot, currentStore) {
+function evaluateEntryDialog(candidate, currentSnapshot, currentStore, currentEvent = null) {
   if (
     !candidate
     || !currentStore.isCurrent(candidate.context)
@@ -34,6 +34,9 @@ function evaluateEntryDialog(candidate, currentSnapshot, currentStore) {
     || !currentSnapshot.data
   ) {
     return { valid: false, reason: 'state' };
+  }
+  if (currentEvent?.effectivePhase === 'closed' || currentEvent?.status === 'closed') {
+    return { valid: false, reason: 'event_closed' };
   }
   if (currentSnapshot.error === 'stale') {
     return { valid: false, reason: 'stale' };
@@ -77,6 +80,9 @@ function evaluateEntryDialog(candidate, currentSnapshot, currentStore) {
 }
 
 function staleMessageForReason(reason) {
+  if (reason === 'event_closed') {
+    return 'O evento foi encerrado. Nenhuma operação na fila externa pode ser confirmada.';
+  }
   if (reason === 'stale') {
     return 'Não foi possível confirmar se o estado da fila permanece atual. Atualize antes de confirmar.';
   }
@@ -207,7 +213,7 @@ export default function StaffEntryControlRealScreen({
       setDialog(null);
       return;
     }
-    const check = evaluateEntryDialog(dialog, snapshot, store);
+    const check = evaluateEntryDialog(dialog, snapshot, store, event);
     if (check.valid) return;
     dialogRef.current = null;
     setDialog(null);
@@ -216,7 +222,7 @@ export default function StaffEntryControlRealScreen({
     }
     setNotice(null);
     setStaleDialogMessage(staleMessageForReason(check.reason));
-  }, [accessDenied, dialog, snapshot, store]);
+  }, [accessDenied, dialog, event, snapshot, store]);
 
   // Mantém polling de 5s ativo também durante modais porque StaffEventsNavigator não consulta
   // /entry-control nesta subtela; qualquer mudança de chamada, permissão, contagem ou 401/403 invalida o modal.
@@ -283,7 +289,9 @@ export default function StaffEntryControlRealScreen({
   const ownPending = snapshot.pending
     && ['userId', 'sessionId', 'eventId'].every((key) => snapshot.pending[key] === snapshot.context[key]);
   const pending = ownPending ? snapshot.pending : null;
-  const disabled = snapshot.busy
+  const eventClosed = event?.effectivePhase === 'closed' || event?.status === 'closed';
+  const disabled = eventClosed
+    || snapshot.busy
     || snapshot.status !== 'ready'
     || snapshot.error === 'stale'
     || !snapshot.data
@@ -293,8 +301,11 @@ export default function StaffEntryControlRealScreen({
 
   const runDirect = (action) => {
     const latest = store.getSnapshot();
+    const liveEvent = liveRef.current.event;
     if (
       liveRef.current.accessDenied
+      || liveEvent?.effectivePhase === 'closed'
+      || liveEvent?.status === 'closed'
       || disabled
       || dialogRef.current
       || latest.busy
@@ -332,7 +343,7 @@ export default function StaffEntryControlRealScreen({
       observedHasPendingCall: Boolean(latest.data.pendingCall),
       observedAffectedCount: getDisableAffectedCount(latest.data.waitingCount, latest.data.pendingCall),
     };
-    const check = evaluateEntryDialog(candidate, latest, store);
+    const check = evaluateEntryDialog(candidate, latest, store, liveRef.current.event);
     if (!check.valid) {
       setNotice(null);
       setStaleDialogMessage(staleMessageForReason(check.reason));
@@ -345,7 +356,7 @@ export default function StaffEntryControlRealScreen({
   const confirm = (expected) => {
     if (!expected || liveRef.current.accessDenied || dialogRef.current !== expected) return;
     const latest = store.getSnapshot();
-    const check = evaluateEntryDialog(expected, latest, store);
+    const check = evaluateEntryDialog(expected, latest, store, liveRef.current.event);
     dialogRef.current = null;
     setDialog(null);
     if (!check.valid) {
@@ -391,7 +402,7 @@ export default function StaffEntryControlRealScreen({
   });
 
   const data = snapshot.data;
-  const dialogVisible = Boolean(!accessDenied && dialog && evaluateEntryDialog(dialog, snapshot, store).valid);
+  const dialogVisible = Boolean(!accessDenied && dialog && evaluateEntryDialog(dialog, snapshot, store, event).valid);
 
   return (
     <View style={styles.content}>

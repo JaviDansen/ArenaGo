@@ -8,6 +8,7 @@ import type * as schema from "../database/schema";
 import { completeIdempotencyOperationWithTx, createRequestFingerprint, reserveIdempotencyOperationWithTx } from "../participations/join-idempotency";
 import type { JsonValue } from "../participations/join-idempotency";
 import type { CalledNext, CallNextBlock, CallNextInput, CallNextResult } from "./call-next.types";
+import { NoopStaffCallPublisher, StaffCallPublisher, publishCommittedStaffCall, type StaffCallOccurrence } from "../staff-notifications/staff-call-publisher";
 
 export const CALL_NEXT_OPERATION = "call_next";
 
@@ -46,7 +47,8 @@ function replay(payload: JsonValue | null, input: CallNextInput): CalledNext {
 /** E07.4: reserva o primeiro waiting na estação, sem resolver presença ou chamar automaticamente. */
 @Injectable()
 export class CallNextService {
-  constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>) {}
+  constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>,
+    @Inject(StaffCallPublisher) private readonly publisher: StaffCallPublisher = new NoopStaffCallPublisher()) {}
 
   /** Contrato interno E07; os controllers usam exclusivamente a entrada autenticada. */
   async callNext(input: CallNextInput): Promise<CallNextResult> {
@@ -63,7 +65,8 @@ export class CallNextService {
       throw new Error("Chave de idempotência ou expiração inválida.");
     }
     try {
-      return await mutationTransaction(this.database, context, async (tx): Promise<CallNextResult> => {
+      let occurrence: StaffCallOccurrence | undefined;
+      const outcome = await mutationTransaction(this.database, context, async (tx): Promise<CallNextResult> => {
         const event = await tx.execute(sql`SELECT id FROM events WHERE id=${input.eventId} FOR SHARE`);
         if (!event.rows.length) block({ kind: "staff_event_forbidden" });
         const experience = await tx.execute(sql`SELECT id FROM experiences
@@ -108,7 +111,7 @@ export class CallNextService {
           FROM queue_entries WHERE experience_id=${input.experienceId} AND event_id=${input.eventId} AND status='waiting'
           ORDER BY queue_order, id LIMIT 1`);
         const first = candidate.rows[0]; if (!first) block({ kind: "queue_empty" });
-        const person = await tx.execute<{ status: string; currentId: string | null }>(sql`SELECT status, current_queue_entry_id AS "currentId"
+        const person = await tx.execute<{ status: string; currentId: string | null; recipientUserId: string }>(sql`SELECT status, current_queue_entry_id AS "currentId", user_id AS "recipientUserId"
           FROM participations WHERE id=${first.participationId} AND event_id=${input.eventId} FOR UPDATE`);
         ensure(person.rows.length === 1 && person.rows[0].status === "active" && person.rows[0].currentId === first.id,
           "primeiro waiting sem participação ativa e ponteiro coerente.");
@@ -148,8 +151,13 @@ export class CallNextService {
           station: { id: input.stationId, label: station.rows[0].label }, status: "pending", calledAt } };
         await completeIdempotencyOperationWithTx(tx, reservation.operationId, { httpStatus: 201,
           resultReference: sessionId, resultPayload: { serviceSession: { ...result.serviceSession, calledAt: calledAt.toISOString() } } });
+        occurrence = { type: "station_called", serviceSessionId: sessionId, eventId: input.eventId,
+          participationId: first.participationId, recipientUserId: person.rows[0].recipientUserId,
+          calledAt: calledAt.toISOString() };
         return { kind: "created", ...result };
       }, { isolationLevel: "read committed" });
+      if (occurrence) publishCommittedStaffCall(this.publisher, occurrence);
+      return outcome;
     } catch (error) {
       if (error instanceof CallNextRollback) return error.result;
       throw error;

@@ -550,7 +550,17 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
   const accessLost = Boolean(snapshot.accessLocked)
     || [snapshot.stationError, snapshot.experienceError, snapshot.entryError]
       .some((err) => err === 'denied' || err === 'session');
-  if (section !== 'station' || accessLost || !store.isCurrent(snapshot.context)) {
+  if (
+    section !== 'station'
+    || accessLost
+    || !store.isCurrent(snapshot.context)
+    || (
+      ready
+      && snapshot.stationError !== 'stale'
+      && snapshot.experienceError !== 'stale'
+      && (!station || !stationExperience)
+    )
+  ) {
     activeStationMetaRef.current = null;
   } else if (ready && station && stationExperience) {
     activeStationMetaRef.current = { eventId: event.id, station, experience: stationExperience };

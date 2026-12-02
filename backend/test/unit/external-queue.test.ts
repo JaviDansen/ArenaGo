@@ -95,8 +95,11 @@ test("E05 libera waiting na mesma transação e usa o relógio após todos os lo
   assert.equal(writes.length, 2);
   assert.match(writes[0].text, /clock_timestamp\(\)[\s\S]*UPDATE events e SET[\s\S]*d.at < e.official_ends_at/);
   assert.deepEqual(writes[0].params, [false, eventId]);
-  assert.match(writes[1].text, /^update "participations" set "status" = \$1, "arena_entered_at" = \$2 where/);
-  assert.deepEqual(writes[1].params, ["active", decisionAt.toISOString(), eventId, "waiting"]);
+  // Copia o instante PostgreSQL integral; não aceita Date/ISO como parâmetro da liberação.
+  assert.match(writes[1].text, /^update "participations" set "status" = \$1, "arena_entered_at" = \(SELECT updated_at FROM events WHERE id = \$2\) where/);
+  assert.deepEqual(writes[1].params, ["active", eventId, eventId, "waiting"]);
+  assert.doesNotMatch(writes[0].text + writes[1].text, /date_trunc|date_bin|round\(/i);
+  assert.match(writes[0].text, /updated_at\s*=\s*d\.at/);
   assert.equal(queries.at(-1)?.text, "commit");
 });
 

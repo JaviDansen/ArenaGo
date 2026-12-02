@@ -168,10 +168,12 @@ export class ParticipationsService {
       }
 
       // Revalida a janela no UPDATE que altera o evento, após as consultas de prontidão.
-      // A mesma decisão, em milissegundos, é usada pelo evento e pela liberação coletiva.
+      // STAFF-05 (BUG-01): preserva a precisão exata de clock_timestamp() (microssegundos) em
+      // events.updated_at e participations.arena_entered_at, sem arredondamento nem
+      // tolerância artificial, garantindo arena_entered_at >= called_at/joined_at e < official_ends_at.
       const decision = (await tx.execute<{ decisionAtMs: number; changed: boolean }>(sql`
         WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS at), changed AS (
-          UPDATE events e SET external_queue_enabled=${enabled}, updated_at=date_trunc('milliseconds', d.at)
+          UPDATE events e SET external_queue_enabled=${enabled}, updated_at=d.at
           FROM decision d WHERE e.id=${eventId}
             AND e.status NOT IN ('closing','closed') AND e.starts_at <= d.at AND d.at < e.official_ends_at
             AND (e.closure_requested_at IS NULL OR d.at < e.closure_requested_at)
@@ -194,7 +196,10 @@ export class ParticipationsService {
       let releasedCount = 0;
       if (!enabled) {
         const released = await tx.update(schema.participations)
-          .set({ status: "active", arenaEnteredAt: changedAt })
+          .set({
+            status: "active",
+            arenaEnteredAt: sql`(SELECT updated_at FROM events WHERE id = ${eventId})`,
+          })
           .where(and(
             eq(schema.participations.eventId, eventId),
             eq(schema.participations.status, "waiting"),

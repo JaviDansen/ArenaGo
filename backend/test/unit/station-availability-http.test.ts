@@ -1,3 +1,4 @@
+import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -14,6 +15,9 @@ import { EventsModule } from "../../src/events/events.module";
 import { StationAvailabilityController } from "../../src/events/station-availability.controller";
 import { StationAvailabilityService } from "../../src/events/station-availability.service";
 import type { SetStationAvailabilityInput, StationAvailabilityResult } from "../../src/events/station-availability.types";
+
+// Isola as quatro politicas exigidas pelos modulos reais e restaura o ambiente.
+useHttpUnitEnvironment();
 
 const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const eventId = id(1), stationId = id(2), userId = id(3), sessionId = id(4);
@@ -33,7 +37,7 @@ const calls: SetStationAvailabilityInput[] = [];
 class HttpUnitModule {}
 let app: INestApplication;
 before(async () => {
-  app = await NestFactory.create(HttpUnitModule, { logger: false }); app.setGlobalPrefix("api/v1");
+  app = await NestFactory.create(HttpUnitModule, { logger: false, abortOnError: false }); app.setGlobalPrefix("api/v1");
   app.useGlobalFilters(new ProblemDetailsExceptionFilter()); await app.listen(0, "127.0.0.1");
 });
 after(async () => { await app?.close(); });
@@ -92,11 +96,10 @@ test("E08.5 HTTP filtra propriedades internas e erros privados de auditoria", as
   problem(r,500,"INTERNAL_SERVER_ERROR"); assert.equal(JSON.stringify(r.body).includes("PRIVATE"),false); assert.equal(JSON.stringify(r.body).includes("example.test"),false);
 });
 test("E08.5 DI real sob tsx injeta controller/serviço/banco e não abre conexão", async () => {
-  const names = ["STAFF_IDEMPOTENCY_TTL_SECONDS","PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"], previous = names.map(name => process.env[name]);
-  for (const name of names) process.env[name] = "60";
-  const real = await NestFactory.create(EventsModule,{logger:false});
+  // Somente composicao DI: nao chamar init/listen (DatabaseLifecycle executaria SELECT 1).
+  const real = await NestFactory.create(EventsModule,{logger:false, abortOnError:false});
   try {
     const service = real.get(StationAvailabilityService); assert.equal(Reflect.get(real.get(StationAvailabilityController),"stations"),service);
     assert.equal(Reflect.get(service,"database"),real.get(DRIZZLE_DATABASE)); assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount,0);
-  } finally { await real.close(); names.forEach((name,index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index]; }); }
+  } finally { await real.close(); }
 });
