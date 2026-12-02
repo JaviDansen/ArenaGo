@@ -1,3 +1,4 @@
+import { validAudience, validComments } from './adminAudienceService';
 import { adminEventPath, adminIdentifier } from './adminEventsService';
 import { validBiDuration, validBiRatings, validBiRanking } from './adminBiService';
 
@@ -34,11 +35,11 @@ export async function getAdminHistorySummary(client, eventId) {
   const result = await client.get(`${adminEventPath(eventId)}/summary`, { auth: true });
   const event = closedEvent(result?.event);
   const { scheduledDurationSeconds, closedEarly } = result.event;
-  const { observedAt, overview, ranking, ratings, durationA } = result;
+  const { observedAt, overview, ranking, ratings, durationA, audience, comments } = result;
   if (event.id !== eventId || !date(observedAt) || typeof closedEarly !== 'boolean' ||
       !Number.isFinite(scheduledDurationSeconds) || scheduledDurationSeconds < 0 ||
       !count(overview?.participations) || !count(overview?.completed) || !validBiRanking(ranking) ||
       ranking.reduce((sum, row) => sum + row.completed, 0) !== overview.completed ||
-      !validBiRatings(ratings) || !validBiDuration(durationA)) throw invalid();
-  return { event: { ...event, scheduledDurationSeconds, closedEarly }, observedAt, overview, ranking, ratings, durationA };
+      !validBiRatings(ratings) || !validBiDuration(durationA) || !validAudience(audience, false) || !validComments(comments)) throw invalid();
+  return { event: { ...event, scheduledDurationSeconds, closedEarly }, observedAt, overview, ranking, ratings, durationA, audience, comments };
 }

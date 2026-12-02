@@ -1,3 +1,4 @@
+import { ageBandAtParticipation } from './age-band';
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -493,6 +494,7 @@ export class ParticipationsService {
 
         const [profile] = await tx
           .select({
+            birthDate: schema.profiles.birthDate,
             gender: schema.profiles.gender,
             otherGender: schema.profiles.otherGender,
             education: schema.profiles.education,
@@ -527,7 +529,7 @@ export class ParticipationsService {
         }
 
         const [event] = await tx
-          .select({ externalQueueEnabled: schema.events.externalQueueEnabled })
+          .select({ externalQueueEnabled: schema.events.externalQueueEnabled, timezone: schema.events.timezone })
           .from(schema.events)
           .where(eq(schema.events.id, input.eventId))
           .limit(1);
@@ -578,7 +580,7 @@ export class ParticipationsService {
           questionnaireVersionId: profile.questionnaireVersionId,
           answers,
           gamesSnapshot,
-          ageBandAtEvent: null,
+          ageBandAtEvent: ageBandAtParticipation(profile.birthDate, decision.iso, event.timezone),
           capturedAt: decisionAt,
         });
 

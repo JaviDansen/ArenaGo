@@ -1,3 +1,4 @@
+import { audienceQuery, discloseAudience, commentsQuery, type AudienceAggregate } from './admin-audience';
 import { Inject, Injectable } from "@nestjs/common";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -31,7 +32,7 @@ export class AdminConfigurationQueryService {
       const metrics = (await tx.execute<{ metrics: Record<string, unknown> }>(eventBiQuery(eventId))).rows[0].metrics;
       return eventBiSchema.parse({ ...metrics,
         event: { id: row.id, name: row.name, timezone: row.timezone, effectivePhase: row.effectivePhase },
-        observedAt: row.observedAt, audience: { available: false, reason: 'PRIVACY_POLICY_PENDING' } });
+        observedAt: row.observedAt, audience: discloseAudience((await tx.execute<AudienceAggregate>(audienceQuery(eventId))).rows) });
     });
   }
   history(actor: ConfigurationActor, page: HistoryPage) {
@@ -47,7 +48,9 @@ export class AdminConfigurationQueryService {
       const { rows: [event] } = await tx.execute(closedEventIdentificationQuery(eventId));
       if (!event) failConfiguration('resource_not_found');
       const { rows: [{ metrics }] } = await tx.execute<{ metrics: Record<string, unknown> }>(eventBiQuery(eventId));
-      return historySummary.parse({ ...metrics, event, observedAt: event.observedAt });
+      const audience = discloseAudience((await tx.execute<AudienceAggregate>(audienceQuery(eventId))).rows);
+      const comments = (await tx.execute(commentsQuery(eventId))).rows;
+      return historySummary.parse({ ...metrics, event, observedAt: event.observedAt, audience: { age: audience.age, gender: audience.gender }, comments });
     });
   }
   private snapshot<T>(actor:ConfigurationActor,read:(tx:DatabaseTransactionExecutor)=>Promise<T>,requireVerifiedEmail=false){return this.database.transaction(async tx=>{

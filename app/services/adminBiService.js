@@ -1,3 +1,4 @@
+import { validAudience } from './adminAudienceService';
 import { adminEventPath, adminEventPhases } from './adminEventsService';
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const nullable = n => n === null || (Number.isFinite(n) && n >= 0);
@@ -18,7 +19,7 @@ export function parseAdminBi(v, eventId) {
       typeof v.event.timezone !== 'string' || !Number.isFinite(Date.parse(v.observedAt)) ||
       !['participations','arenaEntries','completed','absent'].every(k => count(v.overview?.[k])) ||
       !validBiRanking(v.ranking) || !validBiRatings(v.ratings) || ![v.durationA,v.durationB].every(validBiDuration) ||
-      v.audience?.available!==false) throw new Error('Resposta de BI inválida.');
+      !validAudience(v.audience)) throw new Error('Resposta de BI inválida.');
   return v;
 }
 export async function getAdminBi(client,eventId) {

@@ -317,7 +317,7 @@ test('destino BI valida área e confirma evento com leitura autenticada', async 
       calls.push([url, options.auth]);
       return { event: event(2), observedAt: '2026-11-26T12:00:00Z', overview: {participations:0,arenaEntries:0,completed:0,absent:0}, ranking: [],
         ratings: {count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
-        durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{available:false} };
+        durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } } };
     } } }),
   });
   try {

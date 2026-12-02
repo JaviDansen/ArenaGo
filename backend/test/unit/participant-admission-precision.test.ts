@@ -31,7 +31,8 @@ function fixture(clockFractions: number[]) {
         if (text.includes("for update")) return { rows: [[eventId]] };
         if (!text.includes("extract(epoch")) {
           assert.match(text, /^select "external_queue_enabled"/);
-          return { rows: [[false]] };
+          assert.match(text, /^select "external_queue_enabled", "timezone" from "events"/);
+          return { rows: [[false, 'UTC']] };
         }
         for (const column of ["starts_at", "official_ends_at", "operational_deadline_at", "closure_requested_at"]) {
           assert.ok(text.includes(`extract(epoch from "${column}") * 1000000)::text`), column);
@@ -45,7 +46,10 @@ function fixture(clockFractions: number[]) {
         const facts = [new Date(0), versionId, new Date(0)];
         return { rows: [text.startsWith('select "profiles"."user_id"') ? [userId, ...facts] : facts] };
       }
-      if (text.includes('from "profiles"')) return { rows: [[null, null, null, null, null, versionId]] };
+      if (text.includes('from "profiles"')) {
+        assert.match(text, /^select "birth_date", "gender", "other_gender", "education", "market_knowledge", "market_interest", "questionnaire_version_id"/);
+        return { rows: [['2000-01-01', null, null, null, null, null, versionId]] };
+      }
       if (text.includes('from "user_games"')) return { rows: [[eventId, "Arena", true]] };
       if (text.includes('from "participations"')) return { rows: [] };
       if (text.startsWith('insert into "idempotency_operations"')) return { rows: [[eventId]] };
@@ -77,6 +81,8 @@ test("ingresso admite um microssegundo antes do corte e grava o mesmo instante d
   const decision = "2030-01-01T00:00:00.000455Z";
   assert.equal(participation.params.filter(param => param === decision).length, 2);
   assert.ok(snapshot.params.includes(decision));
+  assert.ok(snapshot.params.includes('25_34'));
+  assert.ok(!snapshot.params.includes('2000-01-01'));
   assert.equal(f.queries.at(-1)?.text, "commit");
 });
 

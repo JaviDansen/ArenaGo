@@ -9,7 +9,20 @@ const {getAdminBi,parseAdminBi}=load('services/adminBiService.js');
 const id='abcdef00-0000-4000-8000-000000000001';
 const view=()=>({event:{id,name:'Arena teste',timezone:'UTC',effectivePhase:'open'},observedAt:'2026-11-26T12:00:00.000Z',
   overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
-  durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{available:false}});
+  durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } }});
+test('ADMIN-10.1 BI apresenta jogos selecionados e disponibilidade por dimensão',async()=>{
+  const data=view();data.audience.games={available:true,items:[{category:id,label:'Jogo canônico',count:1,percent:100}]};
+  data.audience.gender={available:false,reason:'INCOMPATIBLE_VERSION'};
+  const h=createHarness('screens/admin/AdminRealEventBiScreen.js',{props:{route:{params:{eventId:id}}},authContext:verifiedAdminAuth({httpClient:{get:async()=>data}})});
+  try {
+    for(let i=0;i<15;i++)await h.actAsync(()=>new Promise(done=>setImmediate(done)));
+    assert.ok(h.nodes.some(n=>textOf(n).includes('Selecionaram Jogo canônico: 1')));
+    assert.ok(h.nodes.some(n=>textOf(n).includes('Versões de questionário incompatíveis.')));
+    assert.ok(h.nodes.some(n=>textOf(n).includes('Indisponível por falta de histórico adequado.')));
+    assert.ok(h.nodes.some(n=>textOf(n).includes('100.0%')));
+    assert.throws(()=>parseAdminBi({...view(),audience:{available:false}},id));
+  }finally{h.unmount();}
+});
 test('ADMIN-09 consulta UUID autenticado e rejeita dados divergentes ou ausentes',async()=>{
   await getAdminBi({get:async(url,options)=>{assert.equal(url,`/admin/events/${id}/bi`);assert.equal(options.auth,true);return view();}},id);
   assert.throws(()=>parseAdminBi({...view(),event:{...view().event,id:'outro'}},id));
@@ -21,7 +34,7 @@ test('ADMIN-09 tela real apresenta zeros, médias ausentes, perfil bloqueado e r
     authContext:verifiedAdminAuth({httpClient:{get:async()=>view()}})});
   try{
     for(let n=0;n<20&&!h.nodes.some(node=>textOf(node).includes('Evento sem participações'));n++)await h.actAsync(()=>new Promise(resolve=>setImmediate(resolve)));
-    for(const text of ['Evento sem participações','Sem atendimentos concluídos.','Sem avaliações','Sem população elegível','Perfil do público indisponível'])
+    for(const text of ['Evento sem participações','Sem atendimentos concluídos.','Sem avaliações','Sem população elegível','Perfil do público'])
       assert.ok(h.nodes.some(node=>textOf(node).includes(text)),text);
     assert.ok(!h.nodes.some(node=>textOf(node).includes('Exportar')));
     h.press('Voltar ao evento');

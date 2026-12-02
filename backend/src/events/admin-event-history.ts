@@ -1,3 +1,4 @@
+import { audienceSchema, commentPreviewSchema } from './admin-audience';
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { operationUuid } from '../common/http/operation-validation';
@@ -41,6 +42,8 @@ export const historyCard = historyEvent.extend({
   evaluationMean: eventBiSchema.shape.ratings.shape.mean,
 });
 export const historySummary = eventBiSchema.pick({ observedAt: true, ranking: true, ratings: true, durationA: true }).extend({
+  audience: audienceSchema.pick({ age: true, gender: true }),
+  comments: commentPreviewSchema,
   event: historyEvent.extend({
     scheduledDurationSeconds: z.number().nonnegative().finite(),
     closedEarly: z.boolean(),

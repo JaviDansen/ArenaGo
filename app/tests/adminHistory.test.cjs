@@ -12,7 +12,7 @@ const page = (items, nextCursor = null) => ({ items, nextCursor });
 const summary = (n, name) => ({ event: { ...card(n, name), scheduledDurationSeconds: 7200, closedEarly: false },
   overview: { participations: 0, completed: 0 }, observedAt: closedAt, ranking: [],
   ratings: { count: 0, mean: null, distribution: [1,2,3,4,5].map(stars => ({ stars, count: 0, percent: 0 })) },
-  durationA: { population: 0, meanSeconds: null } });
+  audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } }, comments: [], durationA: { population: 0, meanSeconds: null } });
 const visible = (h, label) => h.nodes.some(node => textOf(node).includes(label));
 const flush = h => h.actAsync(() => new Promise(resolve => setImmediate(resolve)));
 function deferred() {
@@ -124,17 +124,21 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
     authContext: verifiedAdminAuth({ httpClient: { get: async (path, options) => {
       assert.equal(path, `/admin/events/${id(1)}/summary`);
       assert.equal(options.auth, true);
-      return { ...summary(1, 'Evento encerrado real'), comments: ['Texto privado'], audience: { gender: 'Dado privado' } };
+      return { ...summary(1, 'Evento encerrado real'), unrelated: ['Texto privado', 'Dado privado'] };
     } } }),
   });
   try {
     await flush(h);
     for (const label of ['Evento encerrado real', 'Duração programada', '2 h 0 min', 'Evento sem participações',
-      'Sem atendimentos concluídos.', 'Sem avaliações', 'Sem dados', 'Visualização pendente de aprovação da política de privacidade.', 'Faixa etária', 'Gênero',
+      'Sem atendimentos concluídos.', 'Sem avaliações', 'Sem dados', 'Sem comentários.', 'Faixa etária', 'Gênero',
       '1 estrela', '2 estrelas', '3 estrelas', '4 estrelas', '5 estrelas']) assert.ok(visible(h, label), label);
     for (const label of ['Texto privado', 'Dado privado', 'Exportar', 'Abrir BI completo', closedAt]) assert.ok(!visible(h, label), label);
     assert.ok(visible(h, 'Tempo até a última experiência concluída'));
     assert.ok(visible(h, 'Indicador A · 0 participações elegíveis'));
+    assert.ok(!h.nodes.some(node => node.type === 'Pressable' &&
+      ['Atualizar resumo', 'Atualizando resumo...'].includes(node.props.accessibilityLabel)));
+    assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
+    assert.ok(h.nodes.some(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO'));
     assert.equal(h.exports.scheduledDuration(14 * 86400), '14 dias');
     assert.equal(h.exports.scheduledDuration(86400 + 2 * 3600 + 3 * 60 + 4), '1 dia 2 h 3 min 4 s');
     assert.equal(h.exports.scheduledDuration(7200), '2 h 0 min');
@@ -142,6 +146,18 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
     assert.equal(tab.props.accessibilityState.selected, true);
     h.press('Voltar ao Histórico');
     assert.equal(h.navigationCalls.at(-1).type, 'back');
+  } finally { h.unmount(); }
+});
+
+test('ADMIN-10.1 ocultar indicador no resumo preserva o padrão do cabeçalho compartilhado', () => {
+  const h = createHarness('screens/admin/components/AdminLiveScreen.js', {
+    props: { title: 'Cabeçalho', historyHeader: true }, authContext: verifiedAdminAuth(),
+  });
+  try {
+    assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
+    h.setProps({ title: 'Cabeçalho', historyHeader: true, hideAdminBadge: true });
+    assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
+    assert.ok(h.nodes.some(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO'));
   } finally { h.unmount(); }
 });
 
@@ -156,7 +172,9 @@ test('ADMIN-10 atualização mantém dados na falha de rede e limpa após 403 ou
   try {
     await flush(h);
     outcome = new Error('rede');
-    h.press('Atualizar resumo'); await flush(h);
+    const scroll = h.nodes.find(node => node.type === 'ScrollView');
+    assert.ok(scroll.props.refreshControl?.props.onRefresh);
+    h.act(() => scroll.props.refreshControl.props.onRefresh()); await flush(h);
     assert.ok(visible(h, 'Dados desatualizados') && visible(h, 'Arena presente'));
     outcome = { status: 403 };
     h.press('Tentar novamente'); await flush(h);
@@ -192,4 +210,23 @@ for (const change of ['conta', 'evento', 'desmontagem']) test(`ADMIN-10 resumo i
   } finally {
     try { h.unmount(); } finally { old.resolve(summary(1, 'Resumo antigo')); }
   }
+});
+
+test('ADMIN-10.1 resumo mostra comentário como texto, primeiro envio e dimensões independentes', async () => {
+  const comment = '<script>texto simples</script> ' + 'Comentário longo. '.repeat(80);
+  const data = summary(1, 'Evento com comentários');
+  data.comments = [{ comment, rating: 4, submittedAt: closedAt }];
+  data.audience.age = { available: false, reason: 'NO_HISTORY' };
+  data.audience.gender = { available: true, items: [{ category: 'Outro', label: 'Outro', count: 1, percent: 100 },
+    { category: 'Feminino', label: 'Feminino', count: 0, percent: 0 }] };
+  const h = createHarness('screens/admin/AdminHistorySummaryScreen.js', { props: { route: { params: { eventId: id(1) } } },
+    authContext: verifiedAdminAuth({ httpClient: { get: async () => data } }) });
+  try {
+    await flush(h);
+    const text = h.nodes.find(node => node.type === 'Text' && textOf(node) === comment);
+    assert.ok(text);assert.equal(text.props.selectable, true);
+    assert.ok(visible(h, 'Primeiro envio:') && visible(h, '4 / 5'));
+    assert.ok(visible(h, 'Indisponível por falta de histórico adequado.') && visible(h, 'Outro: 1') && visible(h, '100.0%') && visible(h, 'Feminino: 0'));
+    assert.ok(!visible(h, 'Ver tudo') && !visible(h, 'Jogos selecionados'));
+  } finally { h.unmount(); }
 });

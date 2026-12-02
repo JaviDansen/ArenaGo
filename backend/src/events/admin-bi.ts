@@ -1,3 +1,5 @@
+export { suppressAudienceDimension } from './admin-audience';
+import { audienceSchema, suppressAudienceDimension } from './admin-audience';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -10,7 +12,7 @@ export const eventBiSchema = z.object({
   ranking: z.array(z.object({ id: z.string().uuid(), name: z.string(), completed: count, percent: z.number().min(0).max(100) })),
   ratings: z.object({ count, mean: z.number().min(1).max(5).nullable(), distribution: z.array(z.object({ stars: z.number().int().min(1).max(5), count, percent: z.number().min(0).max(100) })).length(5) }),
   durationA: duration, durationB: duration,
-  audience: z.object({ available: z.literal(false), reason: z.literal('PRIVACY_POLICY_PENDING') }),
+  audience: audienceSchema,
 });
 
 /** Independent aggregates prevent fan-out across participations, sessions and evaluations. */
@@ -43,14 +45,6 @@ export function eventBiQuery(eventId: string) {
     'durationA',jsonb_build_object('meanSeconds',(SELECT avg(seconds) FROM a),'population',(SELECT count(*) FROM a)),
     'durationB',jsonb_build_object('meanSeconds',(SELECT avg(seconds) FROM b),'population',(SELECT count(*) FROM b))
   ) AS metrics`;
-}
-
-/** Synthetic preparation only. Suppress the entire dimension if any cell/complement is small.
- * No denominator, suppressed category or partial breakdown leaves this boundary. */
-export function suppressAudienceDimension(counts: ReadonlyMap<string, number>, denominator: number) {
-  if (!Number.isSafeInteger(denominator) || denominator < 20 || !counts.size
-      || [...counts.values()].some(n => !Number.isSafeInteger(n) || n < 10 || denominator - n < 10)) return null;
-  return [...counts].map(([category, n]) => ({ category, percent: n * 100 / denominator }));
 }
 
 type AudienceSnapshot = { userId: string; participationId: string; enteredAt: string | null;

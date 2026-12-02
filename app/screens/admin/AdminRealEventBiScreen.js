@@ -1,3 +1,4 @@
+import AdminAudience from './components/AdminAudience';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminNotice from './components/AdminNotice';
@@ -35,7 +36,7 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected}) 
         {[[data.durationA,'Até a última experiência concluída'],[data.durationB,'Até a saída voluntária']].map(([metric,label])=><View key={label} style={styles.duration}>
           <Text style={s.body}>{label}</Text><Text style={styles.durationValue}>{formatBiDuration(metric.meanSeconds)}</Text><Text style={s.body}>{metric.population} participações elegíveis</Text></View>)}
       </View></View>
-      <AdminNotice title="Perfil do público indisponível" message="Divulgação de dados demográficos aguardando autorização e política de privacidade." />
+      <AdminAudience audience={data.audience} />
       <Text style={s.body}>Última consulta: {formatAdminDate(data.observedAt,data.event.timezone)}</Text>
     </>}
   </AdminLiveScreen>;

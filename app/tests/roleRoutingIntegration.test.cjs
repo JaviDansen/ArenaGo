@@ -137,7 +137,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       }
       if (control.realAdmin && (target.startsWith('screens/admin/') || target === 'data/adminDemoData' ||
         ['services/adminEventsService', 'services/adminEventSetupService', 'services/adminEventOperationService',
-          'services/adminHistoryService', 'services/adminBiService'].includes(target))) {
+          'services/adminHistoryService', 'services/adminBiService', 'services/adminAudienceService'].includes(target))) {
         return load(`${target}.js`);
       }
       if (control.realStaff && ['screens/staff/StaffEventsNavigator', 'services/staffEventsService',
@@ -1345,7 +1345,7 @@ test('ADMIN-10 a aba Histórico abre o resumo real na pilha Admin e retorna à a
         return { event: { ...event, scheduledDurationSeconds: 7200, closedEarly: false }, observedAt: closedAt,
           overview: { participations: 1, completed: 0 }, ranking: [],
           ratings: { count: 0, mean: null, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: 0, percent: 0 })) },
-          durationA: { meanSeconds: null, population: 0 } };
+          durationA: { meanSeconds: null, population: 0 }, comments: [], audience: { age: {available:false,reason:'NO_HISTORY'}, gender: {available:false,reason:'NO_HISTORY'} } };
       }
       return undefined;
     } } });
@@ -1356,7 +1356,9 @@ test('ADMIN-10 a aba Histórico abre o resumo real na pilha Admin e retorna à a
     assert.ok(app.hasText(event.name));
     await app.press('Ver resumo');
     assert.equal(app.activeRoute(), 'AdminHistorySummary');
-    assert.ok(app.hasText('Visualização pendente de aprovação da política de privacidade.'));
+    await app.act(async () => { await new Promise(resolve => setImmediate(resolve)); });
+    assert.equal(seen.filter(route => route === summaryPath).length, 1);
+    assert.ok(app.hasText('Sem comentários.'));
     await app.press('Voltar ao Histórico');
     assert.equal(app.activeRoute(), 'Histórico');
     assert.equal(app.buttonProps('Histórico').accessibilityState.selected, true);

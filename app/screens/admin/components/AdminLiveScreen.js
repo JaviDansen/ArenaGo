@@ -7,7 +7,7 @@ import { AdminIcon, liveColors as c } from './AdminLiveUI';
 import AdminBottomBar from './AdminBottomBar';
 
 export default function AdminLiveScreen({ title, subtitle, eyebrow = 'ÁREA ADMINISTRATIVA', navigation, mode = 'detail', backLabel = 'Voltar', onBack, backDisabled = false,
-  bottomSafeArea = false, showTabs = false, activeTab = 'Home', refreshControl, historyHeader = false, titleAccessory, children }) {
+  bottomSafeArea = false, showTabs = false, activeTab = 'Home', refreshControl, historyHeader = false, hideAdminBadge = false, titleAccessory, children }) {
   const auth = useAuth();
   const owner = adminReadOwner(auth), live = useRef(auth), mounted = useRef(true);
   live.current = auth;
@@ -30,7 +30,7 @@ export default function AdminLiveScreen({ title, subtitle, eyebrow = 'ÁREA ADMI
     <View style={styles.header}>
       {historyHeader ? <>
         {brand}
-        {mode !== 'tab' && <View style={styles.adminBadge}><AdminIcon name="shield" size={18} />
+        {mode !== 'tab' && !hideAdminBadge && <View style={styles.adminBadge}><AdminIcon name="shield" size={18} />
           <Text style={styles.adminBadgeText}>ADMIN</Text></View>}
       </> : <>
         {mode === 'tab' ? <View /> : mode === 'home' ? <Pressable accessibilityRole="button" accessibilityLabel="Sair da conta"

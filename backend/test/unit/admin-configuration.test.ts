@@ -155,16 +155,16 @@ test('ADMIN-09 BI inclui evento vazio, fase oficial e snapshot de leitura consis
   const bi={overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],
     ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},durationA:{meanSeconds:null,population:0},durationB:{meanSeconds:null,population:0}};
   const f=readFixture({bi});const result=await f.service.bi(actor,eventId);
-  assert.equal(result.event.id,eventId);assert.equal(result.event.effectivePhase,'open');assert.equal(result.audience.available,false);
+  assert.equal(result.event.id,eventId);assert.equal(result.event.effectivePhase,'open');assert.equal(result.audience.age.available,false);
   assert.equal(f.queries[0].text,'begin isolation level repeatable read read only');
-  assert.equal(f.queries.at(-1)?.text,'commit');assert.equal(f.queries.length,5);
+  assert.equal(f.queries.at(-1)?.text,'commit');assert.equal(f.queries.length,6);
   await assert.rejects(readFixture({absent:true}).service.bi(actor,eventId),{kind:'resource_not_found'});
 });
 const experience={id:experienceId,eventId,name:"Experiência",queueAcceptingEntries:true,lastQueueOrder:"9007199254740993",createdAt:at,updatedAt:at};
 const station={id:stationId,experienceId,label:"Estação",availability:"available",pendingServiceSessionId:null,createdAt:at,updatedAt:at};
 type ReadOptions={active?:boolean;admin?:boolean;valid?:boolean;revoked?:boolean;expired?:boolean;secondFactor?:boolean;emailVerified?:boolean;
   absent?:boolean;events?:ConfigurationRow[];experiences?:typeof experience[];stations?:typeof station[];staff?:object[];
-  operation?:object; failOperation?:boolean; bi?:object; history?:object[]; summary?:object};
+  operation?:object; failOperation?:boolean; bi?:object; audience?:object[]; comments?:object[]; history?:object[]; summary?:object};
 function readFixture(options:ReadOptions={}){
   const queries:Array<{text:string;params:unknown[]}>=[];
   const database=drizzle({async query(config:{text:string},params:unknown[]=[]){
@@ -181,6 +181,8 @@ function readFixture(options:ReadOptions={}){
     if(text.startsWith('SELECT id,event_id'))return {rows:options.experiences??[experience]};
     if(text.startsWith('SELECT s.id,s.experience_id'))return {rows:options.stations??[station]};
     if(text.includes('FROM user_roles r JOIN users u'))return {rows:options.staff??[]};
+    if(text.startsWith('WITH first_entry AS'))return {rows:options.audience??[]};
+    if(text.startsWith('SELECT v.comment'))return {rows:options.comments??[]};
     if(text.startsWith('WITH people AS'))return {rows:[{metrics:options.bi}]};
     if(text.startsWith('WITH page AS MATERIALIZED'))return {rows:options.history??[]};
     if(text.includes('AS "scheduledDurationSeconds"'))return {rows:options.summary?[options.summary]:[]};
@@ -217,14 +219,16 @@ test('ADMIN-10 resumo reaproveita métricas do BI e mantém privados campos alhe
   const bi={overview:{participations:3,arenaEntries:2,completed:1,absent:1},ranking:[{id:experienceId,name:'Experiência',completed:1,percent:100}],
     ratings:{count:1,mean:5,distribution:[1,2,3,4,5].map(stars=>({stars,count:Number(stars===5),percent:stars===5?100:0})),comments:['PRIVADO']},
     durationA:{meanSeconds:600,population:1},durationB:{meanSeconds:1200,population:2},audience:{gender:'PRIVADO'}};
-  const f=readFixture({summary:identification,bi});
+  const comments=[{comment:'Texto atual <b>simples</b>',rating:5,submittedAt:at}];
+  const f=readFixture({summary:identification,bi,comments});
   const result=await f.service.summary(actor,eventId);
   assert.deepEqual(result.overview,{participations:3,completed:1});
   assert.deepEqual(result.durationA,bi.durationA);
   assert.deepEqual(result.ranking,bi.ranking);
   assert.equal(result.ratings.mean,5);
   assert.equal(result.event.closedEarly,true);
-  for(const key of ['durationB','audience']) assert.equal(Object.hasOwn(result,key),false);
+  assert.deepEqual(result.comments,comments);assert.equal(result.audience.age.available,false);
+  for(const key of ['durationB']) assert.equal(Object.hasOwn(result,key),false);
   assert.ok(!JSON.stringify(result).includes('PRIVADO'));
   assert.equal(f.queries[0].text,'begin isolation level repeatable read read only');
   assert.deepEqual(f.queries[2].params,[eventId]);

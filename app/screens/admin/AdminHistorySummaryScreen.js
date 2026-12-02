@@ -1,3 +1,4 @@
+import AdminAudience from './components/AdminAudience';
 import { useMemo } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { formatAdminDate } from '../../services/adminEventsService';
@@ -42,7 +43,7 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
   ];
   return <AdminLiveScreen title={event?.name ?? 'Resumo do evento'} eyebrow={event ? 'EVENTO ENCERRADO' : 'HISTÓRICO'}
     subtitle={event ? 'Resumo do evento' : undefined} titleAccessory={event ? <HistoryBadge /> : undefined}
-    navigation={navigation} backLabel="Voltar ao Histórico" onBack={() => navigation.goBack()} showTabs activeTab="Histórico" historyHeader
+    navigation={navigation} backLabel="Voltar ao Histórico" onBack={() => navigation.goBack()} showTabs activeTab="Histórico" historyHeader hideAdminBadge
     refreshControl={<RefreshControl refreshing={Boolean(state.refreshing)} onRefresh={state.refresh} tintColor={c.accent} />}>
     {state.pending && <AdminNotice title="Carregando resumo..." />}
     {state.error && <AdminNotice tone="error" title={state.stale ? 'Dados desatualizados' : 'Resumo indisponível'} message={state.error}>
@@ -81,20 +82,15 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
       <AdminBiRatings ratings={data.ratings} compact />
       <View style={hs.panel}>
         <HistoryHeading icon="comment">Comentários</HistoryHeading>
-        <Text style={hs.copy}>Visualização pendente de aprovação da política de privacidade.</Text>
+        {data.comments.length === 0 ? <Text style={hs.copy}>Sem comentários.</Text> : data.comments.map((row, index) =>
+          <View key={index} style={[hs.tile, { marginTop: 8, padding: 12, gap: 6 }]}>
+            <Text style={hs.title}>{row.rating} / 5</Text>
+            <Text style={hs.copy}>Primeiro envio: {formatAdminDate(row.submittedAt, event.timezone)}</Text>
+            <Text selectable style={hs.copy}>{row.comment}</Text>
+          </View>)}
       </View>
-      <View style={hs.panel}>
-        <HistoryHeading icon="users">Perfil do público indisponível</HistoryHeading>
-        <View style={styles.grid}>
-          <View style={[hs.tile, styles.audience]}><Text style={hs.title}>Faixa etária</Text>
-            <Text style={hs.copy}>Indisponível por falta de histórico adequado.</Text></View>
-          <View style={[hs.tile, styles.audience]}><Text style={hs.title}>Gênero</Text>
-            <Text style={hs.copy}>Divulgação pendente de aprovação da política de privacidade.</Text></View>
-        </View>
-      </View>
+      <AdminAudience audience={data.audience} games={false} />
     </>}
-    <AdminButton label={state.refreshing ? 'Atualizando resumo...' : 'Atualizar resumo'}
-      variant="ghost" compact disabled={Boolean(state.pending || state.refreshing)} onPress={state.refresh} />
   </AdminLiveScreen>;
 }
 
