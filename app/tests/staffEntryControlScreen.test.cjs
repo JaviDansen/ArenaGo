@@ -129,6 +129,28 @@ test('HOMOL-04: chamada externa usa violeta aprovado e preserva acessibilidade e
   assert.equal(calls, 1, 'callback preservado somente para a ação habilitada');
 });
 
+test('STAFF-06: EntryCurrentCallCard aplica timeZone oficial do evento quando informado e preserva fallback padrão', () => {
+  const textsOf = (node) => {
+    if (node == null || typeof node === 'boolean') return [];
+    if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+    if (Array.isArray(node)) return node.flatMap(textsOf);
+    if (typeof node === 'object') return textsOf(node.props?.children);
+    return [];
+  };
+  const pendingCall = { id: CALL_1, displayName: 'Lucas Ferreira', calledAt: '2026-11-19T15:05:00.000Z' };
+  const utcCard = pureEntrySections.EntryCurrentCallCard({
+    pendingCall, canCall: false, canConfirm: true, canMarkAbsent: true, canRemove: true,
+    disabled: false, hasWaiting: false, externalQueueEnabled: true, timeZone: 'UTC',
+  });
+  assert.ok(textsOf(utcCard).includes('Chamado às 15:05'));
+
+  const spCard = pureEntrySections.EntryCurrentCallCard({
+    pendingCall, canCall: false, canConfirm: true, canMarkAbsent: true, canRemove: true,
+    disabled: false, hasWaiting: false, externalQueueEnabled: true, timeZone: 'America/Sao_Paulo',
+  });
+  assert.ok(textsOf(spCard).includes('Chamado às 12:05'));
+});
+
 // ============================================================================
 // 2. Harness real React + React Test Renderer para StaffEntryControlRealScreen
 // ============================================================================

@@ -94,6 +94,34 @@ test('STAFF-02: formatElapsedSinceCall formata MM:SS, HH:MM:SS e usa fallback se
   check(null, baseMs, { label: 'Chamada pendente', live: false });
 });
 
+test('STAFF-06: StationConfirmModal exibe o participante alvo observado para complete/absent/remove_called e omite quando ausente', () => {
+  const textsOf = (node) => {
+    if (node == null || typeof node === 'boolean') return [];
+    if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+    if (Array.isArray(node)) return node.flatMap(textsOf);
+    if (typeof node === 'object') return textsOf(node.props?.children);
+    return [];
+  };
+  for (const kind of ['complete', 'absent', 'remove_called']) {
+    const modal = pureSections.StationConfirmModal({
+      visible: true,
+      dialog: { action: { kind }, observed: { pending: { displayName: 'Ana Clara Silva' } } },
+      onConfirm: () => {},
+      onCancel: () => {},
+    });
+    const out = textsOf(modal);
+    assert.ok(out.includes('Participante selecionado'), `${kind}: deve exibir rótulo do participante alvo`);
+    assert.ok(out.includes('Ana Clara Silva'), `${kind}: deve exibir nome do participante alvo`);
+  }
+  const withoutTarget = pureSections.StationConfirmModal({
+    visible: true,
+    dialog: { action: { kind: 'call' }, observed: { pending: { displayName: 'Ana Clara Silva' } } },
+    onConfirm: () => {},
+    onCancel: () => {},
+  });
+  assert.equal(textsOf(withoutTarget).includes('Participante selecionado'), false);
+});
+
 // ============================================================================
 // 2. Harness real React + React Test Renderer para StaffStationOperationalScreen
 // ============================================================================

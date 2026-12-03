@@ -176,8 +176,11 @@ export function EntryCurrentCallCard({
   onMarkAbsent,
   onRemoveFromQueue,
   getNow,
+  timeZone = null,
 }) {
-  const timestampLabel = pendingCall ? formatEntryCallTimestamp(pendingCall.calledAt) : null;
+  const timestampLabel = pendingCall
+    ? formatEntryCallTimestamp(pendingCall.calledAt, timeZone ? { timeZone } : {})
+    : null;
   const showConfirmUnavailableNote = Boolean(
     pendingCall && !disabled && !canConfirm && (canMarkAbsent || canRemove),
   );

@@ -581,6 +581,7 @@ export default function StaffEntryControlRealScreen({
             onMarkAbsent={() => open({ kind: 'absent', callId: data.pendingCall.id }, data.pendingCall.displayName)}
             onRemoveFromQueue={() => open({ kind: 'remove', callId: data.pendingCall.id }, data.pendingCall.displayName)}
             getNow={getNow}
+            timeZone={event?.timezone}
           />
 
           <EntryQueueListCard
