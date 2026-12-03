@@ -8,11 +8,13 @@ export function parseStaffEvents(body) {
   return body.events.map((event) => {
     if (!event || typeof event.id !== 'string' || !UUID.test(event.id) || ids.has(event.id.toLowerCase()) ||
         typeof event.name !== 'string' || !event.name.trim() || !STATUSES.has(event.status) ||
-        (event.effectivePhase !== undefined && !PHASES.has(event.effectivePhase))) {
+        (event.effectivePhase !== undefined && !PHASES.has(event.effectivePhase)) ||
+        (event.timezone !== undefined && (typeof event.timezone !== 'string' || !event.timezone.trim()))) {
       throw new Error('Resposta inválida de eventos Staff.');
     }
     ids.add(event.id.toLowerCase());
     return { id: event.id, name: event.name, status: event.status,
+      ...(event.timezone === undefined ? {} : { timezone: event.timezone.trim() }),
       ...(event.effectivePhase === undefined ? {} : { effectivePhase: event.effectivePhase }) };
   });
 }

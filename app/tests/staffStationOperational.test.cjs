@@ -120,6 +120,16 @@ test('STAFF-06: StationConfirmModal exibe o participante alvo observado para com
     onCancel: () => {},
   });
   assert.equal(textsOf(withoutTarget).includes('Participante selecionado'), false);
+
+  for (const missingDisplayName of [undefined, null, '']) {
+    const withoutName = pureSections.StationConfirmModal({
+      visible: true,
+      dialog: { action: { kind: 'complete' }, observed: { pending: { displayName: missingDisplayName } } },
+      onConfirm: () => {},
+      onCancel: () => {},
+    });
+    assert.equal(textsOf(withoutName).includes('Participante selecionado'), false);
+  }
 });
 
 // ============================================================================
@@ -2822,3 +2832,141 @@ for (const mode of ['same', 'resolved', 'replaced', 'transient', '401', '403', '
     } finally { h.dispose(); }
   });
 }
+
+test('AUD06-03: StationConfirmModal exibe nome selecionado na tela real para complete/absent/remove_called, invalida sem trocar nome em resolução concorrente e bloqueia em verifying', { skip }, async () => {
+  const SESS_2 = '88888888-8888-4888-8888-888888888882';
+  const modalTexts = (h) => {
+    const visibleModals = h.modals().filter((m) => m.props.visible);
+    if (!visibleModals.length) return [];
+    return visibleModals.flatMap((m) =>
+      m.findAllByType('Text').map((t) => {
+        const c = t.props.children;
+        return Array.isArray(c) ? c.join('') : String(c ?? '');
+      }));
+  };
+  const stateWithPending = (pending) => ({
+    eventId: EV_A,
+    experienceId: EXP_1,
+    stationId: ST_1,
+    availability: 'available',
+    canCall: !pending,
+    waitingCount: pending ? 0 : 1,
+    waiting: pending ? [] : [{ queueEntryId: ENTRY_1, displayName: 'Visitante', position: 1 }],
+    pending,
+  });
+  const pendingAna = {
+    serviceSessionId: SESS_1,
+    queueEntryId: ENTRY_1,
+    displayName: 'Ana Clara',
+    calledAt: '2026-11-19T15:00:00.000Z',
+  };
+  const pendingCarlos = {
+    serviceSessionId: SESS_2,
+    queueEntryId: ENTRY_2,
+    displayName: 'Carlos Eduardo',
+    calledAt: '2026-11-19T15:01:00.000Z',
+  };
+
+  // 1) Abertura pela tela real StaffStationOperationalScreen para complete, absent e remove_called
+  {
+    let currentPending = pendingAna;
+    const h = createStationHarness({
+      initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 },
+      onGet: async () => stateWithPending(currentPending),
+      onPost: async () => { throw new Error('POST inesperado'); },
+    });
+    try {
+      await h.mount();
+      for (const buttonLabel of ['Concluir experiência', 'Marcar ausência', 'Remover da fila']) {
+        await h.press(buttonLabel);
+        assert.equal(h.modals().some((m) => m.props.visible), true);
+        const texts = modalTexts(h);
+        assert.ok(texts.includes('Participante selecionado'), `${buttonLabel}: modal deve mostrar rótulo`);
+        assert.ok(texts.includes('Ana Clara'), `${buttonLabel}: modal deve mostrar nome selecionado`);
+        await h.press('CANCELAR OPERAÇÃO');
+        assert.equal(h.modals().some((m) => m.props.visible), false);
+      }
+
+      // Sem chamada pendente: tela volta a exibir "Chamar próximo" e nenhum modal de participante fica aberto
+      currentPending = null;
+      await h.rerender({
+        station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
+      });
+      assert.equal(h.hasButton('Chamar próximo'), true);
+      assert.equal(h.modals().some((m) => m.props.visible), false);
+    } finally {
+      h.dispose();
+    }
+  }
+
+  // 2) Modal sem nome utilizável na tela real (displayName vazio não renderiza caixa Participante selecionado)
+  {
+    const h = createStationHarness({
+      initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 },
+      onGet: async () => stateWithPending({ ...pendingAna, displayName: '' }),
+      onPost: async () => { throw new Error('POST inesperado'); },
+    });
+    try {
+      await h.mount();
+      await h.press('Concluir experiência');
+      assert.equal(h.modals().some((m) => m.props.visible), true);
+      assert.equal(modalTexts(h).includes('Participante selecionado'), false);
+    } finally {
+      h.dispose();
+    }
+  }
+
+  // 3) Resolução concorrente com nova chamada subsequente + bloqueio de confirmação durante verifying
+  {
+    const verification = deferred();
+    const verificationStarted = deferred();
+    let holdVerification = false;
+    let posts = 0;
+    const h = createStationHarness({
+      initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 },
+      onGet: async (url) => {
+        if (url.endsWith('/operational-state')) {
+          if (holdVerification) {
+            verificationStarted.resolve();
+            return verification.promise;
+          }
+          return stateWithPending(pendingAna);
+        }
+        return { eventId: EV_A, stations: [] };
+      },
+      onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
+    });
+    try {
+      await h.mount();
+      await h.press('Concluir experiência');
+      assert.ok(modalTexts(h).includes('Ana Clara'));
+      const staleConfirm = h.handler('CONFIRMAR OPERAÇÃO');
+
+      // Painel diverge para SESS_2 (Carlos Eduardo): entra em verifying preservando modal travado com Ana Clara
+      holdVerification = true;
+      await h.rerender({
+        station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_2 },
+      });
+      await waitForSignal(verificationStarted, 'revalidação verifying com modal aberto');
+      assert.equal(h.modals().some((m) => m.props.visible), true);
+      assert.equal(h.isDisabled('CONFIRMAR OPERAÇÃO'), true);
+      const verifyingTexts = modalTexts(h);
+      assert.ok(verifyingTexts.includes('Ana Clara'));
+      assert.equal(verifyingTexts.includes('Carlos Eduardo'), false);
+      await h.act(async () => { await staleConfirm?.(); });
+      assert.equal(posts, 0);
+
+      // Leitura oficial confirma substituição por Carlos Eduardo -> modal é invalidado e fechado, nunca exibe Carlos Eduardo no modal
+      await h.act(async () => {
+        verification.resolve(stateWithPending(pendingCarlos));
+      });
+      assert.equal(h.modals().some((m) => m.props.visible), false);
+      assert.equal(modalTexts(h).includes('Carlos Eduardo'), false);
+      assert.ok(h.hasText('Carlos Eduardo'));
+      await h.act(async () => { await staleConfirm?.(); });
+      assert.equal(posts, 0);
+    } finally {
+      h.dispose();
+    }
+  }
+});

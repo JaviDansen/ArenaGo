@@ -1,24 +1,26 @@
-# ArenaGo — STAFF-06 | Padronização Final e Homologação Física
+# ArenaGo — STAFF-06 | Padronização Final, Auditoria Técnica R1 e Homologação Física
 
 ## 1. Objetivo e Escopo
 
-Consolidar o acabamento visual e de usabilidade do módulo Staff, organizar e validar as homologações complementares (em especial **HOMOL-02** em SQL real, revogação de acesso, retomada do aplicativo e perda/recuperação de conexão) e preparar a versão final para homologação física em dispositivo instalado visando a apresentação na **UNDB em 04/12/2026** (marco candidato em **02/12/2026**).
+Consolidar o acabamento visual e de usabilidade do módulo Staff, corrigir integralmente os seis achados da **Auditoria Técnica Independente R1** (`AUD06-01` a `AUD06-06`), documentar com precisão o procedimento seguro da **HOMOL-02** em PostgreSQL real, individualizar os cenários críticos na matriz de homologação e preparar a versão candidata para homologação física visando a apresentação na **UNDB em 04/12/2026**.
 
-Fora de escopo: reconstrução do módulo Staff, criação de novas regras de negócio, alterações em Admin ou Participante (`PARTICIPANTE-02`), implementação de transporte push/FCM/APNs/workers/outbox, `HOMOL-05` definitiva, arquitetura `C2` ou declarações de prontidão para produção.
+Fora de escopo: reconstrução do módulo Staff, criação de novas regras de negócio, criação de colunas/tabelas/migrations de banco, alterações em Admin ou Participante (`PARTICIPANTE-02`), implementação de transporte push/FCM/APNs/workers/outbox em `StaffCallPublisher`, alteração em `test-db-guard.ts`, `HOMOL-05` definitiva, arquitetura `C2` ou declarações de prontidão para produção.
 
 ---
 
-## 2. Estado Inicial do Repositório
+## 2. Estado Auditado e Linhagem no Repositório
 
-- **Branch de trabalho:** `feature/staff-06-homologacao`, criada a partir de `origin/develop`.
-- **Commit-base confirmado em `origin/develop`:** `86d58afa7343de9c43187f8bc1f2f2588f6a323f` (`merge: integra STAFF-05 da develop na branch administrativa`).
-- **Relação com a base de referência (`af76cd3b9737d3334ba49892774f1d76c9f9ff69`):**
-  - `210cd019c4da75e0579c66bf346512889538a1e4`: encerramento funcional STAFF-05.
-  - `bb5501d3929a8c072e5fe67b4e8dfeeb259add8c`: encerramento documental STAFF-05.
-  - `ba7c9916d2d73c1183cc252ab5c7b6b2ac9e0dca`: `STAFF-PUSH-BRIDGE` (`StaffCallPublisher` no-op).
-  - `af76cd3b9737d3334ba49892774f1d76c9f9ff69`: merge definitivo da STAFF-05 + bridge na `develop` (também integrado na `feature/heliom-participante-ux`).
-  - `757eb77` e `86d58af`: integrações administrativas subsequentes (`ADMIN-10.1`, perfil agregado do público) sem alteração no módulo Staff.
-- **Working tree na criação da branch:** limpo.
+- **Branch de trabalho:** `feature/staff-06-homologacao`.
+- **Commit inicial auditado na R1:** `d206e2c804d06326e1731300936cbdd21017a723` (entrega inicial da STAFF-06).
+- **Base confirmada em `develop`:** `86d58afa7343de9c43187f8bc1f2f2588f6a323f` (`merge: integra STAFF-05 da develop na branch administrativa`).
+- **Histórico de referência na `develop`:**
+  - `210cd019c4da75e0579c66bf346512889538a1e4`: encerramento funcional `STAFF-05`.
+  - `bb5501d3929a8c072e5fe67b4e8dfeeb259add8c`: encerramento documental `STAFF-05`.
+  - `ba7c9916d2d73c1183cc252ab5c7b6b2ac9e0dca`: `STAFF-PUSH-BRIDGE` (`StaffCallPublisher` no-op integrada).
+  - `af76cd3b9737d3334ba49892774f1d76c9f9ff69`: merge definitivo da `STAFF-05` + bridge na `develop`.
+- **Evidências no repositório:**
+  - [qa-evidence/STAFF-06-changes.diff](../qa-evidence/STAFF-06-changes.diff): preservada **intacta** (entrega inicial da STAFF-06).
+  - [qa-evidence/STAFF-06-audit-R1.diff](../qa-evidence/STAFF-06-audit-R1.diff): patch incremental da Auditoria R1 gerado a partir de `d206e2c804d06326e1731300936cbdd21017a723` (excluindo a si próprio).
 
 ---
 
@@ -29,128 +31,217 @@ Fora de escopo: reconstrução do módulo Staff, criação de novas regras de ne
 - [STAFF_04_SINCRONIZACAO_FEEDBACK_SEGURO.md](./STAFF_04_SINCRONIZACAO_FEEDBACK_SEGURO.md)
 - [STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md](./STAFF_05_CONCORRENCIA_REGRAS_OPERACIONAIS_CRITICAS.md)
 - [STAFF_PUSH_BRIDGE_IMPLEMENTACAO.md](./STAFF_PUSH_BRIDGE_IMPLEMENTACAO.md)
-- Telas/componentes Staff reais: [StaffEventsNavigator.js](../app/screens/staff/StaffEventsNavigator.js), [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js), [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js), [StaffStationSections.js](../app/screens/staff/components/StaffStationSections.js), [StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js), [StaffSyncFeedback.js](../app/screens/staff/components/StaffSyncFeedback.js), [app/app.json](../app/app.json) e [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts).
+- Backend Staff: [staff-queries.service.ts](../backend/src/events/staff-queries.service.ts), [staff-queries.controller.ts](../backend/src/events/staff-queries.controller.ts), [admin-configuration.projection.ts](../backend/src/events/admin-configuration.projection.ts), [staff-queries.test.ts](../backend/test/unit/staff-queries.test.ts), [staff-queries-http.test.ts](../backend/test/unit/staff-queries-http.test.ts), [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts) e [test-db-guard.ts](../backend/test/integration/test-db-guard.ts).
+- App Staff: [staffEventsService.js](../app/services/staffEventsService.js), [StaffEventsNavigator.js](../app/screens/staff/StaffEventsNavigator.js), [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js), [StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js), [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js), [StaffStationSections.js](../app/screens/staff/components/StaffStationSections.js), [app/app.json](../app/app.json), [staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs), [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs) e [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs).
 
 ---
 
-## 4. Inspeção do Bloco A — Acabamento Visual e Usabilidade
+## 4. Acabamento Visual e Correções Técnicas (`AUD06-01`, `AUD06-02`, `AUD06-03`)
 
-### Problemas concretos encontrados
+### 4.1. `AUD06-01` — Integração real de `events.timezone` de ponta a ponta
 
-1. **`StationConfirmModal` sem nome do participante alvo ([StaffStationSections.js](../app/screens/staff/components/StaffStationSections.js)):** enquanto `EntryConfirmModal` ([StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js)) apresenta claramente `Participante selecionado` e o `displayName` antes de confirmar entrada/ausência/remoção, `StationConfirmModal` exibia apenas título e texto genérico ao confirmar `Concluir experiência?`, `Marcar ausência?` ou `Remover da fila?`. Em aparelhos reais ou listas dinâmicas, mostrar explicitamente o participante alvo dentro do modal reduz erro humano sem alterar contratos.
-2. **Prop `timeZone` ausente no cartão da chamada externa ([StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js) e [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js)):** `formatEntryCallTimestamp` já suporta `{ timeZone }`, mas `EntryCurrentCallCard` a invocava sem passar o fuso do evento caso presente.
+- **Problema identificado na auditoria:** `StaffEntryControlRealScreen` já repassava `event?.timezone` para `EntryCurrentCallCard`, porém `GET /api/v1/staff/events` não expunha `timezone` e `parseStaffEvents` descartava quaisquer campos além de `id`, `name`, `status` e `effectivePhase`.
+- **Correção aplicada (estritamente aditiva e sem migrations):**
+  - **Backend ([staff-queries.service.ts](../backend/src/events/staff-queries.service.ts) e [staff-queries.controller.ts](../backend/src/events/staff-queries.controller.ts)):** `listEvents` passou a selecionar `p.timezone` diretamente da projeção existente `configurationProjection(...)` (coluna `events.timezone` já validada no banco), retornando `{ id, name, timezone, status, effectivePhase }` com `Cache-Control: no-store`, preservando o isolamento de concessões e bloqueio de campos privados (`accessCode`, `userId`).
+  - **App ([staffEventsService.js](../app/services/staffEventsService.js)):** `parseStaffEvents` passou a preservar `timezone` quando presente (validando string não vazia com `trim()`) e manter compatibilidade retroativa caso o campo esteja ausente em cargas antigas.
+  - **Navegação e Tela ([StaffEventsNavigator.js](../app/screens/staff/StaffEventsNavigator.js) e [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js)):** confirmado que o objeto `event` completo é repassado do seletor/armazenamento até `StaffEntryControlRealScreen` e daí como `timeZone={event?.timezone}` para `EntryCurrentCallCard`.
 
-### Alterações planejadas e aplicadas
+### 4.2. `AUD06-02` — Fallback explícito e seguro de fuso horário + testes ponta a ponta
 
-- Em [StaffStationSections.js](../app/screens/staff/components/StaffStationSections.js): exibido o cartão interno `Participante selecionado` + `dialog.observed.pending.displayName` em `StationConfirmModal` para ações sobre chamada (`complete`, `absent`, `remove_called`), reutilizando exatamente os tokens visuais de `EntryConfirmModal`.
-- Em [StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js) e [StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js): adicionada prop opcional retrocompatível `timeZone` em `EntryCurrentCallCard`, repassando `event?.timezone` quando disponível para `formatEntryCallTimestamp`.
-- Nenhuma funcionalidade existente removida, nenhuma regra operacional modificada e nenhuma alteração em Admin, Participante (`PARTICIPANTE-02`), `StaffCallPublisher` ou backend.
+- **Problema identificado na auditoria:** quando `timeZone` não era informado ou falhava em `Intl.DateTimeFormat`, `formatEntryCallTimestamp` em [StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js) recorria silenciosamente a `date.getHours():date.getMinutes()` (horário local do aparelho), aparentando ser o horário oficial do evento.
+- **Correção aplicada:**
+  - Quando `options?.timeZone` é uma string IANA válida suportada por `Intl.DateTimeFormat`, formata `Chamado às HH:MM` nesse fuso oficial (ex.: `2026-11-19T15:05:00.000Z` em `America/Sao_Paulo` -> `Chamado às 12:05`; em `UTC` -> `Chamado às 15:05`).
+  - Quando `timeZone` está ausente, vazio ou inválido/não suportado, retorna **explicitamente** `Chamado às HH:MM (UTC)` via `getUTCHours()`/`getUTCMinutes()`, garantindo comportamento determinístico independente do fuso do dispositivo e nunca apresentando horário local como oficial.
+- **Cobertura de testes preparada (aguardando execução autorizada):**
+  - Backend unitário e HTTP ([staff-queries.test.ts](../backend/test/unit/staff-queries.test.ts), [staff-queries-http.test.ts](../backend/test/unit/staff-queries-http.test.ts)) e integração PostgreSQL ([staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts), linha 130).
+  - App descoberta/propagação ([staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs)): validação de `parseStaffEvents` (com `timezone`, sem `timezone`, rejeição de inválidos) e propagação de `timezone` via `StaffEventsNavigator` até a tela de Controle de Entrada.
+  - App Controle de Entrada ([staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs)): `15:05Z -> 12:05` (`America/Sao_Paulo`), `15:05` (`UTC`), `15:05 (UTC)` sem `timeZone` e com `timeZone` inválido, além de cenário completo com `StaffEntryControlRealScreen` recebendo `event` produzido por `parseStaffEvents`.
 
----
+### 4.3. `AUD06-03` — Cobertura comportamental de `StationConfirmModal` na tela real
 
-## 5. Bloco B — HOMOL-02 e Homologações Complementares
-
-### Situação da HOMOL-02 (contagem `waitingCount` por experiência em PostgreSQL real)
-
-- **Contrato verificado:** `GET /api/v1/staff/events/:eventId/stations` retorna `{ eventId, stations, experienceQueues }` onde `experienceQueues` lista `{ experienceId, waitingCount }` para **todas** as experiências do evento (inclusive experiências sem estação e com `0` aguardando), contando exclusivamente entradas `waiting` (excluindo `called`/`closed` e sem multiplicar pelo número de estações), sob `REPEATABLE READ READ ONLY` e `Cache-Control: no-store`.
-- **Testes PostgreSQL existentes identificados em [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts):**
-  - `HOMOL-02 PostgreSQL resumo por experiência conta somente waiting e coincide com getQueue`
-  - `HOMOL-02 PostgreSQL resumo e autorização usam o mesmo snapshot`
-  - Cenário adicional já existente na mesma suíte cobrindo experiência sem estação (`stations: [], experienceQueues: [{ experienceId, waitingCount: 0 }]`) e isolamento entre eventos.
-- **Procedimento seguro de execução física da HOMOL-02 (mediante autorização expressa do responsável e confirmação de `127.0.0.1:55432/arenago_events_test`):**
-  ```powershell
-  Push-Location backend
-  # Com NODE_ENV=test e DATABASE_URL = DATABASE_DIRECT_URL = EVENTS_TEST_DATABASE_URL apontando para 127.0.0.1:55432/arenago_events_test
-  ./node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 test/integration/staff-queries-http.integration.test.ts
-  Pop-Location
-  ```
-- **Limitação registrada:** esta rodada **não** conectou ao PostgreSQL nem executou a suíte acima; portanto, os cenários SQL reais da HOMOL-02 permanecem `PENDENTE` de execução autorizada.
+- **Implementação preservada:** [StaffStationSections.js](../app/screens/staff/components/StaffStationSections.js) manteve intacta a exibição do cartão `Participante selecionado` (`dialog.observed.pending.displayName`) para `complete`, `absent` e `remove_called`.
+- **Cobertura comportamental adicionada em [staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) (harness real `createStationHarness`):**
+  - Abertura pela tela real `StaffStationOperationalScreen` para `Concluir experiência`, `Marcar ausência` e `Remover da fila`, comprovando que `Participante selecionado` e o nome originalmente selecionado constam dentro do `Modal`.
+  - Omissão da caixa `Participante selecionado` para ações sem alvo pendente (`call` / estação livre) e quando `displayName` está ausente ou vazio.
+  - Invalidação e fechamento do modal após resolução concorrente substituída por nova chamada (`Ana Clara` substituída por `Carlos Eduardo`), sem nunca substituir o nome no modal aberto e mantendo zero mutações no clique antigo.
+  - Preservação do nome original (`Ana Clara`) e do bloqueio (`disabled === true` em `CONFIRMAR OPERAÇÃO`) enquanto o diálogo permanece em `verifying`.
 
 ---
 
-## 6. Bloco C — Ambiente de Apresentação e Homologação Física
+## 5. Bloco B (`AUD06-04`) — Procedimento Seguro da `HOMOL-02` em PostgreSQL Real
 
-- **Estado inspecionado do projeto Expo ([app/app.json](../app/app.json)):**
-  - `name`: `"app"`, `slug`: `"app"`, `version`: `"1.0.0"`, `orientation`: `"portrait"`.
-  - Permissões declaradas: câmera iOS/Android (`QR Code` de acesso aos eventos).
-  - Arquivo `app/eas.json`: **ausente** neste checkout.
-- **Dependências do responsável (infraestrutura e distribuição):**
-  - Prover API remota HTTPS pública compatível (não usar `localhost` nem IP local em dispositivo final sem certificação HTTPS ou rede dedicada).
-  - Definir build instalável (APK Android / IPA) quando disponível — **Expo Go, Metro local, emulador e testes de renderização não substituem o aplicativo instalado**.
-  - Provisionar massa sintética no ambiente autorizado (evento aberto e pronto, 2 contas Staff distintas, 2 contas Participante de teste, experiência com 2 estações e 2ª experiência para isolamento).
-- **Dependências de Heliom (`PARTICIPANTE-02`):**
-  - Infraestrutura push (`StaffCallPublisher` / workers / tokens) e confirmação visual final no aplicativo do Participante para a jornada integrada completa (Seção 7.4).
+### 5.1. Escopo exato dos testes PostgreSQL
+
+- **Banco dedicado obrigatório:** `127.0.0.1:55432/arenago_events_test`, validado estritamente pela barreira [test-db-guard.ts](../backend/test/integration/test-db-guard.ts) (preservada sem alterações) e pelas linhas 16–22 de [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts). Este banco é **distinto** de `arenago_staff_homolog_20261111` (referenciado em rodadas anteriores da STAFF-05).
+- **Contagem estaticamente confirmada para o filtro `HOMOL-02 PostgreSQL` em [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts): exatamente `2` testes selecionados:**
+  1. `HOMOL-02 PostgreSQL resumo por experiência conta somente waiting e coincide com getQueue` (linha 398).
+  2. `HOMOL-02 PostgreSQL resumo e autorização usam o mesmo snapshot` (linha 428).
+- **Teste de descoberta PostgreSQL separado afetado por `AUD06-01` (na mesma suíte):**
+  - `descoberta PostgreSQL isola concessões por conta e reflete revogação` (linha 130): passou a validar a chave adicional `"timezone"` e seu valor `"America/Sao_Paulo"` em `GET /api/v1/staff/events`. Deve ser executado separadamente (ou em campanha conjunta quando autorizado pelo responsável) via filtro `--test-name-pattern='^descoberta PostgreSQL'`.
+
+### 5.2. Todos os 13 pré-requisitos obrigatórios antes da execução
+
+1. **Autorização explícita do responsável** para esta campanha específica em PostgreSQL real.
+2. **Instância PostgreSQL local ativa** escutando em `127.0.0.1:55432`.
+3. **Role/usuário dedicado** com credenciais válidas e permissão de leitura/escrita apenas nas tabelas do schema no banco `arenago_events_test`.
+4. **`NODE_ENV=test`** explicitamente configurado na sessão do comando.
+5. **Três variáveis de conexão idênticas:** `DATABASE_URL`, `DATABASE_DIRECT_URL` e `EVENTS_TEST_DATABASE_URL` apontando exatamente para `postgresql://<role>:<senha>@127.0.0.1:55432/arenago_events_test` (sem parâmetros de query, hash ou TLS remoto; conforme linhas 16–22 do teste).
+6. **Arquivo dotenv isolado de teste** (ou variáveis em sessão isolada sem ler `.env` de desenvolvimento/produção e sem imprimir segredos em logs; a própria suíte define `DOTENV_CONFIG_PATH = os.devNull` antes de carregar `EventsModule`).
+7. **Quatro variáveis sintéticas de idempotência/TTL** coerentes com o ambiente de testes (`STAFF_IDEMPOTENCY_TTL_SECONDS="60"`, `PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS="60"`, `EVALUATION_IDEMPOTENCY_TTL_SECONDS="60"`, `ADMIN_IDEMPOTENCY_TTL_SECONDS="60"` — as duas primeiras já atribuídas internamente pelo arquivo e `EVALUATION_IDEMPOTENCY_TTL_SECONDS` lida por `EventsModule` via `EvaluationWriteIdempotencyPolicy`).
+8. **Variáveis de ambiente requeridas pelos módulos carregados** em [environment.ts](../backend/src/config/environment.ts) (`JWT_SECRET` e `JWT_TEMP_SECRET` sintéticos e distintos com ao menos 32 caracteres em sessão isolada, ou uso consciente dos defaults de teste distintos em ambiente não produtivo; não definir credenciais externas de e-mail se desnecessário ao fluxo).
+9. **Confirmação prévia da identidade do banco autenticado:** verificar host `127.0.0.1`, porta `55432` e `SELECT current_database()` retornando literalmente `arenago_events_test`.
+10. **Conferência prévia de schema e permissões sem automatizar migrations:** confirmar que migrations, tabelas (`events`, `experiences`, `stations`, `users`, `sessions`, `user_roles`, `participations`, `queue_entries`, `service_sessions`, `idempotency_operations`, `participation_profile_snapshots`, `questionnaire_versions`), constraints e permissões necessárias já existem no banco dedicado; **nunca** rodar migrations ou seeds automaticamente.
+11. **Revisão da limpeza seletiva das fixtures:** confirmar que o bloco `after` da suíte (linhas 43–67) remove apenas os IDs sintéticos registrados em `ids.events`, `ids.users` e `ids.versions` dentro de transação explícita, sem `TRUNCATE`, `DROP`, `DELETE` global ou resets.
+12. **Preservação de registros preexistentes:** garantir que eventuais registros históricos (incluindo contas Admin ou dados prévios do banco de teste) permaneçam intactos antes e depois da campanha.
+13. **Restauração limpa do ambiente após a execução:** limpar variáveis de ambiente temporárias da sessão PowerShell após coletar o resultado TAP e encerrar a validação.
+
+### 5.3. Comandos TAP autorizáveis para o responsável
+
+```powershell
+# 1) HOMOL-02 (exatamente 2 testes selecionados) — somente após cumprir os 13 pré-requisitos:
+Push-Location backend
+./node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='^HOMOL-02 PostgreSQL' test/integration/staff-queries-http.integration.test.ts
+Pop-Location
+
+# 2) Descoberta Staff com contrato timezone (1 teste selecionado) — opcional na mesma campanha autorizada:
+Push-Location backend
+./node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='^descoberta PostgreSQL' test/integration/staff-queries-http.integration.test.ts
+Pop-Location
+```
+
+**Situação nesta rodada:** nenhuma conexão ou consulta ao PostgreSQL/Neon foi realizada durante a STAFF-06 ou Auditoria R1; ambos permanecem `PENDENTE` de execução autorizada.
 
 ---
 
-## 7. Matriz de Homologação Final
+## 6. Bloco C (`AUD06-06`) — Ambiente de Apresentação e Separação de Jornadas
 
-### Categoria A — Validação Automatizada
+### 6.1. Estado do projeto Expo e pré-requisitos de distribuição física
 
-| ID | Descrição | Ambiente / Ferramenta | Resultado esperado | Resultado obtido | Status |
-|---|---|---|---|---|---|
-| `AUT-01` | Regressão histórica base (`STAFF-05` concluída) | `develop` (`210cd01` / `bb5501d`) | App 1.365/1.365, Backend 1.375/1.375, QA 52/52, PG 8/8 | Registrado como histórico (não reexecutado na STAFF-06) | `APROVADO` *(histórico)* |
-| `AUT-02` | Checagens estáticas da STAFF-06 (`node --check`, `@babel/parser`, `git diff --check`, `git apply --check --reverse`) | Checkout `feature/staff-06-homologacao` | Sem erros de sintaxe, JSX ou patch | Executado com exit `0` | `APROVADO` |
-| `AUT-03` | Testes focados do App para acabamento STAFF-06 (`staffStationOperational.test.cjs`, `staffEntryControlScreen.test.cjs`, `roleRoutingIntegration.test.cjs`) | `app/` (`NODE_ENV=test`) | 0 falhas, sem skips | Aguardando autorização de execução | `PENDENTE` |
-| `AUT-04` | Consulta SQL real `HOMOL-02` (`staff-queries-http.integration.test.ts`) | PostgreSQL local dedicado `127.0.0.1:55432/arenago_events_test` | Passar todos os cenários `HOMOL-02` e limpeza automática | Aguardando autorização de banco | `PENDENTE` |
+- **Inspeção de [app/app.json](../app/app.json):** `name: "app"`, `slug: "app"`, `version: "1.0.0"`, `orientation: "portrait"`, permissões de câmera configuradas (`QR Code` de acesso aos eventos). Arquivo `app/eas.json`: **ausente** neste checkout.
+- **Dependências externas ao escopo desta rodada (responsável):**
+  - URL de API remota HTTPS pública compatível (não usar `localhost` nem IP local inseguro em dispositivo fora da rede Metro).
+  - Build instalável (APK Android / IPA) para validação física em dispositivo real — **Expo Go, Metro local, emulador e Jest/Node tests não substituem o aplicativo instalado**.
+  - Massa sintética preparada no ambiente candidato (evento aberto e pronto com `timezone` configurado, 2 contas Staff distintas, 2 contas Participante de teste, experiência com 2 estações e 2ª experiência para isolamento).
 
-### Categoria B — Homologação Funcional Local
+### 6.2. Separação clara de jornadas: existente vs `PARTICIPANTE-02` (Heliom)
 
-| ID | Descrição | Pré-condições | Resultado esperado | Status |
+Para evitar bloqueio indevido da homologação do fluxo atual enquanto a entrega `PARTICIPANTE-02` avança em paralelo, a validação integrada é dividida em duas frentes independentes:
+
+1. **Jornada Operacional Staff × Participante Existente (9 passos — homologável ANTES de `PARTICIPANTE-02`):**
+   - Passo 1: Participante autenticado ingressa no evento.
+   - Passo 2: Participante entra na fila externa (quando habilitada).
+   - Passo 3: Staff aciona `Chamar próximo` no Controle de Entrada (`POST .../entry-control/call-next`).
+   - Passo 4: Staff confirma entrada presencial (`confirm_call`) conferindo horário oficial no fuso do evento.
+   - Passo 5: Participante passa ao estado ativo na Arena (`participations` / `status='active'`).
+   - Passo 6: Participante ingressa na fila interna de uma experiência (`queue_entries` / `waiting`).
+   - Passo 7: Staff da estação seleciona `Chamar próximo` (`POST .../stations/:stationId/call-next`), verificando contagem na fila e disponibilidade.
+   - Passo 8: Staff confirma conclusão (`complete`), ausência (`absent`) ou remoção (`remove_called`) conferindo `Participante selecionado` no `StationConfirmModal`.
+   - Passo 9: Ambos os aplicativos sincronizam automaticamente o estado resultante via **polling** HTTP `no-store`.
+   *(Esta jornada já existe no código atual da `develop` + `feature/staff-06-homologacao` e pode ser homologada imediatamente assim que houver build instalado + API remota HTTPS).*
+
+2. **Dependências da Entrega `PARTICIPANTE-02` (Heliom — pós-integração):**
+   - Novos contadores de fila e espera nas telas do Participante.
+   - Melhorias visuais da fila/estação na experiência do Participante.
+   - Envio remoto real de notificações push (`StaffCallPublisher` concreto substituindo o no-op atual da `STAFF-PUSH-BRIDGE`).
+   - Vibração física e deduplicação de alertas no dispositivo do Participante (`external_entry_called`, `station_called`).
+   - Recebimento de notificações em segundo plano / tela bloqueada.
+   - Validação ponta a ponta no candidato integrado final reunindo Staff + `PARTICIPANTE-02`.
+
+---
+
+## 7. Matriz de Homologação Final (`AUD06-05`)
+
+### 7.1. Registros históricos de base (não reexecutados na STAFF-06)
+
+| Origem histórica | Commit de referência | Escopo registrado | Resultado histórico documentado | Situação na STAFF-06 |
 |---|---|---|---|---|
-| `LOC-01` | Concorrência dupla estação, mesma estação, modal obsoleto, Controle de Entrada e chamada vs disponibilidade (`STAFF-05`) | 2 contas Staff autorizadas em homologação local | 5/5 fluxos aprovados | `APROVADO` *(histórico STAFF-05)* |
-| `LOC-02` | `HOMOL-01` (botão violeta estação) e `HOMOL-04` (botão chamada externa) — disponível, pressionado, desabilitado e duplo toque | Build/cliente conectado em evento sintético | Contraste legível, zero duplicação | `PENDENTE` *(conferência visual final)* |
-| `LOC-03` | `HOMOL-03` (independência Controle de Entrada × Estações + D06) | Evento sintético com fila externa ativa | Contagens independentes e D06 íntegro | `PENDENTE` *(conferência final)* |
+| **STAFF-05** (encerramento funcional/documental) | `210cd01` / `bb5501d` | Regressão App (1.365/1.365), Backend (1.375/1.375), QA (52/52), PG (8/8), homologação local dupla estação/modal obsoleto/entrada/disponibilidade (5/5) | `APROVADO` à época na `STAFF-05` | Histórico de referência *(não reexecutado nesta branch)* |
+| **STAFF-PUSH-BRIDGE** | `ba7c991` / `af76cd3` | Contrato `StaffCallPublisher` no-op e pontos de publicação após `COMMIT` | Integrado à `develop` sem regressão reportada à época | Histórico de referência *(inalterado na STAFF-06)* |
 
-### Categoria C — Homologação Física Remota (Aplicativo Instalado)
+### 7.2. Validações estáticas, automatizadas e funcionais da entrega `STAFF-06` + `R1`
 
-| ID | Descrição | Dispositivo / Ambiente | Resultado esperado | Status |
-|---|---|---|---|---|
-| `REM-01` | Instalação de APK/build em dispositivo físico fora da rede Metro | Build instalável + API remota HTTPS | Abertura estável, login e `/staff/events` OK | `BLOQUEADO` *(build instalável e URL API remota aguardando responsável)* |
-| `REM-02` | Operação completa no build instalado (Painel, Controle de Entrada, Estação, modais com nome do participante) | 2 contas Staff distintas em API remota HTTPS | Estados sincronizados, modais exibem nome alvo e confirmam | `PENDENTE` |
-| `REM-03` | Revogação de concessão Staff (tela ativa, modal aberto e retomada em segundo plano) | Fluxo Admin autorizado + app Staff em aparelho separado | Limpeza imediata de dados protegidos e recusa de mutações futuras | `PENDENTE` |
-| `REM-04` | Retomada pós-segundo plano e perda/recuperação de rede (sem reenviar mutação `dispatching`) | Aparelho físico com alternância de foco/rede | Banner `stale`, recuperação GET sem replay inseguro | `PENDENTE` |
-
-### Categoria D — Homologação Integrada Final (Staff × Participante)
-
-| ID | Descrição | Dependência | Resultado esperado | Status |
-|---|---|---|---|---|
-| `INT-01` | Jornada integrada 15 passos (ingresso Participante -> fila externa -> chamada Staff -> confirmação -> Arena -> fila experiência -> chamada estação -> conclusão -> saída) | Dispositivos Staff + Participante + entrega Heliom (`PARTICIPANTE-02`) | Correspondência fiel em ambos os apps | `PENDENTE` *(integração com `PARTICIPANTE-02`)* |
-| `INT-02` | Recebimento de notificação push e vibração física nas chamadas (`external_entry_called`, `station_called`) | `PARTICIPANTE-02` (provider substituindo no-op em `StaffCallPublicationModule`) | Notificação entregue quando implementado por Heliom | `PENDENTE` *(escopo Heliom)* |
+| ID | Cenário individualizado | Ambiente / Pré-condição | Resultado esperado | Evidência | Resultado obtido | Status |
+|---|---|---|---|---|---|---|
+| `AUT-01` | Checagens estáticas `STAFF-06` + `R1` (`node --check`, `@babel/parser`, `git diff --check`, `git apply --reverse --check`) | Checkout `feature/staff-06-homologacao` | Sem erros de sintaxe, JSX, TS ou integridade do patch | [STAFF-06-changes.diff](../qa-evidence/STAFF-06-changes.diff) e [STAFF-06-audit-R1.diff](../qa-evidence/STAFF-06-audit-R1.diff) | Executado nesta rodada com saída verificada sem erros | `APROVADO` |
+| `AUT-02` | Testes unitários/HTTP do Backend (`staff-queries.test.ts`, `staff-queries-http.test.ts`) | `backend/` com `NODE_ENV=test` (sem banco) | Contrato `GET /staff/events` retorna `timezone`, `effectivePhase`, `no-store` e preserva isolamento | [staff-queries.test.ts](../backend/test/unit/staff-queries.test.ts) e [staff-queries-http.test.ts](../backend/test/unit/staff-queries-http.test.ts) | Não executado nesta rodada *(preparado em TAP para Luna Medium)* | `PENDENTE` |
+| `AUT-03` | Testes focados do App (`staffEventDiscovery.test.cjs`, `staffEntryControlScreen.test.cjs`, `staffStationOperational.test.cjs`, `roleRoutingIntegration.test.cjs`) | `app/` com `NODE_ENV=test` | Propagação real de `timezone`, fallback `UTC` explícito e cobertura `StationConfirmModal` passam 100% | Suites CJS em [app/tests/](../app/tests/staffEntryControlScreen.test.cjs) | Não executado nesta rodada *(preparado em TAP para Luna Medium)* | `PENDENTE` |
+| `AUT-04` | `HOMOL-02` contagem inicial exata de `waitingCount` por experiência em PostgreSQL real | `127.0.0.1:55432/arenago_events_test` autorizado | `experienceQueues[].waitingCount` conta apenas `waiting` e coincide com `getQueue` no mesmo snapshot | Teste linha 398 em [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts) | Não executado *(aguardando autorização PG + 13 pré-requisitos)* | `PENDENTE` |
+| `AUT-05` | `HOMOL-02` experiência sem estação retorna contagem válida no painel | Evento com experiência sem linhas em `stations` | `GET /stations` inclui `{ experienceId, waitingCount }` mesmo sem estação associada | Teste linhas 14–34 (`unit`) e 400–414 (`PG`) | Não executado nesta rodada *(aguardando autorização)* | `PENDENTE` |
+| `AUT-06` | `HOMOL-02` experiência com `0` aguardando | Experiência vazia ou apenas com `called`/`closed` | Retorna `waitingCount: 0` explícito e não omite a experiência | Teste linhas 14–20 (`unit`) e 400–414 (`PG`) | Não executado nesta rodada *(aguardando autorização)* | `PENDENTE` |
+| `AUT-07` | `HOMOL-02` múltiplas estações na mesma experiência sem duplicação de contagem | Experiência com 2+ estações e `waiting` compartilhados | `waitingCount` permanece exato sem multiplicar pelo número de estações | Teste linhas 410–414 em [staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts) | Não executado nesta rodada *(aguardando autorização)* | `PENDENTE` |
+| `MAT-01` | Atualização de `waitingCount` após chamada (`call-next`) e após resolução (`complete`/`absent`/`remove`) | Aparelho físico ou ambiente funcional + 2 operadores | Decremento imediato de `waiting` na chamada e atualização fiel após desfecho | `HOMOL-02`/`03` + polling em [StaffEventsNavigator.js](../app/screens/staff/StaffEventsNavigator.js) | Não executado nesta rodada *(depende de homologação física/remota)* | `PENDENTE` |
+| `MAT-02` | Estado obsoleto (`stale`) versus zero confirmado pelo servidor | Oscilação de leitura ou erro 503/rede após estado pronto | Em erro transitório exibe aviso `stale`/não apaga seleção válida como zero; zero só aparece após `200 OK` | Banner `stale` em `StaffSyncFeedback` + testes em [staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs) | Coberto estaticamente; homologação física pendente | `PENDENTE` |
+| `MAT-03` | Recuperação automática após refresh manual / retorno de foco (`active`) | Aparelho alternando foco ou acionando `Atualizar...` | Nova leitura `GET` limpa `stale`, sincroniza estações/filas/chamadas e preserva estado legítimo | `revalidateOnReturn` em [StaffEventsNavigator.js](../app/screens/staff/StaffEventsNavigator.js) | Coberto estaticamente; homologação física pendente | `PENDENTE` |
+| `MAT-04` | Isolamento entre contas Staff distintas e entre eventos distintos | 2 contas Staff e 2 eventos separados em API/PG | Conta B não enxerga nem opera eventos/filas do evento A (`404 RESOURCE_NOT_FOUND` / lista isolada); resposta tardia após troca de conta é descartada | Teste linha 130 & 423 (`PG`) + [staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs) | Não executado nesta rodada *(aguardando autorização)* | `PENDENTE` |
+| `MAT-05` | Revogação de acesso Staff em tela ativa (Admin revoga concessão durante uso) | Fluxo Admin autorizado + app Staff aberto na tela | **Backend recusa** mutações e leituras (`401`/`403`, ou `404` nas rotas por evento conforme contrato); **App limpa dados protegidos ao detectar** a recusa na resposta e bloqueia ações; detecção ocorre mediante **revalidação no próximo polling, consulta, ação ou retomada de foco** (sem push instantâneo de revogação) | `revokeStationAccess` / `reportAccessDenied` + teste PG linha 424 | Coberto estaticamente; validação física ponta a ponta pendente | `PENDENTE` |
+| `MAT-06` | Revogação de acesso Staff com modal de confirmação aberto | Modal aberto (`StationConfirmModal` ou `EntryConfirmModal`) antes da revogação | Modal é invalidado/fechado e a mutação é bloqueada quando o App detecta `401`/`403` ou mudança na revalidação/tentativa de confirmação | [StaffStationOperationalScreen.js](../app/screens/staff/StaffStationOperationalScreen.js) L520–534 e L584–607 | Coberto por código/testes locais; validação física pendente | `PENDENTE` |
+| `MAT-07` | Retomada do aplicativo após revogação ocorrida em segundo plano | App minimizado -> Admin revoga acesso -> App retorna ao foco (`active`) | Ao retomar foco, App dispara revalidação obrigatória (`refresh`/polling), recebe recusa do servidor, limpa dados protegidos e impede qualquer operação | `revalidateOnReturn` + `AppState` listeners | Coberto estaticamente; validação física pendente | `PENDENTE` |
+| `MAT-08` | Perda e recuperação de conexão durante consulta e navegação | Aparelho físico desligando e religando Wi-Fi/4G | Em tela já carregada, exibe `stale` sem remover estação válida nem reenviar mutações; ao recuperar rede, `GET` restaura estado atualizado | Teste `503` em [staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs) + `useStaffPolling` | Coberto em harness local; validação física pendente | `PENDENTE` |
+| `MAT-09` | Preservação conservadora de operações com desfecho desconhecido (`dispatching`) | Falha de rede/timeout durante `POST` de chamada ou resolução | Intenção `dispatching` persiste em armazenamento seguro, trava novas mutações até reconciliação e **não realiza replay automático inseguro** | Intenção persistida em [staffOperationsService.js](../app/services/staffOperationsService.js) | Coberto estaticamente; verificação física em aparelho pendente | `PENDENTE` |
+| `MAT-10` | Operações pós-corte (`closing` / margem operacional / `closed`) | Evento atingindo `official_ends_at`, `closing` controlado ou `closed` | Novas chamadas são bloqueadas após corte conforme fase; resoluções de chamadas pendentes ainda permitidas na margem são preservadas até encerramento definitivo (`closed`) | Testes PG linhas 442–467 + testes UI em [staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs) | Coberto em testes preparados; validação física pendente | `PENDENTE` |
+| `REM-01` | Instalação e boot em dispositivo físico real fora da rede Metro | Build instalável (APK/IPA) + API remota HTTPS pública | App instalado abre sem Metro, autentica Staff e carrega eventos com `timezone` oficial | Checklist de apresentação (`app/app.json`, `eas.json` ausente) | Bloqueado aguardando build instalável + URL API remota HTTPS | `BLOQUEADO` *(dependência externa)* |
+| `INT-01` | Jornada operacional Staff × Participante existente (9 passos completos) | Build instalado + API remota HTTPS + contas Staff e Participante | Sincronização completa da entrada até conclusão da experiência via polling (homologável **antes** de `PARTICIPANTE-02`) | Roteiro Seção 6.2 (passos 1–9) | Aguardando `REM-01` | `PENDENTE` |
+| `INT-02` | Integração completa com `PARTICIPANTE-02` (Heliom) e notificações push | Entrega `PARTICIPANTE-02` + `StaffCallPublisher` concreto + dispositivos | Novos contadores, UI de estação do Participante, push remoto (`external_entry_called`, `station_called`), vibração/deduplicação e recebimento em segundo plano | Roteiro Seção 6.2 (`PARTICIPANTE-02`) | Aguardando entrega `PARTICIPANTE-02` | `PENDENTE` *(escopo Heliom)* |
 
 ---
 
 ## 8. Roteiro Resumido de Homologação Física Prioritária
 
-1. **P0 — Fluxo principal Staff (build instalado + API HTTPS remota):** login com 2 contas Staff distintas -> conferir `Seleção de Eventos` -> abrir `Painel Operacional` (`HOMOL-02`/`03`) -> abrir `Controle de Entrada` (`HOMOL-04`, horário no fuso do evento) -> chamar próximo, confirmar entrada -> abrir `Estação` (`HOMOL-01`), chamar próximo, confirmar conclusão conferindo **Participante selecionado** no modal.
-2. **P0 — Operações alternativas:** testar ausência antes e pós-corte, remoção externa e interna, indisponibilidade/reativação de estação, modal obsoleto com 2 operadores e encerramento.
-3. **P0 — Revogação, segundo plano e rede:** revogar concessão via Admin com tela/modal aberto; alternar segundo plano; desligar e religar rede verificando banner `stale` e ausência de reenvio automático.
-4. **P0 — Jornada integrada (15 passos com Heliom):** validar passo a passo Participante × Staff quando a entrega `PARTICIPANTE-02` estiver disponível no ambiente candidato.
+1. **P0 — Fluxo principal Staff (build instalado + API HTTPS remota):** autenticar com 2 contas Staff distintas -> conferir `Seleção de Eventos` -> conferir `Painel Operacional` (`HOMOL-02`/`03` com zero, fila ativa e experiência sem estação) -> abrir `Controle de Entrada` (`HOMOL-04`, validar horário no fuso oficial do evento, ex. `America/Sao_Paulo`) -> chamar próximo e confirmar entrada -> abrir `Estação` (`HOMOL-01`), chamar próximo e confirmar conclusão verificando **Participante selecionado** no modal.
+2. **P0 — Concorrência, cortes e operações alternativas:** testar ausência pré e pós-corte, remoção externa e interna, indisponibilidade/reativação de estação, divergência/invalidação de modal com 2 operadores e bloqueio pós-encerramento (`closed`).
+3. **P0 — Revogação, segundo plano, rede e `dispatching`:** revogar concessão via Admin com tela ativa, com modal aberto e em segundo plano confirmando limpeza na revalidação por polling/consulta/retorno de foco; desligar e religar rede confirmando banner `stale` e bloqueio de replay em `dispatching`.
+4. **P0 — Jornadas Staff × Participante:** homologar primeiramente a jornada existente de 9 passos via polling (`INT-01`) e, após integração da entrega de Heliom, homologar o conjunto integrado `PARTICIPANTE-02` + push (`INT-02`).
 
 ---
 
-## 9. Arquivos Modificados, Evidência e Limitações
+## 9. Arquivos Modificados na `STAFF-06` + Auditoria R1
 
-- **Arquivos modificados/criados na STAFF-06:**
-  - [app/screens/staff/components/StaffStationSections.js](../app/screens/staff/components/StaffStationSections.js)
-  - [app/screens/staff/components/StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js)
-  - [app/screens/staff/StaffEntryControlRealScreen.js](../app/screens/staff/StaffEntryControlRealScreen.js)
-  - [app/tests/staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs)
-  - [app/tests/staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs)
-  - [docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md](./STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md) *(novo)*
-  - [qa-evidence/STAFF-06-changes.diff](../qa-evidence/STAFF-06-changes.diff) *(novo, excluindo a si próprio e preservando evidências históricas)*
-- **Limitações atuais:**
-  - Testes focados do App (`AUT-03`) e teste SQL `HOMOL-02` (`AUT-04`) aguardam autorização do responsável para execução.
-  - Build instalável (APK), API HTTPS remota e entrega `PARTICIPANTE-02` permanecem como dependências externas ao escopo desta rodada.
-  - Nenhum serviço de produção está sendo declarado pronto; o escopo restringe-se à entrega acadêmica do ArenaGO.
+- **Entrega inicial `STAFF-06` (`d206e2c`, preservada em [qa-evidence/STAFF-06-changes.diff](../qa-evidence/STAFF-06-changes.diff)):**
+  - `app/screens/staff/components/StaffStationSections.js`
+  - `app/screens/staff/components/StaffEntrySections.js`
+  - `app/screens/staff/StaffEntryControlRealScreen.js`
+  - `app/tests/staffStationOperational.test.cjs`
+  - `app/tests/staffEntryControlScreen.test.cjs`
+  - `docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md`
+  - `qa-evidence/STAFF-06-changes.diff`
+- **Correções da Auditoria Técnica R1 (preservadas em [qa-evidence/STAFF-06-audit-R1.diff](../qa-evidence/STAFF-06-audit-R1.diff)):**
+  - [backend/src/events/staff-queries.service.ts](../backend/src/events/staff-queries.service.ts) (`AUD06-01`)
+  - [backend/src/events/staff-queries.controller.ts](../backend/src/events/staff-queries.controller.ts) (`AUD06-01`)
+  - [backend/test/unit/staff-queries.test.ts](../backend/test/unit/staff-queries.test.ts) (`AUD06-02`)
+  - [backend/test/unit/staff-queries-http.test.ts](../backend/test/unit/staff-queries-http.test.ts) (`AUD06-02`)
+  - [backend/test/integration/staff-queries-http.integration.test.ts](../backend/test/integration/staff-queries-http.integration.test.ts) (`AUD06-02`)
+  - [app/services/staffEventsService.js](../app/services/staffEventsService.js) (`AUD06-01` / `AUD06-02`)
+  - [app/screens/staff/components/StaffEntrySections.js](../app/screens/staff/components/StaffEntrySections.js) (`AUD06-02`)
+  - [app/tests/staffEventDiscovery.test.cjs](../app/tests/staffEventDiscovery.test.cjs) (`AUD06-01` / `AUD06-02`)
+  - [app/tests/staffEntryControlScreen.test.cjs](../app/tests/staffEntryControlScreen.test.cjs) (`AUD06-01` / `AUD06-02`)
+  - [app/tests/staffStationOperational.test.cjs](../app/tests/staffStationOperational.test.cjs) (`AUD06-03`)
+  - [docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md](./STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md) (`AUD06-01` a `AUD06-06`)
+  - [qa-evidence/STAFF-06-audit-R1.diff](../qa-evidence/STAFF-06-audit-R1.diff) *(exclui a si próprio no diff)*
 
 ---
 
-## 10. Parecer Inicial (Pré-Validação Executada)
+## 10. Comandos TAP Preparados para Execução Autorizada (Luna Medium / Responsável)
+
+```powershell
+# 1) Testes unitários e HTTP simulados do Backend (sem banco):
+Push-Location backend
+./node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-reporter=tap test/unit/staff-queries.test.ts test/unit/staff-queries-http.test.ts
+Pop-Location
+
+# 2) Testes focados do App Staff:
+Push-Location app
+node --test --test-reporter=tap tests/staffEventDiscovery.test.cjs tests/staffEntryControlScreen.test.cjs tests/staffStationOperational.test.cjs tests/roleRoutingIntegration.test.cjs
+Pop-Location
+```
+
+*(Os comandos de integração PostgreSQL da Seção 5.3 somente podem ser executados mediante autorização específica de banco e cumprimento integral dos 13 pré-requisitos.)*
+
+---
+
+## 11. Parecer Técnico Atual (Pré-Validação Executada)
 
 | Dimensão avaliada | Parecer | Justificativa |
 |---|---|---|
-| **Encerramento da implementação Staff** | `GO condicionada` *(ajustes concluídos estaticamente)* | Alterações pontuais concluídas sem afetar lógica crítica/locks; aguardando execução dos testes focados do App. |
-| **Homologação física** | `NO-GO (BLOQUEADO externamente)` | Aguarda build instalável + URL da API remota HTTPS + execução do roteiro em dispositivos físicos. |
-| **Integração da branch `feature/staff-06-homologacao` na `develop`** | `NO-GO provisório` | Aguarda aprovação das validações automatizadas pendentes (`AUT-03` e `AUT-04` se autorizado) e revisão final do responsável. |
-| **Utilização do módulo Staff na apresentação (04/12)** | `NO-GO provisório` | Depende de validar no build instalado contra a API remota e concluir a jornada integrada com Heliom. |
+| **Correções da Auditoria Técnica R1 (`AUD06-01` a `AUD06-06`)** | `Concluídas estaticamente` | Integração real de `timezone`, fallback `UTC` explícito, testes comportamentais de `StationConfirmModal`, procedimento `HOMOL-02` e matriz detalhada concluídos sem alterar Admin, `PARTICIPANTE-02`, `StaffCallPublisher`, migrations ou `test-db-guard.ts`. |
+| **Validação automatizada (`AUT-02`, `AUT-03`, `AUT-04`..`AUT-07`)** | `PENDENTE` | Aguardando execução dos comandos TAP pelo responsável / Luna Medium e autorização específica para `127.0.0.1:55432/arenago_events_test`. |
+| **Homologação física e apresentação (04/12)** | `NO-GO provisório` | Depende da aprovação dos testes focados, validação física em build instalado contra API remota HTTPS e encerramento das jornadas `INT-01` e `INT-02`. |

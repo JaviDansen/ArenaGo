@@ -25,6 +25,20 @@ test('fase efetiva é preservada separadamente e valores desconhecidos são recu
   assert.throws(() => parseStaffEvents({ events: [{ ...event, effectivePhase: 'unknown' }] }));
 });
 
+test('AUD06-01/02: parseStaffEvents preserva timezone válido, mantém ausência retrocompatível e recusa valores inválidos', () => {
+  const withoutTz = parseStaffEvents({ events: [event] });
+  assert.equal('timezone' in withoutTz[0], false);
+
+  const withTz = parseStaffEvents({
+    events: [{ ...event, effectivePhase: 'open', timezone: ' America/Sao_Paulo ' }],
+  });
+  assert.equal(withTz[0].timezone, 'America/Sao_Paulo');
+
+  for (const badTimezone of ['', '   ', null, 123, {}]) {
+    assert.throws(() => parseStaffEvents({ events: [{ ...event, timezone: badTimezone }] }));
+  }
+});
+
 test('consulta autenticada, seleção e atualização manual removem seleção anterior', async () => {
   let current = identity();
   const calls = [];
@@ -387,7 +401,7 @@ function createUiRuntime(jsxRuntime) {
   };
 }
 
-function createStaffUiHarness({ initialAuth, onGet, onLogout }) {
+function createStaffUiHarness({ initialAuth, onGet, onLogout, onRenderEntry }) {
   const jsx = require('react/jsx-runtime');
   const runtime = createUiRuntime(jsx);
   const { react: React, createNativeStackNavigator } = runtime;
@@ -434,7 +448,10 @@ function createStaffUiHarness({ initialAuth, onGet, onLogout }) {
     },
   });
 
-  const EntryStub = ({ event }) => jsx.jsx('Text', { children: `EntryControl:${event.id}` });
+  const EntryStub = ({ event }) => {
+    onRenderEntry?.(event);
+    return jsx.jsx('Text', { children: `EntryControl:${event.id}` });
+  };
 
   const StationStub = ({ event, experience, station }) => jsx.jsx('View', {
     children: jsx.jsx('Text', { children: `StationOp:${event.id}:${experience.id}:${station.id}` }),
@@ -1708,6 +1725,63 @@ test('STAFF-05 1.1: estação removida da consulta oficial 200 desmonta subtela 
     assert.ok(rig.hasText('Estação indisponível'));
     assert.equal(rig.hasText(`StationOp:${EV_A}:${EXP_1}:${ST_1}`), false);
     assert.ok(rig.hasText('A estação selecionada não está disponível neste evento. Volte ao painel para atualizar.'));
+  } finally {
+    rig.dispose();
+  }
+});
+
+test('AUD06-01/02: StaffEventsNavigator preserva timezone de GET /staff/events e repassa ao Controle de Entrada', async () => {
+  const receivedEntryEvents = [];
+  const rig = createStaffUiHarness({
+    initialAuth: makeAuthIdentity('u-1', 1, 1),
+    onRenderEntry: (entryEvent) => receivedEntryEvents.push(JSON.parse(JSON.stringify(entryEvent))),
+    onGet: (url) => {
+      if (url === '/staff/events') {
+        return Promise.resolve({
+          events: [{
+            id: EV_A,
+            name: 'Arena UNDB Fuso',
+            status: 'open',
+            effectivePhase: 'open',
+            timezone: 'America/Sao_Paulo',
+          }],
+        });
+      }
+      if (url === `/staff/events/${EV_A}/stations`) {
+        return Promise.resolve({ eventId: EV_A, stations: [] });
+      }
+      if (url === `/staff/events/${EV_A}/experiences`) {
+        return Promise.resolve({ eventId: EV_A, experiences: [{ id: EXP_1, name: 'Just Dance' }] });
+      }
+      if (url === `/staff/events/${EV_A}/entry-control`) {
+        return Promise.resolve({
+          eventId: EV_A,
+          externalQueueEnabled: true,
+          canManage: true,
+          observedAt: '2026-11-19T15:00:00.000Z',
+          canCall: true,
+          canConfirm: false,
+          canMarkAbsent: false,
+          canRemove: false,
+          waitingCount: 0,
+          waiting: [],
+          pendingCall: null,
+        });
+      }
+      return Promise.reject(new Error(`URL inesperada: ${url}`));
+    },
+  });
+
+  try {
+    await rig.mount();
+    await rig.press('Selecionar evento Arena UNDB Fuso');
+    await rig.settle();
+    await rig.press('Controle de Entrada');
+    assert.ok(rig.hasText(`EntryControl:${EV_A}`));
+    assert.ok(receivedEntryEvents.length >= 1);
+    const propagated = receivedEntryEvents.at(-1);
+    assert.equal(propagated.id, EV_A);
+    assert.equal(propagated.timezone, 'America/Sao_Paulo');
   } finally {
     rig.dispose();
   }

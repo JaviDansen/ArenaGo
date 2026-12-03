@@ -137,7 +137,8 @@ test("descoberta PostgreSQL isola concessões por conta e reflete revogação", 
   assert.equal(first.status, 200); assert.equal(first.headers["cache-control"], "no-store");
   assert.deepEqual(first.body.events.map((event: { id: string }) => event.id).sort(), [a.eventId, b.eventId].sort());
   for (const event of first.body.events) {
-    assert.deepEqual(Object.keys(event).sort(), ["effectivePhase", "id", "name", "status"]);
+    assert.deepEqual(Object.keys(event).sort(), ["effectivePhase", "id", "name", "status", "timezone"]);
+    assert.equal(event.timezone, "America/Sao_Paulo");
     assert.equal(event.status, "open");
     // context() spans one hour on either side of now, but creates no experience/station.
     // Operational readiness is therefore missing, independently of the stored status.
