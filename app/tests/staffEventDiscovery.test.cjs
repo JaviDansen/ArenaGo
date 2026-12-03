@@ -1759,7 +1759,7 @@ test('AUD06-01/02: StaffEventsNavigator preserva timezone de GET /staff/events e
           externalQueueEnabled: true,
           canManage: true,
           observedAt: '2026-11-19T15:00:00.000Z',
-          canCall: true,
+          canCall: false,
           canConfirm: false,
           canMarkAbsent: false,
           canRemove: false,
@@ -1776,6 +1776,10 @@ test('AUD06-01/02: StaffEventsNavigator preserva timezone de GET /staff/events e
     await rig.mount();
     await rig.press('Selecionar evento Arena UNDB Fuso');
     await rig.settle();
+    assert.equal(rig.hasText('Estado da fila externa indisponível'), false);
+    assert.equal(rig.hasText('Não foi possível'), false);
+    assert.ok(rig.hasText('Sem chamada pendente'));
+    assert.ok(rig.hasText('FILA ATIVA'));
     await rig.press('Controle de Entrada');
     assert.ok(rig.hasText(`EntryControl:${EV_A}`));
     assert.ok(receivedEntryEvents.length >= 1);

@@ -2870,10 +2870,11 @@ test('AUD06-03: StationConfirmModal exibe nome selecionado na tela real para com
   // 1) Abertura pela tela real StaffStationOperationalScreen para complete, absent e remove_called
   {
     let currentPending = pendingAna;
+    let posts = 0;
     const h = createStationHarness({
       initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 },
       onGet: async () => stateWithPending(currentPending),
-      onPost: async () => { throw new Error('POST inesperado'); },
+      onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
     });
     try {
       await h.mount();
@@ -2887,30 +2888,42 @@ test('AUD06-03: StationConfirmModal exibe nome selecionado na tela real para com
         assert.equal(h.modals().some((m) => m.props.visible), false);
       }
 
-      // Sem chamada pendente: tela volta a exibir "Chamar próximo" e nenhum modal de participante fica aberto
+      // AUD06-08: dispara leitura oficial via triggerPoll antes de verificar estado atualizado sem pendência
       currentPending = null;
       await h.rerender({
         station: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: null },
       });
+      await h.triggerPoll();
+      assert.equal(h.hasButton('Concluir experiência'), false);
+      assert.equal(h.hasButton('Marcar ausência'), false);
+      assert.equal(h.hasButton('Remover da fila'), false);
+      assert.equal(h.hasText('Ana Clara'), false);
       assert.equal(h.hasButton('Chamar próximo'), true);
       assert.equal(h.modals().some((m) => m.props.visible), false);
+      assert.equal(posts, 0);
     } finally {
       h.dispose();
     }
   }
 
-  // 2) Modal sem nome utilizável na tela real (displayName vazio não renderiza caixa Participante selecionado)
-  {
+  // 2) AUD06-07: resposta operacional com displayName ausente, vazio ou só espaços é rejeitada por parseStaffStationState
+  for (const invalidDisplayName of ['', '   ', null, undefined]) {
+    let posts = 0;
     const h = createStationHarness({
       initialStation: { id: ST_1, experienceId: EXP_1, label: 'Cabine 01', availability: 'available', pendingServiceSessionId: SESS_1 },
-      onGet: async () => stateWithPending({ ...pendingAna, displayName: '' }),
-      onPost: async () => { throw new Error('POST inesperado'); },
+      onGet: async () => stateWithPending({ ...pendingAna, displayName: invalidDisplayName }),
+      onPost: async () => { posts += 1; throw new Error('POST inesperado'); },
     });
     try {
       await h.mount();
-      await h.press('Concluir experiência');
-      assert.equal(h.modals().some((m) => m.props.visible), true);
-      assert.equal(modalTexts(h).includes('Participante selecionado'), false);
+      assert.ok(h.hasText('Não foi possível consultar a estação.'));
+      assert.equal(h.hasButton('Concluir experiência'), false);
+      assert.equal(h.hasButton('Marcar ausência'), false);
+      assert.equal(h.hasButton('Remover da fila'), false);
+      assert.equal(h.hasText('Em atendimento'), false);
+      assert.equal(h.hasText('Participante selecionado'), false);
+      assert.equal(h.modals().some((m) => m.props.visible), false);
+      assert.equal(posts, 0);
     } finally {
       h.dispose();
     }
