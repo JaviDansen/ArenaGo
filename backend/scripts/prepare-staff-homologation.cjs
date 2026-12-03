@@ -15,7 +15,7 @@ const ROLE = 'arenago_staff_homolog_geral';
 const EXPECTED_TAGS = [
   '0001_identity_profile', '0002_events_base', '0003_credentials_roles',
   '0004_event_operations', '0005_idempotency', '0006_admin_2fa_login',
-  '0007_staff_idempotency_preparation', '0008_external_entry_calls',
+  '0007_staff_idempotency_preparation', '0008_external_entry_calls', '0009_experience_templates',
 ];
 const ACCOUNTS = [
   { name: 'Homologacao Admin', email: 'staff-homolog-admin@arenago.invalid' },

@@ -15,7 +15,7 @@ export default function AdminRealEventsScreen({ navigation }) {
     [navigation, loader, search, phase]);
   return <AdminLiveScreen title="Gerenciar Eventos" subtitle="Consulte, busque e gerencie os eventos da plataforma."
     navigation={navigation} backLabel="Voltar para Home" onBack={() => navigation.popTo('AdminTabs', { screen: 'Home' })} showTabs>
-    <AdminEventActions onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'events' })} />
+    <AdminEventActions onCatalog={() => navigation.navigate('AdminExperienceCatalog')} onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'events' })} />
     <View style={styles.search}>
       <AdminIcon name="search" color={c.muted} />
       <TextInput accessibilityLabel="Pesquisar por nome ou código" placeholder="Pesquisar por nome ou código"

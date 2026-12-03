@@ -57,6 +57,13 @@
       "when": 1794412800000,
       "tag": "0008_external_entry_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796212800000,
+      "tag": "0009_experience_templates",
+      "breakpoints": true
     }
   ]
 }

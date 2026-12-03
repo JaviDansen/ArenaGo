@@ -47,7 +47,7 @@ Para envio de confirmação de e-mail, há integração Resend: `RESEND_API_KEY`
 
 ### Banco, migrations e seeds
 
-O schema está em [src/database/schema](src/database/schema); o journal em [drizzle/meta/_journal.json](drizzle/meta/_journal.json) contém as migrations 0001 a 0008. `db:check` verifica a consistência das migrations; não confirma que o banco está atualizado. `db:generate` gera novos arquivos; `db:migrate` aplica os existentes e registra o journal em `drizzle.__drizzle_migrations`.
+O schema está em [src/database/schema](src/database/schema); o journal em [drizzle/meta/_journal.json](drizzle/meta/_journal.json) contém as migrations 0001 a 0009, incluindo o catálogo administrativo de modelos de experiências da [ADMIN-08](../docs/ADMIN_08_IMPLEMENTACAO.md). `db:check` verifica a consistência das migrations; não confirma que o banco está atualizado. `db:generate` gera novos arquivos; `db:migrate` aplica os existentes e registra o journal em `drizzle.__drizzle_migrations`.
 
 Antes de qualquer escrita, o responsável deve confirmar host, porta, nome do banco, usuário e destino das URLs. Somente para preparar um banco de desenvolvimento dedicado e autorizado:
 

@@ -14,6 +14,7 @@ import AdminEventManagementInfoScreen from './AdminEventManagementInfoScreen';
 import AdminPendingScreen from './AdminPendingScreen';
 import AdminRealHistoryScreen from './AdminRealHistoryScreen';
 import AdminHistorySummaryScreen from './AdminHistorySummaryScreen';
+import AdminExperienceCatalogScreen from './AdminExperienceCatalogScreen';
 import AdminBottomBar from './components/AdminBottomBar';
 
 const Stack = createNativeStackNavigator(), Tabs = createBottomTabNavigator();
@@ -41,6 +42,7 @@ export default function AdminDemoNavigator() {
     <AdminStaffSession.Provider value={staff}>
       <Stack.Navigator key={owner} initialRouteName="AdminTabs" screenOptions={{ headerShown: false }}>
         <Stack.Screen name="AdminTabs" component={AdminTabs} />
+        <Stack.Screen name="AdminExperienceCatalog" component={AdminExperienceCatalogScreen} />
         <Stack.Screen name="AdminEvents" component={AdminRealEventsScreen} />
         <Stack.Screen name="AdminRealEvent" component={AdminRealEventScreen} />
         <Stack.Screen name="AdminEventManagementInfo" component={AdminEventManagementInfoScreen} />

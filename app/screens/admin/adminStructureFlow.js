@@ -1,5 +1,6 @@
 import { adminIdentifier, getAdminEvent, getAdminEventReadiness } from '../../services/adminEventsService';
 import { readEventStructure } from '../../services/adminEventSetupService';
+import { eventTemplateProblem, prepareEventTemplate } from './adminEventTemplateSelection';
 import { configurationName } from './adminCreationForm';
 import { attemptStructureIntent, forgetStructureIntent, matchesStructureIntent, structureIntentId,
   structureIntentsFor } from './adminStructureIntents';
@@ -15,6 +16,8 @@ const messages = {
 function problem(error) {
   if (error?.status === 401) return 'Sessão inválida. Entre novamente.';
   if (error?.status === 403) return 'Acesso administrativo negado.';
+  const templateProblem = eventTemplateProblem(error);
+  if (templateProblem) return templateProblem;
   if (error?.status === 404) return 'Recurso não encontrado ou indisponível.';
   if (error?.isNetworkError || error?.status >= 500) return 'Falha na consulta ao servidor. Confira a conexão e atualize.';
   return messages[error?.code] || 'Não foi possível confirmar a resposta para o evento selecionado. Atualize a estrutura.';
@@ -125,6 +128,7 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
     snapshot: () => state,
     mount(callback) { listener = callback; void refresh(); return () => { generation++; listener = null; }; },
     refresh: () => refresh(),
+    denyCatalog: error => { if (active() && [401, 403].includes(error?.status)) deny(error); },
     async save(command, displayed = state.data) {
       if (!active() || !state.data || displayed !== state.data || state.busy || state.loading ||
           state.data.readiness.effectivePhase === 'closed' || state.data.event.effectivePhase === 'closed') return;
@@ -135,7 +139,7 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
         await refresh('Recurso não encontrado ou indisponível.');
         return;
       }
-      let value;
+      let value, templateId;
       try {
         if (command.original !== undefined && command.original !==
             (kind === 'renameStation' ? station.label : kind === 'availability' ? station.availability : group.name)) {
@@ -149,10 +153,12 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
             await refresh(messages.STATION_HAS_PENDING_CALL);
             return;
           }
+        } else if (kind === 'addExperience' && command.template) {
+          ({ templateId, value } = prepareEventTemplate(command.template, state.data.items));
         } else value = configurationName(command.value, kind.endsWith('Station') ? 120 : 160);
       } catch (error) { update({ message: error.message }); return; }
       const action = { eventId, kind, experienceId: kind === 'addExperience' ? undefined : command.experienceId,
-        stationId: ['availability', 'renameStation'].includes(kind) ? command.stationId : undefined, value };
+        stationId: ['availability', 'renameStation'].includes(kind) ? command.stationId : undefined, value, templateId };
       action.id = structureIntentId(action);
       const conflicts = kind.startsWith('rename') && pending().some(record =>
         record.kind === kind && record.experienceId === action.experienceId && record.stationId === action.stationId);

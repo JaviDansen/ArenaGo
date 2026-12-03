@@ -3,6 +3,8 @@
 **Versão:** v0.6.19 — atualização da retomada C-04/D09 na develop (13/11/2026).
 **Fonte funcional principal:** [Panorama do ArenaGo](PANORAMA_ARENAGO_IMPLEMENTACAO.md); decisões D01–D11 e C-01–C-15 preservadas. [Documento histórico v0.7.12](DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md).
 
+**Atualização posterior — ADMIN-08, 03/12/2026:** o checkout `feature/admin-analytics` incorpora catálogo administrativo persistente de modelos e criação de experiências operacionais personalizadas ou vinculadas. A migration 0009 eleva o journal a nove entradas e o schema a 27 tabelas. A campanha final aprovou 404/404 integrações PostgreSQL e a homologação manual cobriu 15/15 cenários delimitados. A [implementação ADMIN-08](ADMIN_08_IMPLEMENTACAO.md) documenta contratos, concorrência, proteções e evidências; as contagens de oito migrations/26 tabelas abaixo pertencem ao marco histórico anterior e não descrevem este checkout.
+
 ## Estado consolidado — novembro de 2026
 
 O código da develop implementa contratos HTTP de identidade, sessões, verificação de e-mail, Admin/TOTP, papéis, perfil/jogos, configuração de eventos, ingresso, participações, filas, operações Staff, encerramento e avaliações. O inventário vigente, diferenças para propostas, extensões relacionais e limites estão em **§27**. O journal contém **oito migrations (0001–0008)** e os schemas declaram **26 tabelas**. Presença no Git não comprova aplicação em banco algum.
@@ -2001,7 +2003,7 @@ Prontidão aprovada (§2.3 e Planejamento C-05): nome, código, horários válid
 
 ### 18.5 Gestão de experiências e estações — estrutura, não operação física
 
-`POST /admin/events/:eventId/experiences` recebe, por exemplo, `{ "name": "Just Dance" }`. Retorna `201` com `id`, `eventId`, `name`, `queueAcceptingEntries` inicial e contador de ordem inicializado em zero. A experiência nasce **vinculada ao evento**, não existe catálogo global de experiências. Toda experiência possui uma fila única, mesmo com várias estações.
+`POST /admin/events/:eventId/experiences` recebia, nesse marco histórico, por exemplo, `{ "name": "Just Dance" }`. Retorna `201` com `id`, `eventId`, `name`, `queueAcceptingEntries` inicial e contador de ordem inicializado em zero. A experiência nasce **vinculada ao evento** e possui uma fila única, mesmo com várias estações. A ADMIN-08 acrescentou posteriormente o catálogo global de modelos e a variante opcional vinculada, preservando a criação personalizada e copiando o nome para a experiência; ver [relatório](ADMIN_08_IMPLEMENTACAO.md).
 
 `POST /admin/events/:eventId/experiences/:experienceId/stations` recebe `{ "label": "Estação 1" }` e retorna `201` com `id`, `experienceId`, `label`, `availability: "available"` (valor inicial **proposto**, não regra de produto). Uma estação cadastrada não é automaticamente ocupada nem exige Staff fixo. `GET` administrativo lista os relacionamentos e o resumo de chamada pendente derivado de `service_sessions`, nunca um campo duplicado `stations.current_service_id`.
 

@@ -52,15 +52,17 @@ export function DatesStep({ state, flow, locked }) {
   </SettingsSection>;
 }
 
-export function EventStructureStep({ state, flow, locked }) {
+export function EventStructureStep({ state, flow, locked, catalog, openCatalog }) {
   return <>
     <SettingsSection title={stepTitles[2]} icon="folder">
       <Text style={s.title}>{state.event.name}</Text>
       <SettingsField label="Nome da experiência" value={state.experience}
         onChangeText={locked ? undefined : experience => flow.editSetup({ experience })} />
       <AdminButton label="Adicionar experiência" variant="secondary" disabled={locked} onPress={() => flow.run('experience')} />
-      <AdminButton label="Catálogo de experiências · Em breve" variant="ghost" disabled />
+      {!catalog && <AdminButton label="Selecionar do catálogo" variant="secondary"
+        disabled={locked || state.uncertain || !state.eventId} onPress={openCatalog} />}
     </SettingsSection>
+    {catalog}
     <Text style={s.body}>Se um cadastro anterior ficou sem confirmação, confira a estrutura salva antes de cadastrar novamente.</Text>
     {!state.items.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
     {state.items.map(item => <SettingsSection key={item.id} title={item.name} icon="folder">

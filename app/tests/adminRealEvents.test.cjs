@@ -105,7 +105,10 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
   h.press('Criar evento');
   assert.equal(h.navigationCalls.at(-1).name, 'AdminEventSetup');
   const catalog = h.nodes.find(node => node.type === 'Pressable' && node.props.accessibilityLabel?.startsWith('Catálogo de experiências'));
-  assert.equal(catalog.props.disabled, true);
+  assert.equal(catalog.props.disabled, undefined);
+  assert.ok(!textOf(catalog).includes('Em breve'));
+  h.act(() => catalog.props.onPress());
+  assert.equal(h.navigationCalls.at(-1).name, 'AdminExperienceCatalog');
   const users = h.nodes.find(node => node.type === 'View' && node.props.accessibilityLabel === 'Usuários e permissões · Em implementação');
   assert.ok(users, 'gestão global permanece informativa');
   assert.equal(users.props.onPress, undefined);
@@ -341,4 +344,19 @@ test('destino BI valida área e confirma evento com leitura autenticada', async 
     assert.equal(calls.length, 1);
     assert.ok(!hasText(invalid, 'Arena Norte'));
   } finally { invalid.unmount(); }
+});
+
+test('ADMIN-08.D atalho do catálogo em Gerenciar eventos está ativo, sem indicador de espera', async () => {
+  const h = createHarness('screens/admin/AdminRealEventsScreen.js', {
+    authContext: verifiedAdminAuth({ httpClient: { get: async () => ({ items: [], nextCursor: null }) } }),
+  });
+  try {
+    await waitForText(h, 'Nenhum evento encontrado');
+    const shortcut = h.nodes.find(node => node.type === 'Pressable' &&
+      node.props.accessibilityLabel === 'Catálogo de experiências');
+    assert.ok(shortcut);
+    assert.ok(!textOf(shortcut).includes('Em breve'));
+    h.act(() => shortcut.props.onPress());
+    assert.equal(h.navigationCalls.at(-1).name, 'AdminExperienceCatalog');
+  } finally { h.unmount(); }
 });

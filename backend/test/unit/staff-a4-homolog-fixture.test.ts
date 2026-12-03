@@ -44,8 +44,8 @@ test("fixture exige test, --execute, terminal e ausência de redirecionadores", 
 
 test("verificação de destino e migrations usa somente consultas e falha fechada", async () => {
   const migrations = fixture.expectedMigrations();
-  assert.equal(migrations.length, 8);
-  assert.equal(fixture.EXPECTED_TAGS[7], "0008_external_entry_calls");
+  assert.equal(migrations.length, 9);
+  assert.deepEqual(fixture.EXPECTED_TAGS.slice(-2), ["0008_external_entry_calls", "0009_experience_templates"]);
   assert.ok(migrations.every((entry: { hash: string; when: string }) => /^[0-9a-f]{64}$/.test(entry.hash) && /^\d+$/.test(entry.when)));
   const identity = { db: fixture.DATABASE, host: "127.0.0.1", port: 55432, recovery: false,
     db_role: fixture.ROLE, session_role: fixture.ROLE };

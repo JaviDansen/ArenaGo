@@ -12,11 +12,13 @@ import { AdminCloseService } from "./admin-close.service";
 import { AdminConfigurationController } from "./admin-configuration.controller";
 import { AdminConfigurationService } from "./admin-configuration.service";
 import { AdminConfigurationQueryService } from "./admin-configuration-query.service";
+import { AdminExperienceTemplatesController } from "./admin-experience-templates.controller";
+import { AdminExperienceTemplatesService } from "./admin-experience-templates.service";
 
 @Module({
   imports: [DatabaseModule, AuthModule, ParticipationsModule],
-  controllers: [AdminExternalQueueController, AdminScheduleController, AdminCloseController, AdminConfigurationController],
-  providers: [AdminExternalQueueService, AdminScheduleService, AdminCloseService, AdminIdempotencyPolicy, AdminConfigurationService, AdminConfigurationQueryService],
+  controllers: [AdminExternalQueueController, AdminScheduleController, AdminCloseController, AdminConfigurationController, AdminExperienceTemplatesController],
+  providers: [AdminExternalQueueService, AdminScheduleService, AdminCloseService, AdminIdempotencyPolicy, AdminConfigurationService, AdminConfigurationQueryService, AdminExperienceTemplatesService],
   exports: [AdminExternalQueueService, AdminScheduleService, AdminCloseService, AdminConfigurationService, AdminConfigurationQueryService],
 })
 export class AdminEventsModule {}

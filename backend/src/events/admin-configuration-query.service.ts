@@ -5,7 +5,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { DRIZZLE_DATABASE } from "../database/database.module";
 import type { DatabaseTransactionExecutor } from "../database/database-executor";
 import type * as schema from "../database/schema";
-import { configurationEventViewSchema,configurationExperienceViewSchema,configurationOperationViewSchema,configurationStationViewSchema,configurationStaffMember,encodeConfigurationCursor,type ConfigurationPage } from "./admin-configuration.dto";
+import { configurationEventViewSchema,parseConfigurationExperienceRow,configurationOperationViewSchema,configurationStationViewSchema,configurationStaffMember,encodeConfigurationCursor,type ConfigurationPage } from "./admin-configuration.dto";
 import { configurationEventView,configurationProjection,experienceSelection,readinessView,stationSelection,type ConfigurationRow } from "./admin-configuration.projection";
 import { failConfiguration } from "./admin-configuration.problem";
 import { eventBiQuery, eventBiSchema } from './admin-bi';
@@ -81,7 +81,7 @@ export class AdminConfigurationQueryService {
   });}
   experiences(actor:ConfigurationActor,eventId:string){return this.snapshot(actor,async tx=>{
     if(!(await tx.execute(sql`SELECT id FROM events WHERE id=${eventId}::uuid`)).rows.length)failConfiguration('resource_not_found');
-    const experiences=(await tx.execute(sql`${experienceSelection} WHERE event_id=${eventId}::uuid ORDER BY id`)).rows.map(r=>configurationExperienceViewSchema.parse(r));
+    const experiences=(await tx.execute(sql`${experienceSelection} WHERE event_id=${eventId}::uuid ORDER BY id`)).rows.map(parseConfigurationExperienceRow);
     const stations=(await tx.execute(sql`${stationSelection} JOIN experiences x ON x.id=s.experience_id WHERE x.event_id=${eventId}::uuid ORDER BY s.id`)).rows.map(r=>configurationStationViewSchema.parse(r));
     const grouped=new Map<string,typeof stations>();for(const s of stations){const group=grouped.get(s.experienceId)??[];group.push(s);grouped.set(s.experienceId,group);}
     return {eventId,items:experiences.map(x=>({...x,stations:grouped.get(x.id)??[]}))};

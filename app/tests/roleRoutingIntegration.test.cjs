@@ -187,7 +187,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       }
       if (control.realAdmin && (target.startsWith('screens/admin/') || target === 'data/adminDemoData' ||
         ['services/adminEventsService', 'services/adminEventSetupService', 'services/adminEventOperationService',
-          'services/adminHistoryService', 'services/adminBiService', 'services/adminAudienceService'].includes(target))) {
+          'services/adminHistoryService', 'services/adminBiService', 'services/adminAudienceService', 'services/adminExperienceCatalogService'].includes(target))) {
         return load(`${target}.js`);
       }
       if (control.realStaff && ['screens/staff/StaffEventsNavigator', 'services/staffEventsService',
@@ -1554,7 +1554,8 @@ test('ADMIN-04: painel abre estrutura por UUID, edita em contexto e reconsulta a
     await app.press('Experiências e estações');
     assert.ok(app.hasText('2 experiências · 1 estação'));
     assert.equal(app.hasButton('Sair da conta'), false);
-    assert.equal(app.handler('Catálogo · Em breve'), undefined);
+    assert.equal(app.hasButton('Catálogo · Em breve'), false);
+    assert.ok(app.hasButton('Selecionar do catálogo'));
     await app.press('Editar experiência Arena');
     assert.equal(app.inputValue('Nome da experiência'), 'Arena');
     await app.input('Nome da experiência', 'Rascunho');
@@ -1623,6 +1624,7 @@ function structureIntegration({ initialStation = false, write, read, me, platfor
     platformOS, me, http: async (route, options) => {
       requests.push({ route, method: options.method, key: options.headers['Idempotency-Key'], body: options.body });
       if (options.method === 'POST' && ['/admin/roles/grant', '/admin/roles/revoke'].includes(route)) return write({ db, route, options });
+      if (options.method === 'POST' && route === path + '/experiences') return write?.({ db, group, station, route, options });
       if (options.method === 'POST' && route === stationPath) {
         return write ? write({ db, group, station, route, options }) : { statusCode: 201, body: { station } };
       }
@@ -6500,5 +6502,59 @@ test('ADMIN-06: o replay de X preserva a confirmação do vínculo Y entre gest�
     assert.ok(app.hasText('Revogação confirmada.'));
     assert.ok(app.hasText('Concessão confirmada.'));
     assert.ok(app.hasText(replacement.id));
+  } finally { app.dispose(); }
+});
+
+test('ADMIN-08.D assistente e estrutura compartilham seleção, sem perder rascunho nem trocar o evento', async () => {
+  const eventId = 'abcdef00-0000-4000-8000-000000000001';
+  const rowId = 'abcdef00-0000-4000-8000-000000000007';
+  const templateId = 'abcdef00-0000-4000-8000-000000000009';
+  const at = '2090-12-01T14:00:00.123456Z';
+  const model = { id: templateId, name: 'Modelo Arcade', description: 'Descrição de catálogo',
+    iconKey: 'arcade', archivedAt: null, createdAt: at, updatedAt: at, linkedEventCount: 0 };
+  const path = '/admin/events/' + eventId;
+  const items = [], writes = [];
+  let readiness = 0;
+  const h = structureIntegration({ read({ route }) {
+    if (route === '/admin/experience-templates') return { items: [model], nextCursor: null, counts: { active: 1, archived: 0 } };
+    if (route === path + '/experiences') return { eventId, items };
+    if (route === path + '/readiness') readiness++;
+  }, write({ route, options }) {
+    assert.equal(route, path + '/experiences');
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body, { templateId });
+    writes.push({ route, body, key: options.headers['Idempotency-Key'] });
+    const experience = { id: rowId, eventId, name: 'Nome oficial do modelo', templateId };
+    items.push({ ...experience, stations: [] });
+    return { statusCode: 201, body: { experience } };
+  } });
+  const { app } = h;
+  try {
+    await app.mount();
+    await h.openPanel();
+    await app.press('Experiências e estações');
+    await app.press('Selecionar do catálogo');
+    assert.ok(app.hasButton('Usar modelo Modelo Arcade'));
+    await app.press('Voltar da seleção de modelos');
+    assert.equal(writes.length, 0);
+    await app.press('Voltar ao painel');
+    await app.press('Continuar configuração');
+    assert.equal(app.activeRoute(), 'AdminEventSetup');
+    await app.input('Nome da experiência', 'Rascunho personalizado');
+    await app.press('Selecionar do catálogo');
+    assert.ok(app.hasText('Descrição de catálogo'));
+    const priorReadiness = readiness;
+    await app.press('Usar modelo Modelo Arcade');
+    assert.ok(app.hasText('Nome oficial do modelo'));
+    assert.equal(app.inputValue('Nome da experiência'), 'Rascunho personalizado');
+    assert.ok(readiness > priorReadiness);
+    assert.equal(writes.length, 1);
+    assert.ok(writes[0].key);
+    await app.press('Selecionar do catálogo');
+    assert.ok(app.hasText('Já utilizado neste evento'));
+    assert.equal(app.buttonProps('Usar modelo Modelo Arcade').disabled, true);
+    await app.press('Voltar da seleção de modelos');
+    assert.equal(app.inputValue('Nome da experiência'), 'Rascunho personalizado');
+    assert.equal(writes.length, 1);
   } finally { app.dispose(); }
 });

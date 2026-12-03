@@ -53,7 +53,7 @@ export function configurationEventView(row:ConfigurationRow){
     statusStored:row.statusStored,closureMode:row.closureMode,closureRequestedAt:row.closureRequestedAt,adminDeadlineAt:row.adminDeadlineAt,externalQueueEnabled:row.externalQueueEnabled,
     effectivePhase:row.effectivePhase,readiness:readinessView(row),acceptingNewParticipations:row.acceptingNewParticipations,createdAt:row.createdAt,updatedAt:row.updatedAt};
 }
-export const experienceSelection=sql`SELECT id,event_id AS "eventId",name,queue_accepting_entries AS "queueAcceptingEntries",last_queue_order::text AS "lastQueueOrder",
+export const experienceSelection=sql`SELECT id,event_id AS "eventId",name,experience_template_id AS "templateId",queue_accepting_entries AS "queueAcceptingEntries",last_queue_order::text AS "lastQueueOrder",
   to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt" FROM experiences`;
 export const stationSelection=sql`SELECT s.id,s.experience_id AS "experienceId",s.label,s.availability,
   (SELECT p.id FROM service_sessions p WHERE p.station_id=s.id AND p.status='pending') AS "pendingServiceSessionId",

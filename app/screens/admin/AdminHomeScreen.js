@@ -11,7 +11,7 @@ export default function AdminHomeScreen({ navigation }) {
         <View style={s.grow}><Text style={s.title}>Gerenciar eventos</Text><Text style={s.body}>Consulte e acompanhe os eventos ativos.</Text></View>
         <AdminIcon name="chevron" color={c.muted} size={18} />
       </Pressable>
-      <AdminEventActions onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'home' })} />
+      <AdminEventActions onCatalog={() => navigation.navigate('AdminExperienceCatalog')} onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'home' })} />
     </View>
     <View style={styles.columns}>
       {[

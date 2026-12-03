@@ -4,6 +4,9 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { adminEventOperationsTestHooks } from "../integration/admin-event-operations-db-guard";
+import { readCatalogBaseline } from "../integration/admin-experience-templates-baseline";
+import { CURATED_GAMES } from "../../src/games/games.types";
+import { DEFAULT_QUESTIONNAIRE_VERSION } from "../../src/profile/profile-questionnaire.types";
 
 const secret = "mock-secret-never-echo";
 const uri = `postgresql://event_runner:${secret}@127.0.0.1:55432/arenago_events_test`;
@@ -17,7 +20,7 @@ const identity = {
 
 function harness({
   envOverrides = {}, identityOverrides = {}, migrations = migrationRows,
-  ready = true, occupied = false, failAt,
+  ready = true, occupied = false, failAt, baselineRows,
 }: {
   envOverrides?: NodeJS.ProcessEnv;
   identityOverrides?: Partial<typeof identity>;
@@ -25,10 +28,12 @@ function harness({
   ready?: boolean;
   occupied?: boolean;
   failAt?: string | string[];
+  baselineRows?: Record<string, unknown>[];
 } = {}) {
   const env = { NODE_ENV: "test", DATABASE_URL: uri, DATABASE_DIRECT_URL: uri,
     EVENTS_TEST_DATABASE_URL: uri, DOTENV_CONFIG_PATH: "development.env", ...envOverrides };
   const calls: string[] = [];
+  let baseline: Awaited<ReturnType<typeof readCatalogBaseline>> | undefined;
   const fail = (step: string) => {
     calls.push(step);
     if (Array.isArray(failAt) ? failAt.includes(step) : step === failAt) throw new Error(`Driver interno: ${uri}`);
@@ -44,12 +49,12 @@ function harness({
       async connect() {
         fail("connect");
         return {
-          async query(sql) {
+          async query(sql, values) {
             if (sql === "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" || sql === "ROLLBACK") {
               fail(sql);
               return { rows: [] };
             }
-            assert.match(sql, /^SELECT /);
+            assert.match(sql, /^SELECT\s+/);
             if (sql.includes("current_database()")) {
               fail("identity");
               return { rows: [{ ...identity, ...identityOverrides }] };
@@ -62,6 +67,12 @@ function harness({
               fail("migrations");
               return { rows: migrations };
             }
+            if (sql.includes("public.questionnaire_versions q")) {
+              fail("baseline");
+              assert.match(sql, /lower\(btrim\(g.name\)\) = lower\(btrim\(expected.name\)\)/);
+              assert.deepEqual(values, [CURATED_GAMES, DEFAULT_QUESTIONNAIRE_VERSION]);
+              return { rows: baselineRows ?? [] };
+            }
             assert.match(sql, /FROM public\.external_entry_calls/);
             fail("initial");
             return { rows: [{ occupied }] };
@@ -71,8 +82,37 @@ function harness({
       },
       async end() { fail("end"); },
     };
-  }, env);
-  return { hooks, calls, env };
+  }, env, baselineRows && (async client => { baseline = await readCatalogBaseline(client); }));
+  return { hooks, calls, env, baseline: () => baseline };
+}
+
+const canonicalRows = {
+  unique_keys: true,
+  insert_hooks: false,
+  games: CURATED_GAMES.map((name, index) => ({ id: String(index + 1), name, is_curated: false })),
+  questionnaire: { id: "fixture-questionnaire", version: "1.0.0", activated_at: null },
+};
+
+test("ADMIN-08 guarda captura o baseline antes do bootstrap na transação somente leitura", async () => {
+  const { hooks, calls, baseline } = harness({ baselineRows: [canonicalRows] });
+  await hooks.start();
+  await hooks.finish();
+  assert.deepEqual(baseline(), { games: canonicalRows.games, questionnaire: canonicalRows.questionnaire });
+  assert.deepEqual(calls.slice(-7), ["initial", "baseline", "ROLLBACK", "release", "end", "bootstrap", "cleanup"]);
+});
+
+for (const [kind, row, reason] of [
+  ["jogo ausente", { games: [null, ...canonicalRows.games.slice(1)] }, /Baseline ADMIN-08 incompleto/],
+  ["versão ausente", { questionnaire: null }, /Baseline ADMIN-08 incompleto/],
+  ["índice inválido", { unique_keys: false }, /Controles do bootstrap/],
+  ["efeito persistente no INSERT ignorado", { insert_hooks: true }, /Controles do bootstrap/],
+] as const) {
+  test(`ADMIN-08 guarda impede bootstrap com ${kind}`, async () => {
+    const { hooks, calls } = harness({ baselineRows: [{ ...canonicalRows, ...row }] });
+    await assert.rejects(hooks.start, reason);
+    await hooks.finish();
+    assert.deepEqual(calls.slice(-4), ["baseline", "ROLLBACK", "release", "end"]);
+  });
 }
 
 const alternate = (url: string) => ({
@@ -106,7 +146,7 @@ for (const [name, options, reason] of [
   ["superusuário", { identityOverrides: { rolsuper: true } }, /privilégios administrativos/],
   ["membro de outra role", { identityOverrides: { role_membership: true } }, /vínculo com outras roles/],
   ["tabela ausente", { ready: false }, /Tabelas necessárias/],
-  ["migration ausente", { migrations: migrationRows.slice(0, 7) }, /Histórico ou hashes/],
+  ["migration 0009 ausente", { migrations: migrationRows.slice(0, -1) }, /Histórico ou hashes/],
   ["migration divergente", { migrations: migrationRows.map(row => ({ ...row, hash: "other" })) }, /Histórico ou hashes/],
   ["dados preexistentes", { occupied: true }, /dados operacionais preexistentes/],
 ] as const) {
