@@ -47,8 +47,6 @@ export default function AdminRealHistoryScreen({ navigation }) {
         onPress={() => setPeriod(value)} style={[styles.filter, filterWidth >= 640 && styles.wideFilter, value === period && styles.selected]}>
         <Text style={[styles.filterText, value === period && styles.selectedText]}>{label}</Text>
       </Pressable>)}</View>
-    <AdminButton label={state.refreshing && !waiting ? 'Atualizando histórico...' : 'Atualizar histórico'}
-      variant="ghost" compact disabled={waiting || Boolean(state.pending || state.refreshing || state.loadingMore)} onPress={state.refresh} />
     {(waiting || state.pending) && <AdminNotice title="Carregando histórico..." />}
     {!waiting && state.error && <AdminNotice tone="error" title={state.stale ? 'Dados desatualizados' : 'Histórico indisponível'} message={state.error}>
       <AdminButton label="Tentar novamente" onPress={state.retry} />

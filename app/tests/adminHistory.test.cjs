@@ -61,6 +61,36 @@ test('ADMIN-10 lista real tem datas no fuso do evento, paginação sem duplicata
   }
 });
 
+test('ADMIN-11.G-R2 histórico atualiza por foco e gesto sem botão de atualizar', async () => {
+  let calls = 0;
+  let name = 'Primeira leitura';
+  const h = createHarness('screens/admin/AdminRealHistoryScreen.js', { authContext: verifiedAdminAuth({
+    httpClient: { get: async () => { calls++; return page([card(1, name)]); } },
+  }) });
+  const noRefreshButton = () => assert.equal(h.nodes.some(node => node.type === 'Pressable' &&
+    ['Atualizar histórico', 'Atualizando histórico...'].includes(node.props.accessibilityLabel)), false);
+  try {
+    await flush(h);
+    assert.ok(visible(h, 'Primeira leitura'));
+    noRefreshButton();
+    h.setFocused(false);
+    name = 'Leitura ao voltar';
+    h.setFocused(true);
+    noRefreshButton();
+    await flush(h);
+    assert.ok(visible(h, 'Leitura ao voltar'));
+    assert.equal(calls, 2);
+    const scroll = h.nodes.find(node => node.type === 'ScrollView');
+    assert.ok(scroll.props.refreshControl?.props.onRefresh);
+    name = 'Leitura por gesto';
+    h.act(() => scroll.props.refreshControl.props.onRefresh());
+    await flush(h);
+    assert.ok(visible(h, 'Leitura por gesto'));
+    assert.equal(calls, 3);
+    noRefreshButton();
+  } finally { h.unmount(); }
+});
+
 test('ADMIN-10 debounce, filtro e busca invalidam respostas antigas e reiniciam o cursor', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const olderPage = deferred(), filteredPage = deferred(), calls = [];

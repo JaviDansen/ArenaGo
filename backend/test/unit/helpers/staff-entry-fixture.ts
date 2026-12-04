@@ -53,7 +53,8 @@ export function entryFixture(publisher?: StaffCallPublisher) {
           await lock();
           return { rows: !flags.exists ? [] : text.includes('from "events"') ? [[state.enabled]] : [{ id: actor.eventId }] };
         }
-        if (text.includes('from "participations"') && /for update/i.test(text)) return { rows: state.people.filter(p => p.status === "waiting").map(p => [p.id]) };
+        if (text.includes('from "participations"') && /for update/i.test(text)) return { rows: state.people.filter(p => p.status === "waiting").map(p => [id(104+state.people.indexOf(p))]) };
+        if (text.includes("ORDER BY u.id FOR SHARE OF u")) return { rows: [] };
         if (text.includes('SELECT id, external_queue_order::text')) return { rows: state.people.filter(p => p.status === "waiting").slice(0, 1).map(p => ({ id: p.id, order: "1" })) };
         if (text.includes("SELECT id FROM users") || text.includes("SELECT id FROM user_roles") || text.includes("SELECT id FROM sessions")) return { rows: [{ id: id(9) }] };
         if (text.includes('AS "secondFactor"')) return { rows: [{ revoked: flags.revoked, expired: flags.expired,
@@ -114,8 +115,9 @@ export function entryFixture(publisher?: StaffCallPublisher) {
         if (text.startsWith('update "participations"')) {
           const waiting = state.people.filter(p => p.status === "waiting"); waiting.forEach(p => { p.status = "active"; });
           state.calls.filter(c=>c.status==='pending').forEach(c=>{c.status='canceled';c.resolvedAt=at;});
-          return { rows: [], rowCount: waiting.length };
+          return { rows: waiting.map(p => [p.id]), rowCount: waiting.length };
         }
+        if (text.includes('UPDATE participation_profile_snapshots')) return { rows: [], rowCount: 0 };
         if (text.includes('AS "decisionAtMs"')) return { rows: [{ decisionAtMs: Date.parse(at) }] };
         if (text.includes("SELECT clock_timestamp() AS at")) return { rows: [{ at }] };
         if (text.includes("INSERT INTO audit_logs")) { if (flags.fail) throw new Error("PRIVATE_ENTRY_DATABASE"); return { rows: [{ id: id(70) }], rowCount: 1 }; }

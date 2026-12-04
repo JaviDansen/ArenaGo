@@ -100,7 +100,7 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
   assert.ok(h.nodes.some(node => textOf(node).includes('Painel Administrativo')));
   const logout = h.nodes.findIndex(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Sair da conta');
   const logo = h.nodes.findIndex(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO');
-  assert.ok(logout >= 0 && logo > logout);
+  assert.ok(logo >= 0 && logout > logo);
   assert.equal(h.nodes[logo].props.resizeMode, 'contain');
   h.press('Criar evento');
   assert.equal(h.navigationCalls.at(-1).name, 'AdminEventSetup');
@@ -116,8 +116,17 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
   assert.ok(!h.nodes.some(node => node.type === 'Pressable' && node.props.accessibilityLabel?.startsWith('Usuários e permissões')));
   h.press('Gerenciar eventos'); h.act(() => {});
   assert.equal(h.navigationCalls.at(-1).name, 'AdminEvents');
-  h.press('Histórico de eventos'); h.press('Visão geral'); h.press('Sair da conta');
-  assert.equal(exits, 1); assert.equal(h.navigationCalls.at(-1).name, 'BI');
+  for (const label of ['Histórico de eventos', 'Visão geral', 'Consulte eventos encerrados e resultados.',
+    'Acompanhe indicadores agregados da plataforma.']) {
+    assert.ok(!hasText(h, label));
+    assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === label));
+  }
+  assert.equal(h.nodes.filter(node => node.type === 'Text' && textOf(node) === 'Em breve').length, 1);
+  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso restrito'));
+  assert.ok(scroll);
+  assert.notEqual(scroll.props.scrollEnabled, false);
+  h.press('Sair da conta');
+  assert.equal(exits, 1);
 });
 test('cabeçalho interno coloca retorno antes do logo e não oferece logout', () => {
   const h = createHarness('screens/admin/AdminRealEventsScreen.js', { authContext: verifiedAdminAuth({ httpClient: { get: async () => ({ items: [], nextCursor: null }) } }) });

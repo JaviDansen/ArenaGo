@@ -26,6 +26,63 @@ test('BRAND-01: Admin usa logo exclusiva e splash e autenticação mantêm asset
   assert.ok(fs.existsSync(path.join(root, 'assets/splash-icon.png')));
 });
 
+test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
+  const tabs = ['AdminHomeScreen', 'AdminRealHistoryScreen', 'AdminGeneralBiScreen'];
+  const signatures = [];
+  const exits = [];
+  for (const tab of tabs) {
+    const h = createHarness(`screens/admin/${tab}.js`, {
+      focused: false, authContext: verifiedAdminAuth({ logout: () => exits.push(tab) }),
+    });
+    try {
+      const toolbar = h.nodes.find(node => node.type === 'View' && Array.isArray(node.props.children) &&
+        node.props.children.some(child => child?.props?.accessibilityLabel === 'Sair da conta'));
+      assert.ok(toolbar, tab);
+      const [logo, logout] = toolbar.props.children;
+      assert.equal(logo.type, 'Image');
+      assert.equal(logo.props.accessibilityLabel, 'ArenaGO');
+      assert.equal(logo.props.resizeMode, 'contain');
+      assert.equal(logout.type, 'Pressable');
+      assert.equal(logout.props.accessibilityLabel, 'Sair da conta');
+      assert.equal(logout.props.accessibilityRole, 'button');
+      assert.equal(h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'), false);
+      assert.equal(h.nodes.some(node => node.type === 'Text' &&
+        ['ÁREA ADMINISTRATIVA', 'BUSINESS INTELLIGENCE'].includes(textOf(node))), false);
+      const safe = h.nodes.find(node => node.type === 'SafeAreaView');
+      assert.ok(safe);
+      const title = h.nodes.find(node => node.type === 'Text' && node.props.accessibilityRole === 'header');
+      const subtitles = {
+        AdminHomeScreen: 'Gerencie eventos, equipe e indicadores da plataforma.',
+        AdminRealHistoryScreen: 'Consulte eventos encerrados e seus resultados agregados.',
+        AdminGeneralBiScreen: 'Resultados consolidados de eventos encerrados.',
+      };
+      const subtitle = h.nodes.find(node => node.type === 'Text' && textOf(node) === subtitles[tab]);
+      assert.ok(title && subtitle, tab);
+      const subtitleStyle = Object.assign({}, ...subtitle.props.style.filter(Boolean));
+      assert.equal(subtitleStyle.marginTop, 4);
+      assert.equal(subtitleStyle.marginBottom, 8);
+      if (tab === 'AdminHomeScreen') {
+        const firstCard = h.nodes.find(node => node.type === 'View' && Array.isArray(node.props.children) &&
+          node.props.children.some(child => child?.props?.accessibilityLabel === 'Gerenciar eventos'));
+        assert.ok(firstCard);
+        assert.equal(Object.assign({}, ...firstCard.props.style).marginTop, 0);
+      }
+      signatures.push(JSON.parse(JSON.stringify({
+        edges: safe.props.edges, row: toolbar.props.style, asset: logo.props.source,
+        logo: logo.props.style, logout: logout.props.style({ pressed: false }),
+        title: title.props.style, subtitle: subtitleStyle,
+      })));
+      h.press('Sair da conta');
+    } finally { h.unmount(); }
+  }
+  assert.deepEqual(signatures[0].edges, ['top', 'left', 'right']);
+  assert.equal(signatures[0].row.flexDirection, 'row');
+  assert.equal(signatures[0].row.justifyContent, 'space-between');
+  assert.deepEqual(signatures[1], signatures[0]);
+  assert.deepEqual(signatures[2], signatures[0]);
+  assert.deepEqual(exits, tabs);
+});
+
 let authState;
 function StackNavigator() {}
 function StackScreen() {}
@@ -136,6 +193,7 @@ test('Home não oferece atalho Admin nos estados de carregamento, erro ou pronto
 
 test('navegador Admin registra apenas destinos reais e respeita identidade', () => {
   let owner = 'admin:session:1';
+  function GeneralBi() {}
   const navigator = loadModule('screens/admin/AdminDemoNavigator.js', name => {
     if (name === 'react') return { useMemo: factory => factory() };
     if (name === 'react/jsx-runtime') return require('react/jsx-runtime');
@@ -144,6 +202,7 @@ test('navegador Admin registra apenas destinos reais e respeita identidade', () 
     if (name === 'react-native') return { Text: 'Text' };
     if (name === '../../context/AuthContext') return { useAuth: () => ({}) };
     if (name === './useAdminEvents') return { adminReadOwner: () => owner };
+    if (name === './AdminGeneralBiScreen') return { __esModule: true, default: GeneralBi };
     if (name === './adminSetupIntents') return { AdminSetupIntents: { Provider: 'SetupIntentsProvider' }, AdminStaffSession: { Provider: 'StaffProvider' } };
     if (name === './components/adminTheme') return { adminColors: {} };
     return { __esModule: true, default: ImportedScreen };
@@ -154,6 +213,7 @@ test('navegador Admin registra apenas destinos reais e respeita identidade', () 
   assert.deepEqual(Array.from(tree.props.children, node => node.props.name), ['AdminTabs', 'AdminExperienceCatalog', 'AdminEvents', 'AdminRealEvent', 'AdminEventManagementInfo', 'AdminEventSetup', 'AdminHistorySummary']);
   const tabs = tree.props.children[0].props.component();
   assert.deepEqual(Array.from(tabs.props.children, node => node.props.name), ['Home', 'Histórico', 'BI']);
+  assert.equal(tabs.props.children[2].props.component, GeneralBi);
   owner = 'other:session:2'; assert.notEqual(stack().key, tree.key);
   owner = null; assert.equal(navigator(), null);
 });

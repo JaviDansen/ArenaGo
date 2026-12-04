@@ -3,8 +3,8 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import { AdminIcon, AdminIconTile, AdminEventActions, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
 
 export default function AdminHomeScreen({ navigation }) {
-  return <AdminLiveScreen mode="home" title="Painel Administrativo" subtitle="Gerencie eventos, equipe e indicadores da plataforma.">
-    <View style={s.card}>
+  return <AdminLiveScreen mode="tab" title="Painel Administrativo" subtitle="Gerencie eventos, equipe e indicadores da plataforma.">
+    <View style={[s.card, styles.firstCard]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Gerenciar eventos"
         onPress={() => navigation.navigate('AdminEvents')} style={({ pressed }) => [s.row, styles.mainLink, pressed && styles.pressed]}>
         <AdminIconTile name="calendar" />
@@ -12,17 +12,6 @@ export default function AdminHomeScreen({ navigation }) {
         <AdminIcon name="chevron" color={c.muted} size={18} />
       </Pressable>
       <AdminEventActions onCatalog={() => navigation.navigate('AdminExperienceCatalog')} onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'home' })} />
-    </View>
-    <View style={styles.columns}>
-      {[
-        ['Histórico de eventos', 'Consulte eventos encerrados e resultados.', 'chart', 'Histórico'],
-        ['Visão geral', 'Acompanhe indicadores agregados da plataforma.', 'gauge', 'BI'],
-      ].map(([title, description, icon, route]) => <Pressable key={route} accessibilityRole="button" accessibilityLabel={title}
-        onPress={() => navigation.navigate(route)} style={({ pressed }) => [s.card, styles.column, pressed && styles.pressed]}>
-        <View style={styles.cardHeading}><AdminIconTile name={icon} /><AdminIcon name="chevron" color={c.muted} size={18} /></View>
-        <Text style={[s.title, styles.columnTitle]}>{title}</Text><Text style={s.body}>{description}</Text>
-        <Text style={s.pending}>Em breve</Text>
-      </Pressable>)}
     </View>
     <View style={[s.card, s.row]} accessible accessibilityLabel="Usuários e permissões · Em implementação">
       <AdminIconTile name="users" /><View style={s.grow}>
@@ -37,9 +26,7 @@ export default function AdminHomeScreen({ navigation }) {
   </AdminLiveScreen>;
 }
 const styles = StyleSheet.create({
+  firstCard: { marginTop: 0 },
   mainLink: { minHeight: 64, paddingBottom: 14 }, pressed: { opacity: 0.75 },
-  columns: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, column: { flexGrow: 1, flexBasis: '45%', minWidth: 145 },
-  cardHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  columnTitle: { marginTop: 12, fontSize: 18, lineHeight: 24 },
   notice: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderColor: '#795395' },
 });

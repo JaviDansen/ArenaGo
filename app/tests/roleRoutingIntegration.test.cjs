@@ -58,7 +58,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
         canCall: false, waitingCount: 0, waiting: [], pending: null };
       throw new Error(`GET inesperado: ${url}`);
     },
-    async post(url) {
+    async post(url, body) {
       calls.push(url);
       if (url === '/auth/login' && user.roles.includes('admin')) {
         return { requires2FA: true, isTotpConfigured: true, tempToken: 'challenge', message: 'TOTP' };
@@ -67,6 +67,13 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
         return { user: { ...user }, accessToken: 'access', refreshToken: 'refresh', expiresIn: 900 };
       }
       if (url === '/auth/refresh') return { accessToken: 'new-access', refreshToken: `new-refresh-${++refreshCount}`, expiresIn: 900 };
+      if (url === '/admin/bi/report') return {
+        mode: body.mode, period: { period: body.period, ...(body.from ? { from: body.from, to: body.to } : {}) },
+        observedAt: '2026-12-03T12:00:00.000000Z', events: [], arenaEntries: 0, completed: 0, uniquePeople: 0,
+        ratings: { count: 0, mean: null, distribution: [1,2,3,4,5].map(stars => ({ stars, count: 0, percent: 0 })) },
+        ranking: [], durationA: { population: 0, meanSeconds: null }, durationB: { population: 0, meanSeconds: null },
+        audience: Object.fromEntries(['age','gender','games'].map(key => [key, { available: false, reason: 'NO_HISTORY' }])),
+      };
       if (url === '/auth/logout') return { message: 'ok' };
       throw new Error(`POST inesperado: ${url}`);
     },
@@ -79,7 +86,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
   const client = http.createHttpClient({ fetchImpl: async (url, options) => {
     const route = new URL(url).pathname.replace('/api/v1', '');
     const result = control.http ? await control.http(route, options) : undefined;
-    const value = result ?? (options.method === 'GET' ? await transport.get(route) : await transport.post(route));
+    const value = result ?? (options.method === 'GET' ? await transport.get(route) : await transport.post(route, options.body ? JSON.parse(options.body) : {}));
     const status = value.statusCode ?? 200;
     return { ok: status >= 200 && status < 300, status, headers: { get: () => null },
       text: async () => JSON.stringify(value.body ?? value) };
@@ -112,6 +119,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
 
   const passthrough = ({ children }) => children;
   const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'RefreshControl', 'ScrollView', 'Switch', 'Text', 'TextInput', 'View'].map((name) => [name, name]));
+  native.useWindowDimensions = () => ({ width: 390, fontScale: 1 });
   native.StyleSheet = { create: (styles) => styles };
   native.AppState = {
     currentState: 'active',
@@ -149,6 +157,13 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       if (name === 'react-native') return native;
       if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
       if (name === 'expo-crypto') return { randomUUID: () => `00000000-0000-4000-8000-${String(++generatedKeys).padStart(12, '0')}` };
+      if (name === 'expo-file-system') return {
+        Paths: { cache: 'memory://admin-bi' },
+        Directory: class { constructor() { this.exists = false; } create() { this.exists = true; } delete() { this.exists = false; } },
+        File: class { constructor(_directory, filename) { this.uri = 'memory://admin-bi/' + filename; } create() {} async write() {} },
+      };
+      if (name === 'expo-sharing') return { isAvailableAsync: async () => false,
+        shareAsync: async () => { assert.fail('Compartilhamento nativo não autorizado neste cenário de navegação'); } };
       if (name === 'expo-secure-store') return control.secureStore ?? {};
       if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', SafeAreaProvider: passthrough };
       if (name === '@react-navigation/bottom-tabs') return { createBottomTabNavigator: Navigation.createNavigatorFactory(FocusedTabs) };
@@ -187,7 +202,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       }
       if (control.realAdmin && (target.startsWith('screens/admin/') || target === 'data/adminDemoData' ||
         ['services/adminEventsService', 'services/adminEventSetupService', 'services/adminEventOperationService',
-          'services/adminHistoryService', 'services/adminBiService', 'services/adminAudienceService', 'services/adminExperienceCatalogService'].includes(target))) {
+          'services/adminGeneralBiService', 'services/shareAdminGeneralBi', 'services/adminHistoryService', 'services/adminBiService', 'services/adminAudienceService', 'services/adminExperienceCatalogService'].includes(target))) {
         return load(`${target}.js`);
       }
       if (control.realStaff && ['screens/staff/StaffEventsNavigator', 'services/staffEventsService',
@@ -1378,13 +1393,16 @@ test('Admin: restauração válida reutiliza telas, retornos internos e logout r
     assert.equal(app.activeRoute(), 'Histórico');
     assert.ok(app.hasText('Somente eventos encerrados'));
     assert.ok(app.hasText('Nenhum evento encerrado'));
-    assert.equal(app.hasButton('Sair da conta'), false);
+    assert.equal(app.hasButton('Sair da conta'), true);
     await app.press('Home');
     assert.equal(app.activeRoute(), 'Home');
     await app.press('BI');
     assert.equal(app.activeRoute(), 'BI');
-    assert.equal(app.hasButton('Sair da conta'), false);
-    await app.press('Voltar para Home');
+    assert.equal(app.hasButton('Sair da conta'), true);
+    assert.ok(app.hasText('Visão Geral — BI'));
+    assert.ok(app.hasText('Nenhum evento encontrado para os filtros aplicados.'));
+    assert.ok(app.calls.includes('/admin/bi/report'));
+    await app.press('Home');
     assert.equal(app.activeRoute(), 'Home');
     for (const name of ['AdminCreateEvent', 'AdminEventDetail', 'AdminEventSchedule']) {
       app.navigate(name); assert.equal(app.activeRoute(), 'Home');
@@ -1399,6 +1417,20 @@ test('Admin: restauração válida reutiliza telas, retornos internos e logout r
   } finally { app.dispose(); }
 });
 
+for (const tab of ['Histórico', 'BI']) test(`ADMIN-11.G-R2 logout em ${tab} revoga a sessão real`, async () => {
+  const app = createIntegration({ initialToken: 'stored-admin', initialUser: adminUser, control: { realAdmin: true } });
+  await app.mount();
+  try {
+    await app.press(tab);
+    assert.equal(app.activeRoute(), tab);
+    await app.press('Sair da conta');
+    assert.equal(app.route(), 'Welcome');
+    assert.equal(app.storedToken(), null);
+    assert.equal(app.manager.getAccessToken(), null);
+    assert.equal(app.calls.filter(url => url === '/auth/logout').length, 1);
+  } finally { app.dispose(); }
+});
+
 test('Admin: painel real retorna à mesma rota da lista e mantém informações no UUID selecionado', async () => {
   const eventId = 'abcdef00-0000-4000-8000-000000000001';
   const detailPath = `/admin/events/${eventId}`;
@@ -1409,6 +1441,11 @@ test('Admin: painel real retorna à mesma rota da lista e mantém informações 
   const app = createIntegration({ initialToken: 'stored-admin', initialUser: adminUser, control: { realAdmin: true,
     http: async (route, options) => {
       if (!route.startsWith('/admin/')) return undefined;
+      if (route === '/admin/bi/report') {
+        assert.equal(options.method, 'POST');
+        assert.deepEqual(JSON.parse(options.body), { period: '90', mode: 'overview' });
+        return undefined;
+      }
       assert.equal(options.method, 'GET');
       if (route === '/admin/events') return { items: [selected], nextCursor: null };
       if (route === detailPath) return { event: selected };
@@ -1460,7 +1497,11 @@ test('Admin: painel real retorna à mesma rota da lista e mantém informações 
     await app.press('Acessar evento Evento Selecionado');
     await app.press('BI');
     assert.equal(app.activeRoute(), 'BI');
-    assert.ok(app.hasText('Em implementação'));
+    assert.ok(app.hasText('Visão Geral — BI'));
+    assert.ok(app.hasText('Nenhum evento encontrado para os filtros aplicados.'));
+    assert.ok(app.calls.includes('/admin/bi/report'));
+    await app.press('Home');
+    assert.equal(app.activeRoute(), 'Home');
   } finally { app.dispose(); }
 });
 

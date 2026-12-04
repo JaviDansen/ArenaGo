@@ -6,8 +6,19 @@ import { adminReadOwner } from '../useAdminEvents';
 import { AdminIcon, liveColors as c } from './AdminLiveUI';
 import AdminBottomBar from './AdminBottomBar';
 
-export default function AdminLiveScreen({ title, subtitle, eyebrow = 'ÁREA ADMINISTRATIVA', navigation, mode = 'detail', backLabel = 'Voltar', onBack, backDisabled = false,
-  bottomSafeArea = false, showTabs = false, activeTab = 'Home', refreshControl, historyHeader = false, hideAdminBadge = false, titleAccessory, children }) {
+function AdminTabHeader({ brand, onLogout }) {
+  return <View style={styles.header}>
+    {brand}
+    <Pressable accessibilityRole="button" accessibilityLabel="Sair da conta"
+      style={({ pressed }) => [styles.logout, pressed && styles.backPressed]} onPress={onLogout}>
+      <AdminIcon name="logout" color={c.text} size={20} /><Text style={styles.logoutText}>Sair da conta</Text>
+    </Pressable>
+  </View>;
+}
+
+export default function AdminLiveScreen({ title, subtitle, eyebrow, navigation, mode = 'detail', backLabel = 'Voltar', onBack, backDisabled = false,
+  bottomSafeArea = false, showTabs = false, activeTab = 'Home', refreshControl, historyHeader = false, hideAdminBadge = false, titleAccessory,
+  initialScrollY, onScrollY, children }) {
   const auth = useAuth();
   const owner = adminReadOwner(auth), live = useRef(auth), mounted = useRef(true);
   live.current = auth;
@@ -27,27 +38,26 @@ export default function AdminLiveScreen({ title, subtitle, eyebrow = 'ÁREA ADMI
     <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.decoration}>
       <View style={styles.orbitTop} /><View style={styles.orbitBottom} />
     </View>
-    <View style={styles.header}>
+    {mode === 'tab' ? <AdminTabHeader brand={brand} onLogout={logout} /> : <View style={styles.header}>
       {historyHeader ? <>
         {brand}
-        {mode !== 'tab' && !hideAdminBadge && <View style={styles.adminBadge}><AdminIcon name="shield" size={18} />
+        {!hideAdminBadge && <View style={styles.adminBadge}><AdminIcon name="shield" size={18} />
           <Text style={styles.adminBadgeText}>ADMIN</Text></View>}
       </> : <>
-        {mode === 'tab' ? <View /> : mode === 'home' ? <Pressable accessibilityRole="button" accessibilityLabel="Sair da conta"
-          style={({ pressed }) => [styles.logout, pressed && styles.backPressed]} onPress={logout}>
-          <AdminIcon name="logout" color={c.text} size={20} /><Text style={styles.logoutText}>Sair da conta</Text>
-        </Pressable> : back}
+        {back}
         {brand}
       </>}
-    </View>
+    </View>}
     {historyHeader && mode !== 'tab' && <View style={styles.backRow}>{back}</View>}
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content} refreshControl={refreshControl}>
-        <Text style={styles.eyebrow}>{eyebrow}</Text>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content} refreshControl={refreshControl}
+        contentOffset={initialScrollY === undefined ? undefined : { x: 0, y: initialScrollY }} scrollEventThrottle={onScrollY ? 16 : undefined}
+        onScroll={onScrollY ? event => onScrollY(event.nativeEvent.contentOffset.y) : undefined}>
+        {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
         {titleAccessory ? <View style={styles.titleRow}>
           <Text style={[styles.title, styles.titleWithAccessory]} accessibilityRole="header">{title}</Text>{titleAccessory}
         </View> : <Text style={styles.title} accessibilityRole="header">{title}</Text>}
-        {subtitle ? <Text style={[styles.subtitle, historyHeader && styles.historySubtitle]}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={[styles.subtitle, (mode === 'tab' || historyHeader) && styles.historySubtitle]}>{subtitle}</Text> : null}
         {children}
       </ScrollView>
     </KeyboardAvoidingView>

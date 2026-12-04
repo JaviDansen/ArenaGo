@@ -249,7 +249,7 @@ declarar o sistema pronto para produção.
 
 #### 22. `participation_profile_snapshots`
 
-`participation_id uuid PK FK → participations(id)`; `questionnaire_version_id uuid NOT NULL FK → questionnaire_versions(id)`; `answers jsonb NOT NULL`; `games_snapshot jsonb NOT NULL`; `age_band_at_event varchar(30) NULL` (**candidato sujeito a minimização**); `captured_at timestamptz NOT NULL`.
+`participation_id uuid PK FK → participations(id)`; `questionnaire_version_id uuid NOT NULL FK → questionnaire_versions(id)`; `answers jsonb NOT NULL`; `games_snapshot jsonb NOT NULL`; `age_band_at_event varchar(30) NULL` (categoria histórica preenchida na entrada efetiva, conforme §28); `captured_at timestamptz NOT NULL`.
 
 **Índices:** `PK(participation_id)`, `(questionnaire_version_id)` se consultas requererem. Snapshot da **mesma versão e respostas** efetivas no instante de ingressar, com nomes canônicos dos jogos. Não duplicar data completa de nascimento quando não necessária. Imutável contra edições comuns de perfil, porém **excluível por procedimento LGPD autorizado**: não instalar trigger indiscriminada `BEFORE UPDATE OR DELETE RAISE EXCEPTION`. Exigir criação atômica junto de `participations`.
 
@@ -2342,4 +2342,14 @@ AdminArea exige autenticação e identidade confirmadas, papel Admin, sessão id
 
 Esses registros não são correções de código nem aprovação de divergências. Atuação de Admin como jogador, encurtamento de fechamento já iniciado e políticas de aviso único seguem decisões/limites próprios. Não liberar piloto por existir endpoint.
 
-Continuam pendentes retenção/expurgo e recuperação confiável de operações incertas; onboarding/reset TOTP e senha; dados de menores, LGPD, pequenos grupos/comentários, exclusão/snapshots; BI real e exportações manuais autorizadas; ensaios concorrentes/carga e dispositivos; banco remoto/TLS, backups/restauração, observabilidade, rate limits entre instâncias e operação de produção. A checagem estática não confirma grants, ausência de vulnerabilidades, infraestrutura ou aplicação de migrations em qualquer ambiente. Não há prontidão de produção declarada.
+Continuam pendentes retenção/expurgo e recuperação confiável de operações incertas; onboarding/reset TOTP e senha; dados de menores, LGPD, pequenos grupos/comentários, exclusão/snapshots; ensaios concorrentes/carga e dispositivos; banco remoto/TLS, backups/restauração, observabilidade, rate limits entre instâncias e operação de produção. O BI Geral e a exportação manual foram implementados e homologados no escopo da seção 28.
+
+## 28. BI Geral administrativo
+
+A ADMIN-11 acrescenta descoberta de eventos, relatório e exportação sob `/api/v1/admin/bi`. A projeção oficial de fechamento e o calendário civil de início determinam elegibilidade. A autorização Admin global e TOTP são revalidados antes das consultas, sob `REPEATABLE READ READ ONLY`. As métricas são agregadas em conjuntos independentes e os snapshots do público são escolhidos pela primeira entrada efetiva da pessoa entre os eventos selecionados. O ranking global utiliza o UUID do modelo da migration 0009 ou o UUID da experiência personalizada. Comparação, interface e relatórios usam as mesmas regras de contagem. PDF e CSV são gerados sob demanda para compartilhamento manual no aparelho.
+
+As duas métricas de permanência vão da entrada efetiva à última conclusão válida de atendimento ou à saída voluntária. Cada métrica usa sua própria população. O consolidado agrega diretamente as participações elegíveis. A resposta da visão geral fornece média e base por evento dentro do mesmo filtro e snapshot. Uma base vazia tem média nula e uma duração válida de zero permanece zero. PDF e CSV exportam somente as médias e bases consolidadas. Descoberta, comparação e BI individual mantêm seus contratos.
+
+A categoria etária é gravada em `participation_profile_snapshots.age_band_at_event` na entrada efetiva, pela data civil de `arena_entered_at` no fuso do evento. Ingresso direto, confirmação Staff e liberação em lote serializam a leitura com a edição de perfil antes de fixar a entrada. A gravação é atômica com o ingresso e preserva faixas já preenchidas. Os BIs consultam o snapshot histórico e mantêm as faixas ausentes como indisponíveis. A ADMIN-11 não acrescenta schema nem migration e não faz backfill.
+
+A revisão independente, as campanhas dirigidas e o aceite manual no Expo foram aprovados nos escopos registrados. A integração física consolidada anterior à extensão de permanência por evento passou em 26/26. A revalidação física P3.1 confirmou a extensão em 1/1, com preservação dos snapshots e contagem registrada à parte. O [relatório ADMIN-11](ADMIN_11_IMPLEMENTACAO.md) registra os limites de consulta, a divulgação, as versões validadas e a reconciliação STAFF-05.

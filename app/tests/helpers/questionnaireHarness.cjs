@@ -325,6 +325,7 @@ function createHarness(relativePath, options = {}) {
   const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'RefreshControl', 'ScrollView',
     'Text', 'TextInput', 'View', 'SafeAreaView'].map((name) => [name, name]));
   native.Platform = { OS: options.platform || 'ios' };
+  native.useWindowDimensions = () => ({ width: 390, fontScale: options.fontScale ?? 1 });
   const appStateListeners = new Set();
   native.AppState = { currentState: 'active', addEventListener(_event, listener) {
     appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) };

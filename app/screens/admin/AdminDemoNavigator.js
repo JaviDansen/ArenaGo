@@ -11,7 +11,7 @@ import { randomUUID } from 'expo-crypto';
 import { bindStaffSession } from './adminStaffSession';
 import { AdminStaffSession, AdminSetupIntents } from './adminSetupIntents';
 import AdminEventManagementInfoScreen from './AdminEventManagementInfoScreen';
-import AdminPendingScreen from './AdminPendingScreen';
+import AdminGeneralBiScreen from './AdminGeneralBiScreen';
 import AdminRealHistoryScreen from './AdminRealHistoryScreen';
 import AdminHistorySummaryScreen from './AdminHistorySummaryScreen';
 import AdminExperienceCatalogScreen from './AdminExperienceCatalogScreen';
@@ -27,7 +27,7 @@ function AdminTabs() {
     }} onLongPress={name => navigation.emit({ type: 'tabLongPress', target: state.routes.find(item => item.name === name).key })} />}>
     <Tabs.Screen name="Home" component={AdminHomeScreen} />
     <Tabs.Screen name="Histórico" component={AdminRealHistoryScreen} />
-    <Tabs.Screen name="BI" component={AdminPendingScreen} />
+    <Tabs.Screen name="BI" component={AdminGeneralBiScreen} />
   </Tabs.Navigator>;
 }
 // Keep the entry name used by App.js. Demo sources remain available for later
