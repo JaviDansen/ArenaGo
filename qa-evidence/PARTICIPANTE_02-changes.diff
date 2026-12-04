@@ -1645,6 +1645,22 @@ index 9bf734f..80523b3 100644
 +    reset() { seen.clear(); resuming = false; },
    };
  }
+diff --git a/app/tests/adminExperienceCatalog.test.cjs b/app/tests/adminExperienceCatalog.test.cjs
+index aa7c8a1..6fb8e7e 100644
+--- a/app/tests/adminExperienceCatalog.test.cjs
++++ b/app/tests/adminExperienceCatalog.test.cjs
+@@ -309,3 +309,11 @@ test('desmontagem durante cadastro não dispara nova leitura após a resposta',
+     assert.equal(reads, 1);
+   } finally { h.unmount(); }
+ });
++
++test('catalogo administrativo renderiza o simbolo compartilhado do modelo', async () => {
++  const h = screen({ get: async () => page([row(1, { iconKey: 'music' })]) });
++  try {
++    await pump(h);
++    assert.ok(h.nodes.some(n => n.type === 'Text' && textOf(n) === '\u266b'));
++  } finally { h.unmount(); }
++});
 diff --git a/app/tests/adminNavigation.test.cjs b/app/tests/adminNavigation.test.cjs
 index 1684ecc..f4590d6 100644
 --- a/app/tests/adminNavigation.test.cjs
@@ -1814,6 +1830,28 @@ index 0000000..621dceb
 +const U = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 +const deferred = () => { let resolve,reject; const promise=new Promise((a,b)=>{resolve=a;reject=b;}); return {promise,resolve,reject}; };
 +module.exports = { services, U, deferred };
+diff --git a/app/tests/helpers/questionnaireHarness.cjs b/app/tests/helpers/questionnaireHarness.cjs
+index a4866b6..c9ffe1f 100644
+--- a/app/tests/helpers/questionnaireHarness.cjs
++++ b/app/tests/helpers/questionnaireHarness.cjs
+@@ -31,6 +31,17 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
+   });
+   const module = { exports: {} };
+   const wrappedRequire = (id) => {
++    // Shared catalog modules use the same Babel loader as their screens under Node.
++    if (typeof id === 'string' && /(?:^|\/)catalogIcons(?:\.js)?$/.test(id)) {
++      return loadModule('components/ui/catalogIcons.js', require).exports;
++    }
++    if (typeof id === 'string' && /(?:^|\/)CatalogIcon(?:\.js)?$/.test(id)) {
++      return loadModule('components/ui/CatalogIcon.js', dependency => {
++        if (dependency === 'react-native') return { Text: 'Text' };
++        if (dependency === './LineIcon') return { __esModule: true, default: createParticipantUiStubs().LineIcon };
++        return require(dependency);
++      }).exports;
++    }
+     if (typeof id === 'string' && /(?:^|\/)theme\/participantColors(?:\.js)?$/.test(id)) {
+       return loadModule('theme/participantColors.js', require).exports;
+     }
 diff --git a/app/tests/participante02AuthPush.test.cjs b/app/tests/participante02AuthPush.test.cjs
 new file mode 100644
 index 0000000..99d0a3c
@@ -1892,10 +1930,10 @@ index 0000000..99d0a3c
 +});
 diff --git a/app/tests/participante02Catalogo.test.cjs b/app/tests/participante02Catalogo.test.cjs
 new file mode 100644
-index 0000000..dcac8b6
+index 0000000..14eb751
 --- /dev/null
 +++ b/app/tests/participante02Catalogo.test.cjs
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,331 @@
 +// PARTICIPANTE-02 — Bloco A: catálogo real (estações e atendimentos concluídos) e correção G1.
 +// Somente apresentação/parse: tudo o que é exibido vem do servidor; ausência de campo não vira zero.
 +const test = require('node:test');
@@ -2210,6 +2248,22 @@ index 0000000..dcac8b6
 +  assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: 'music' }), EVENT).experiences[0].iconKey, 'music');
 +  assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: 'futuro' }), EVENT).experiences[0].iconKey, 'futuro');
 +  assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: null }), EVENT).experiences[0].iconKey, null);
++});
++
++test('P02 icone real do catalogo aparece na Arena e no atendimento da mesma experiencia', () => {
++  const body = withExperience(0, { iconKey: 'music' });
++  const h = render(arenaState(body, { currentQueueEntry: { id: ST_C, experienceId: EXP_A, experienceName: 'Just Dance', status: 'called', position: null, stationLabel: 'Estacao B', stationId: ST_B, serviceSessionId: ST_C } }));
++  assert.equal(h.all.filter(n => n.type === 'Text' && textOf(n) === '\u266b').length, 2);
++  assert.ok(h.texts.includes('Voc\u00ea jogou 2 vezes'));
++  assert.ok(h.byTestID('arena-queue-station'));
++});
++
++test('P02 fallback real para icone ausente, desconhecido e chave herdada', () => {
++  for (const iconKey of [undefined, null, 'desconhecido', 'constructor']) {
++    const h = render(arenaState(withExperience(0, { iconKey })));
++    assert.ok(h.all.some(n => n.props?.iconName === 'gamepad' && n.props?.size === 24));
++    assert.ok(h.texts.includes('Voc\u00ea jogou 0 vezes'));
++  }
 +});
 diff --git a/app/tests/participante02PushConsolidado.test.cjs b/app/tests/participante02PushConsolidado.test.cjs
 new file mode 100644
@@ -6308,11 +6362,14 @@ index 0d92946..c11a0d8 100644
    }
  }
 diff --git a/backend/src/events/experiences.service.ts b/backend/src/events/experiences.service.ts
-index 0d09a79..3c03a7b 100644
+index 0d09a79..0126015 100644
 --- a/backend/src/events/experiences.service.ts
 +++ b/backend/src/events/experiences.service.ts
-@@ -11,9 +11,18 @@ interface ExperienceRow extends Record<string, unknown> {
+@@ -9,11 +9,21 @@ import type { EventExperiencesResult, ExperienceState } from "./experiences.type
+ interface ExperienceRow extends Record<string, unknown> {
+   id: string;
    name: string;
++  iconKey: string | null;
    queueAcceptingEntries: boolean;
    waitingCount: string;
 +  personalCompletedCount: string;
@@ -6330,7 +6387,7 @@ index 0d09a79..3c03a7b 100644
  }
  
  /** Visão operacional interna E06 para participantes ativos; não expõe rota HTTP. */
-@@ -54,20 +63,40 @@ export class ExperiencesService {
+@@ -54,20 +64,41 @@ export class ExperiencesService {
  
        // Agrupar antes de juntar estações evita multiplicar a contagem por estação.
        // Consultas em número constante, independentemente do total de experiências.
@@ -6366,6 +6423,7 @@ index 0d09a79..3c03a7b 100644
 +          (s.availability = 'available') AS "stationAvailable",
 +          CASE WHEN s.id IS NULL THEN NULL ELSE COALESCE(c.completed_count, '0') END AS "stationCompletedCount"
          FROM experiences e
++        LEFT JOIN experience_templates t ON t.id = e.experience_template_id
          LEFT JOIN waiting_counts q ON q.experience_id = e.id
 +        LEFT JOIN personal_completed pc ON pc.experience_id = e.id
          LEFT JOIN stations s ON s.experience_id = e.id
@@ -6373,7 +6431,7 @@ index 0d09a79..3c03a7b 100644
          WHERE e.event_id = ${eventId}
          ORDER BY e.id ASC, s.id ASC
        `);
-@@ -76,23 +105,32 @@ export class ExperiencesService {
+@@ -76,23 +107,32 @@ export class ExperiencesService {
        for (const row of result.rows) {
          let experience = experiences.get(row.id);
          if (!experience) {
@@ -7629,15 +7687,17 @@ index 0000000..197ccb2
 +  assert.equal((await state(id)).status,"revoked");
 +});
 diff --git a/backend/test/unit/experiences-http.test.ts b/backend/test/unit/experiences-http.test.ts
-index 452ba44..08f6549 100644
+index 452ba44..378ab0c 100644
 --- a/backend/test/unit/experiences-http.test.ts
 +++ b/backend/test/unit/experiences-http.test.ts
-@@ -20,8 +20,8 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
+@@ -19,9 +19,9 @@ import type { EventExperiencesResult } from "../../src/events/experiences.types"
+ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
  const eventId = id(1), userId = id(2), at = new Date("2026-11-03T15:00:00.000Z");
  const route = `/api/v1/events/${eventId}/experiences`;
- const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
+-const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
 -  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3,
 -  stations: [{ id: id(4), label: "Estação", available: true }],
++const success: Omit<Extract<EventExperiencesResult, { kind: "ok" }>, "kind"> = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
 +  id: id(3), name: "Experiência", iconKey: "music", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
 +  stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
  }] };
@@ -7673,8 +7733,25 @@ index 452ba44..08f6549 100644
  test("E08.3 Nest resolve controller, serviço E06 e EventsService reais sob tsx", async () => {
    const variables = ["STAFF_IDEMPOTENCY_TTL_SECONDS", "PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"];
    const original = variables.map(name => process.env[name]); for (const name of variables) process.env[name] = "60";
+@@ -111,3 +125,16 @@ test("E08.3 Nest resolve controller, serviço E06 e EventsService reais sob tsx"
+     await real.close(); variables.forEach((name, index) => { if (original[index] === undefined) delete process.env[name]; else process.env[name] = original[index]; });
+   }
+ });
++
++test("P02 HTTP preserva icone cadastrado e template ausente", async () => {
++  for (const iconKey of ["music", null]) {
++    reset();
++    const state = structuredClone(success);
++    state.experiences[0].iconKey = iconKey;
++    result = { kind: "ok", ...state };
++    const response = await get();
++    assert.equal(response.status, 200);
++    assert.equal(response.body.experiences[0].iconKey, iconKey);
++    assert.equal(response.body.experiences[0].personalCompletedCount, 2);
++  }
++});
 diff --git a/backend/test/unit/experiences.test.ts b/backend/test/unit/experiences.test.ts
-index 9bc2b1c..8ce3b9c 100644
+index 9bc2b1c..6339f19 100644
 --- a/backend/test/unit/experiences.test.ts
 +++ b/backend/test/unit/experiences.test.ts
 @@ -15,6 +15,7 @@ const observedAt = new Date("2026-10-29T15:00:00Z");
@@ -7735,7 +7812,7 @@ index 9bc2b1c..8ce3b9c 100644
  test("E06 acesso negado é explícito e não consulta dados internos", async () => {
    const { service, queries, availabilityCalls } = fixture({ access: false });
    assert.deepEqual(await service.getEventExperiences(userId, eventId), { kind: "access_denied" });
-@@ -174,3 +191,87 @@ test("E06 rejeita relógio e contagem inválidos, sem devolver informação enga
+@@ -174,3 +191,101 @@ test("E06 rejeita relógio e contagem inválidos, sem devolver informação enga
      assert.equal(queries.at(-1)?.text, "rollback");
    }
  });
@@ -7784,7 +7861,7 @@ index 9bc2b1c..8ce3b9c 100644
 +  assert.deepEqual(result.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
 +    [["station-a", true, 0], ["station-b", false, 7]]);
 +  assert.equal(result.experiences[0].waitingCount, 3, "waitingCount não muda de semântica");
-+  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", acceptingNewQueueEntries: false,
++  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", iconKey: "music", acceptingNewQueueEntries: false,
 +    waitingCount: 0, completedCount: 0, personalCompletedCount: 2, stations: [] });
 +  const serialized = JSON.parse(JSON.stringify(result));
 +  assert.equal(serialized.experiences[0].stations[0].completedCount, 0);
@@ -7822,6 +7899,20 @@ index 9bc2b1c..8ce3b9c 100644
 +  const { service, queries } = fixture({ access: false });
 +  assert.deepEqual(await service.getEventExperiences(userId, eventId), { kind: "access_denied" });
 +  assert.equal(queries.some((q) => /service_sessions/.test(q.text)), false);
++});
++
++ test("P02 icone do template e ausencia preservam contadores e experiencia", async () => {
++  for (const iconKey of ["music", null]) {
++    const { service, queries } = fixture({ rows: [{ ...baseRow, iconKey }] });
++    const result = await service.getEventExperiences(userId, eventId);
++    assert.ok(result.kind === "ok");
++    assert.equal(result.experiences.length, 1);
++    assert.equal(result.experiences[0].iconKey, iconKey);
++    assert.equal(result.experiences[0].personalCompletedCount, 2);
++    assert.equal(result.experiences[0].completedCount, 5);
++    assert.match(queries[2].text, /LEFT JOIN experience_templates t ON t\.id = e\.experience_template_id/);
++    assert.doesNotMatch(queries[2].text, /WHERE t\.|AND t\.archived_at/);
++  }
 +});
 diff --git a/backend/test/unit/push-installations-http.test.ts b/backend/test/unit/push-installations-http.test.ts
 new file mode 100644
@@ -8244,10 +8335,10 @@ index 5115a7a..27d91aa 100644
  });
 diff --git a/docs/PARTICIPANTE_02_IMPLEMENTACAO.md b/docs/PARTICIPANTE_02_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000..efe41d1
+index 0000000..e22a5b7
 --- /dev/null
 +++ b/docs/PARTICIPANTE_02_IMPLEMENTACAO.md
-@@ -0,0 +1,1179 @@
+@@ -0,0 +1,1195 @@
 +﻿# ArenaGO â€” PARTICIPANTE-02 â€” RelatÃ³rio de implementaÃ§Ã£o
 +
 +> **Estado vigente:** ajuste de contagem pessoal na secao 10.17 aguardando validacao; resultados das campanhas anteriores permanecem historicos.
@@ -9427,3 +9518,19 @@ index 0000000..efe41d1
 +### 10.20 Tipagem do icone no deploy
 +
 +O deploy de 85ceca6 reportou erros TypeScript: ExperienceState nao declarava iconKey, embora service e controller o utilizassem. Adicionado iconKey: string | null e corrigida a fixture tipada HTTP; personalCompletedCount preservado. Nenhum teste ou typecheck executado nesta correcao. Revalidar com Luna Medium: typecheck de producao e de testes, lint, build e suites experiences.test.ts e experiences-http.test.ts no ambiente sintetico da secao 10.13.
++
++### 10.21 Correcao completa de iconKey e harnesses
++
++A ultima campanha terminou: build exit 1 (6 erros), typechecks producao/testes exit 2; Backend 21/23, exit 1, TAP %TEMP%/P02-deploy-5352e0c9dac14b1f88f1a7d4d4a0e414.tap; App 28 aprovados e 6 falhos (inclui wrapper de arquivo Admin que abortou), exit 1, TAP %TEMP%/P02-app-icons-9849a46847ba4e4caa44634913629d4f.tap. Retifica a resposta anterior que nao capturou o encerramento Backend. Os 23/23 anteriores sao anteriores aos icones.
++
++ExperienceRow agora declara iconKey: string | null, resolvendo a origem unknown de TS2322 e a incompatibilidade que impedia estreitamento de experience (TS2345/TS18048). SQL declara t via LEFT JOIN experience_templates por experience_template_id; nao exclui experiencia sem template. ExperienceState ja contem o campo. Contadores e filtros preservados. Nenhum any, cast ou operador non-null acrescentado.
++
++TAP App: import novo do mapeamento violava resolver estrito de Admin; Arena carregava JSX do componente por require nativo. Loader comum agora transpila os dois modulos pelo Babel ja instalado. CatalogIcon real e mapeamento real executam no harness; somente primitivas nativas e LineIcon recebem os stubs existentes. Preparados casos de simbolo cadastrado no Admin, card e atendimento, fallback ausente/desconhecido/chave herdada, HTTP com null e backend com LEFT JOIN/template ausente; expectativa antiga de experiencia sem iconKey corrigida.
++
++Nenhum teste, typecheck, lint ou build executado nesta correcao. Revalidacao Luna Medium: guardas sinteticas da secao 10.13, branch develop, fora do sandbox; no backend npm run build, tsc --project tsconfig.json --noEmit, npm run typecheck:test, npm run lint e node --import tsx --test --test-concurrency=1 test/unit/experiences.test.ts test/unit/experiences-http.test.ts; no app node --test --test-concurrency=1 tests/adminExperienceCatalog.test.cjs tests/participante02Catalogo.test.cjs tests/autoQueueSync.test.cjs tests/participante02QueueConsolidada.test.cjs tests/arenaQueue.test.cjs tests/activeArena.test.cjs. Salvar TAP integral fora do repositorio. NO-GO ate esta validacao; nenhum resultado novo presumido.
++
++### 10.22 Revalidacao final apos correcao de iconKey
++
++Campanha Luna Medium autorizada, ambiente sintetico documentado, sem PostgreSQL/migrations. Build Render (npm run build) exit 0; typecheck producao exit 0; typecheck testes exit 0; lint Backend exit 0. Eliminados os seis erros anteriores TS2322, TS2345 e TS18048: build e ambos typechecks passaram. Suites experiences.test.ts + experiences-http.test.ts: 25/25, exit 0. App focado Admin/catalogo/icones/Arena/sincronizacao/filas: 107/107, exit 0; as falhas do TAP anterior foram aprovadas. TAP Backend integral em %TEMP%/P02-backend-a2eed54931f54e0198e14a72e009dc37.tap; TAP App integral em %TEMP%/P02-app-32730bfbbdd5481e8c679f8aee92231e.tap. App foi repetido por incluir cobertura nova do CatalogIcon/harness.
++
++Patch cumulativo regenerado sobre baseline 64040e7, sem staging ou outras operacoes de historico. Parecer GO para os itens validados localmente; PostgreSQL e migrations nao foram acessados.

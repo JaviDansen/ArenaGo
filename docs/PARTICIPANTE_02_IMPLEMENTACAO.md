@@ -1177,3 +1177,19 @@ Icone vem de experience_templates por LEFT JOIN ao template da experiencia, incl
 ### 10.20 Tipagem do icone no deploy
 
 O deploy de 85ceca6 reportou erros TypeScript: ExperienceState nao declarava iconKey, embora service e controller o utilizassem. Adicionado iconKey: string | null e corrigida a fixture tipada HTTP; personalCompletedCount preservado. Nenhum teste ou typecheck executado nesta correcao. Revalidar com Luna Medium: typecheck de producao e de testes, lint, build e suites experiences.test.ts e experiences-http.test.ts no ambiente sintetico da secao 10.13.
+
+### 10.21 Correcao completa de iconKey e harnesses
+
+A ultima campanha terminou: build exit 1 (6 erros), typechecks producao/testes exit 2; Backend 21/23, exit 1, TAP %TEMP%/P02-deploy-5352e0c9dac14b1f88f1a7d4d4a0e414.tap; App 28 aprovados e 6 falhos (inclui wrapper de arquivo Admin que abortou), exit 1, TAP %TEMP%/P02-app-icons-9849a46847ba4e4caa44634913629d4f.tap. Retifica a resposta anterior que nao capturou o encerramento Backend. Os 23/23 anteriores sao anteriores aos icones.
+
+ExperienceRow agora declara iconKey: string | null, resolvendo a origem unknown de TS2322 e a incompatibilidade que impedia estreitamento de experience (TS2345/TS18048). SQL declara t via LEFT JOIN experience_templates por experience_template_id; nao exclui experiencia sem template. ExperienceState ja contem o campo. Contadores e filtros preservados. Nenhum any, cast ou operador non-null acrescentado.
+
+TAP App: import novo do mapeamento violava resolver estrito de Admin; Arena carregava JSX do componente por require nativo. Loader comum agora transpila os dois modulos pelo Babel ja instalado. CatalogIcon real e mapeamento real executam no harness; somente primitivas nativas e LineIcon recebem os stubs existentes. Preparados casos de simbolo cadastrado no Admin, card e atendimento, fallback ausente/desconhecido/chave herdada, HTTP com null e backend com LEFT JOIN/template ausente; expectativa antiga de experiencia sem iconKey corrigida.
+
+Nenhum teste, typecheck, lint ou build executado nesta correcao. Revalidacao Luna Medium: guardas sinteticas da secao 10.13, branch develop, fora do sandbox; no backend npm run build, tsc --project tsconfig.json --noEmit, npm run typecheck:test, npm run lint e node --import tsx --test --test-concurrency=1 test/unit/experiences.test.ts test/unit/experiences-http.test.ts; no app node --test --test-concurrency=1 tests/adminExperienceCatalog.test.cjs tests/participante02Catalogo.test.cjs tests/autoQueueSync.test.cjs tests/participante02QueueConsolidada.test.cjs tests/arenaQueue.test.cjs tests/activeArena.test.cjs. Salvar TAP integral fora do repositorio. NO-GO ate esta validacao; nenhum resultado novo presumido.
+
+### 10.22 Revalidacao final apos correcao de iconKey
+
+Campanha Luna Medium autorizada, ambiente sintetico documentado, sem PostgreSQL/migrations. Build Render (npm run build) exit 0; typecheck producao exit 0; typecheck testes exit 0; lint Backend exit 0. Eliminados os seis erros anteriores TS2322, TS2345 e TS18048: build e ambos typechecks passaram. Suites experiences.test.ts + experiences-http.test.ts: 25/25, exit 0. App focado Admin/catalogo/icones/Arena/sincronizacao/filas: 107/107, exit 0; as falhas do TAP anterior foram aprovadas. TAP Backend integral em %TEMP%/P02-backend-a2eed54931f54e0198e14a72e009dc37.tap; TAP App integral em %TEMP%/P02-app-32730bfbbdd5481e8c679f8aee92231e.tap. App foi repetido por incluir cobertura nova do CatalogIcon/harness.
+
+Patch cumulativo regenerado sobre baseline 64040e7, sem staging ou outras operacoes de historico. Parecer GO para os itens validados localmente; PostgreSQL e migrations nao foram acessados.

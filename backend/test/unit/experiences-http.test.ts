@@ -19,7 +19,7 @@ import type { EventExperiencesResult } from "../../src/events/experiences.types"
 const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const eventId = id(1), userId = id(2), at = new Date("2026-11-03T15:00:00.000Z");
 const route = `/api/v1/events/${eventId}/experiences`;
-const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
+const success: Omit<Extract<EventExperiencesResult, { kind: "ok" }>, "kind"> = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
   id: id(3), name: "Experiência", iconKey: "music", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
   stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
 }] };
@@ -123,5 +123,18 @@ test("E08.3 Nest resolve controller, serviço E06 e EventsService reais sob tsx"
     assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount, 0);
   } finally {
     await real.close(); variables.forEach((name, index) => { if (original[index] === undefined) delete process.env[name]; else process.env[name] = original[index]; });
+  }
+});
+
+test("P02 HTTP preserva icone cadastrado e template ausente", async () => {
+  for (const iconKey of ["music", null]) {
+    reset();
+    const state = structuredClone(success);
+    state.experiences[0].iconKey = iconKey;
+    result = { kind: "ok", ...state };
+    const response = await get();
+    assert.equal(response.status, 200);
+    assert.equal(response.body.experiences[0].iconKey, iconKey);
+    assert.equal(response.body.experiences[0].personalCompletedCount, 2);
   }
 });

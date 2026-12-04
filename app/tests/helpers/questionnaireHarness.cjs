@@ -31,6 +31,17 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
   });
   const module = { exports: {} };
   const wrappedRequire = (id) => {
+    // Shared catalog modules use the same Babel loader as their screens under Node.
+    if (typeof id === 'string' && /(?:^|\/)catalogIcons(?:\.js)?$/.test(id)) {
+      return loadModule('components/ui/catalogIcons.js', require).exports;
+    }
+    if (typeof id === 'string' && /(?:^|\/)CatalogIcon(?:\.js)?$/.test(id)) {
+      return loadModule('components/ui/CatalogIcon.js', dependency => {
+        if (dependency === 'react-native') return { Text: 'Text' };
+        if (dependency === './LineIcon') return { __esModule: true, default: createParticipantUiStubs().LineIcon };
+        return require(dependency);
+      }).exports;
+    }
     if (typeof id === 'string' && /(?:^|\/)theme\/participantColors(?:\.js)?$/.test(id)) {
       return loadModule('theme/participantColors.js', require).exports;
     }

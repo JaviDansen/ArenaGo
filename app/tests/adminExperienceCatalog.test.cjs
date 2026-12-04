@@ -309,3 +309,11 @@ test('desmontagem durante cadastro não dispara nova leitura após a resposta', 
     assert.equal(reads, 1);
   } finally { h.unmount(); }
 });
+
+test('catalogo administrativo renderiza o simbolo compartilhado do modelo', async () => {
+  const h = screen({ get: async () => page([row(1, { iconKey: 'music' })]) });
+  try {
+    await pump(h);
+    assert.ok(h.nodes.some(n => n.type === 'Text' && textOf(n) === '\u266b'));
+  } finally { h.unmount(); }
+});

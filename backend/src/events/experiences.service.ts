@@ -9,6 +9,7 @@ import type { EventExperiencesResult, ExperienceState } from "./experiences.type
 interface ExperienceRow extends Record<string, unknown> {
   id: string;
   name: string;
+  iconKey: string | null;
   queueAcceptingEntries: boolean;
   waitingCount: string;
   personalCompletedCount: string;
@@ -93,6 +94,7 @@ export class ExperiencesService {
           (s.availability = 'available') AS "stationAvailable",
           CASE WHEN s.id IS NULL THEN NULL ELSE COALESCE(c.completed_count, '0') END AS "stationCompletedCount"
         FROM experiences e
+        LEFT JOIN experience_templates t ON t.id = e.experience_template_id
         LEFT JOIN waiting_counts q ON q.experience_id = e.id
         LEFT JOIN personal_completed pc ON pc.experience_id = e.id
         LEFT JOIN stations s ON s.experience_id = e.id

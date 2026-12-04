@@ -313,3 +313,19 @@ test('P02 parser preserva icone e aceita ausencia ou valor desconhecido', () => 
   assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: 'futuro' }), EVENT).experiences[0].iconKey, 'futuro');
   assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: null }), EVENT).experiences[0].iconKey, null);
 });
+
+test('P02 icone real do catalogo aparece na Arena e no atendimento da mesma experiencia', () => {
+  const body = withExperience(0, { iconKey: 'music' });
+  const h = render(arenaState(body, { currentQueueEntry: { id: ST_C, experienceId: EXP_A, experienceName: 'Just Dance', status: 'called', position: null, stationLabel: 'Estacao B', stationId: ST_B, serviceSessionId: ST_C } }));
+  assert.equal(h.all.filter(n => n.type === 'Text' && textOf(n) === '\u266b').length, 2);
+  assert.ok(h.texts.includes('Voc\u00ea jogou 2 vezes'));
+  assert.ok(h.byTestID('arena-queue-station'));
+});
+
+test('P02 fallback real para icone ausente, desconhecido e chave herdada', () => {
+  for (const iconKey of [undefined, null, 'desconhecido', 'constructor']) {
+    const h = render(arenaState(withExperience(0, { iconKey })));
+    assert.ok(h.all.some(n => n.props?.iconName === 'gamepad' && n.props?.size === 24));
+    assert.ok(h.texts.includes('Voc\u00ea jogou 0 vezes'));
+  }
+});

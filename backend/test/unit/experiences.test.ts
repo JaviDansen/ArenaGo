@@ -236,7 +236,7 @@ test("P02-A zero é legítimo; estação indisponível preserva histórico; expe
   assert.deepEqual(result.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
     [["station-a", true, 0], ["station-b", false, 7]]);
   assert.equal(result.experiences[0].waitingCount, 3, "waitingCount não muda de semântica");
-  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", acceptingNewQueueEntries: false,
+  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", iconKey: "music", acceptingNewQueueEntries: false,
     waitingCount: 0, completedCount: 0, personalCompletedCount: 2, stations: [] });
   const serialized = JSON.parse(JSON.stringify(result));
   assert.equal(serialized.experiences[0].stations[0].completedCount, 0);
@@ -274,4 +274,18 @@ test("P02-A acesso negado continua sem consultar contagens", async () => {
   const { service, queries } = fixture({ access: false });
   assert.deepEqual(await service.getEventExperiences(userId, eventId), { kind: "access_denied" });
   assert.equal(queries.some((q) => /service_sessions/.test(q.text)), false);
+});
+
+ test("P02 icone do template e ausencia preservam contadores e experiencia", async () => {
+  for (const iconKey of ["music", null]) {
+    const { service, queries } = fixture({ rows: [{ ...baseRow, iconKey }] });
+    const result = await service.getEventExperiences(userId, eventId);
+    assert.ok(result.kind === "ok");
+    assert.equal(result.experiences.length, 1);
+    assert.equal(result.experiences[0].iconKey, iconKey);
+    assert.equal(result.experiences[0].personalCompletedCount, 2);
+    assert.equal(result.experiences[0].completedCount, 5);
+    assert.match(queries[2].text, /LEFT JOIN experience_templates t ON t\.id = e\.experience_template_id/);
+    assert.doesNotMatch(queries[2].text, /WHERE t\.|AND t\.archived_at/);
+  }
 });
