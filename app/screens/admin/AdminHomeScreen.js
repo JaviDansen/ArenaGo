@@ -13,12 +13,14 @@ export default function AdminHomeScreen({ navigation }) {
       </Pressable>
       <AdminEventActions onCatalog={() => navigation.navigate('AdminExperienceCatalog')} onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'home' })} />
     </View>
-    <View style={[s.card, s.row]} accessible accessibilityLabel="Usuários e permissões · Em implementação">
+    <Pressable style={({ pressed }) => [s.card, s.row, pressed && styles.pressed]}
+      accessibilityRole="button" accessibilityLabel="Usuários e permissões"
+      onPress={() => navigation.navigate('AdminUsersPermissions')}>
       <AdminIconTile name="users" /><View style={s.grow}>
         <Text style={s.title}>Usuários e permissões</Text><Text style={s.body}>Administre acessos e papéis de administradores globais.</Text>
-        <Text style={s.pending}>Em breve</Text>
       </View>
-    </View>
+      <AdminIcon name="chevron" color={c.muted} size={18} />
+    </Pressable>
     <View style={[s.card, styles.notice]}><AdminIcon name="info" color={c.muted} />
       <View style={s.grow}><Text style={[s.title, { fontSize: 17 }]}>Acesso restrito</Text>
         <Text style={s.body}>Somente administradores autorizados podem alterar eventos, permissões e dados operacionais.</Text></View>

@@ -11,6 +11,7 @@ import { DEFAULT_QUESTIONNAIRE_VERSION } from "../../src/profile/profile-questio
 const secret = "mock-secret-never-echo";
 const uri = `postgresql://event_runner:${secret}@127.0.0.1:55432/arenago_events_test`;
 const migrationRows = readMigrationFiles({ migrationsFolder: resolve(__dirname, "../../drizzle") })
+  .slice(0, 9)
   .map(migration => ({ migration: String(migration.folderMillis), hash: migration.hash }));
 const identity = {
   database_name: "arenago_events_test", current_role: "event_runner", session_role: "event_runner",
@@ -147,6 +148,8 @@ for (const [name, options, reason] of [
   ["membro de outra role", { identityOverrides: { role_membership: true } }, /vínculo com outras roles/],
   ["tabela ausente", { ready: false }, /Tabelas necessárias/],
   ["migration 0009 ausente", { migrations: migrationRows.slice(0, -1) }, /Histórico ou hashes/],
+  ["sufixo 0010 fora da campanha", { migrations: readMigrationFiles({ migrationsFolder: resolve(__dirname, "../../drizzle") })
+    .map(migration => ({ migration: String(migration.folderMillis), hash: migration.hash })) }, /Histórico ou hashes/],
   ["migration divergente", { migrations: migrationRows.map(row => ({ ...row, hash: "other" })) }, /Histórico ou hashes/],
   ["dados preexistentes", { occupied: true }, /dados operacionais preexistentes/],
 ] as const) {

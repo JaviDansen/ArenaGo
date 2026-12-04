@@ -64,6 +64,13 @@
       "when": 1796212800000,
       "tag": "0009_experience_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796385600000,
+      "tag": "0010_admin_totp_enrollment",
+      "breakpoints": true
     }
   ]
 }

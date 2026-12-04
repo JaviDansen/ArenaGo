@@ -1025,11 +1025,18 @@ export function createAuthSessionManager(options = {}) {
         cancelAdminTwoFactor('expired');
         throw new ApiError({ code: 'ADMIN_2FA_CHALLENGE_EXPIRED', detail: 'A verificação expirou. Entre novamente.' });
       }
+      const twoFactorFlow = response.twoFactorFlow ??
+        (response.isTotpConfigured ? 'verify' : 'bootstrap');
+      if (!(response.isTotpConfigured ? twoFactorFlow === 'verify' : ['bootstrap', 'enrollment'].includes(twoFactorFlow))) {
+        emitState({ sessionStatus: 'unauthenticated' });
+        throw new ApiError({ code: 'INVALID_LOGIN_RESPONSE', detail: 'Fluxo de verificação inválido. Entre novamente.' });
+      }
       privateAdminChallenge = { tempToken: response.tempToken, epoch: currentEpoch, expiresAt };
 
       const challenge = {
         requires2FA: true,
         isTotpConfigured: response.isTotpConfigured,
+        twoFactorFlow,
         expiresAt,
         message:
           typeof response.message === 'string' && response.message.trim().length > 0
@@ -1192,6 +1199,44 @@ export function createAuthSessionManager(options = {}) {
     return pending;
   }
 
+  async function enrollAdminTwoFactor(activationToken, code) {
+    const challenge = privateAdminChallenge;
+    const isCurrent = () => privateAdminChallenge === challenge && sessionEpoch === challenge?.epoch;
+    if (!challenge || !isCurrent() || now() >= challenge.expiresAt ||
+        state.adminChallenge?.twoFactorFlow !== 'enrollment') {
+      throw new ApiError({ code: 'ADMIN_2FA_CHALLENGE_EXPIRED' });
+    }
+    const confirming = code !== undefined;
+    try {
+      const response = await client.post('/auth/2fa/enrollment/' + (confirming ? 'confirm' : 'setup'),
+        { tempToken: challenge.tempToken, activationToken, ...(confirming ? { code } : {}) },
+        { auth: false, retryOnUnauthorized: false, outcomeUnknownOnNetworkError: true, expectedStatus: 200 });
+      if (!isCurrent()) return null;
+      if (confirming) {
+        if (response?.activated !== true || !Array.isArray(response.recoveryCodes) ||
+            response.recoveryCodes.length !== 10 || new Set(response.recoveryCodes).size !== 10 ||
+            !response.recoveryCodes.every(value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value))) {
+          throw new ApiError({ code: 'INVALID_TOTP_ENROLLMENT_RESPONSE' });
+        }
+        clearAdminChallenge();
+        return { recoveryCodes: response.recoveryCodes };
+      }
+      const { secret, qrRows } = response ?? {};
+      if (typeof secret !== 'string' || !/^[A-Z2-7]{32}$/.test(secret) || !Array.isArray(qrRows) ||
+          qrRows.length < 21 || qrRows.length > 177 || (qrRows.length - 21) % 4 !== 0 ||
+          !qrRows.every(row => typeof row === 'string' && row.length === qrRows.length && /^[01]+$/.test(row))) {
+        throw new ApiError({ code: 'INVALID_TOTP_ENROLLMENT_RESPONSE' });
+      }
+      return { secret, qrRows };
+    } catch (error) {
+      if (!isCurrent()) return null;
+      if (confirming && !['TOTP_CODE_INVALID', 'TOTP_ENROLLMENT_RATE_LIMITED'].includes(error?.code)) {
+        clearAdminChallenge();
+      }
+      throw error;
+    }
+  }
+
   /**
    * Logout real (POST /api/v1/auth/logout).
    * - Incrementa `sessionEpoch` imediatamente para impedir que requisições ou gravações antigas restaurem a sessão.
@@ -1315,6 +1360,7 @@ export function createAuthSessionManager(options = {}) {
     register,
     login,
     verifyAdminTwoFactor,
+    enrollAdminTwoFactor,
     cancelAdminTwoFactor,
     logout,
     refreshSession,

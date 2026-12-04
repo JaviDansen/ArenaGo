@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 import { audienceForEvents, discloseAudience, discloseGeneralAudienceDetails, type AudienceAggregate } from '../../src/events/admin-audience';
 import { generalBiEventMetrics, generalBiOverviewEventMetrics, generalBiOverviewMetrics, type GeneralBiPeriod } from '../../src/events/admin-general-bi.dto';
 import { generalBiEligible, generalBiMetrics, uuidSet } from '../../src/events/admin-general-bi.query';
 import { assertAdminRoleManagementTestDatabaseUrls } from './admin-role-management-db-guard';
 import { startAdminGeneralBiAfterPreflight } from './admin-general-bi-db-guard';
+import { checkoutMigrations } from './admin-event-operations-db-guard';
 
 test('ADMIN-11 PostgreSQL: fase civil, volume, catálogo e perfil através de vários eventos', async () => {
-  const migrations = readMigrationFiles({ migrationsFolder: resolve(__dirname,'../../drizzle') });
+  const migrations = checkoutMigrations();
   assert.equal(migrations.length, 9);
   const pool = new Pool({ connectionString: assertAdminRoleManagementTestDatabaseUrls(process.env),
     ssl:false,max:1,connectionTimeoutMillis:2000,statement_timeout:10000 });

@@ -109,11 +109,8 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
   assert.ok(!textOf(catalog).includes('Em breve'));
   h.act(() => catalog.props.onPress());
   assert.equal(h.navigationCalls.at(-1).name, 'AdminExperienceCatalog');
-  const users = h.nodes.find(node => node.type === 'View' && node.props.accessibilityLabel === 'Usuários e permissões · Em implementação');
-  assert.ok(users, 'gestão global permanece informativa');
-  assert.equal(users.props.onPress, undefined);
-  assert.ok(textOf(users).includes('Em breve'));
-  assert.ok(!h.nodes.some(node => node.type === 'Pressable' && node.props.accessibilityLabel?.startsWith('Usuários e permissões')));
+  h.press('Usuários e permissões');
+  assert.equal(h.navigationCalls.at(-1).name, 'AdminUsersPermissions');
   h.press('Gerenciar eventos'); h.act(() => {});
   assert.equal(h.navigationCalls.at(-1).name, 'AdminEvents');
   for (const label of ['Histórico de eventos', 'Visão geral', 'Consulte eventos encerrados e resultados.',
@@ -121,7 +118,7 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
     assert.ok(!hasText(h, label));
     assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === label));
   }
-  assert.equal(h.nodes.filter(node => node.type === 'Text' && textOf(node) === 'Em breve').length, 1);
+  assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'Em breve'));
   const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso restrito'));
   assert.ok(scroll);
   assert.notEqual(scroll.props.scrollEnabled, false);

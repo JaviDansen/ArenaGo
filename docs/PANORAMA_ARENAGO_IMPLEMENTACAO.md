@@ -6,6 +6,8 @@
 
 **Atualização de estado — ADMIN-11, 04/12/2026:** BI Geral, comparação e exportação PDF/CSV concluídos no escopo homologado. Revisão independente aprovada, 2/2 typechecks, 125/125 backend dirigido, 172/172 frontend dirigido, 135/135 na revalidação da Home, 26/26 PostgreSQL na versão anterior à G-R4 e 18/18 na revalidação frontend final do BI Geral. A prova física P3.1 de permanência por evento passou em 1/1, registrado à parte do total anterior. O responsável confirmou o aceite no Expo, incluindo permanência por evento. Veja as versões, a regressão de exportação e a reconciliação STAFF-05 no [relatório ADMIN-11](ADMIN_11_IMPLEMENTACAO.md).
 
+**Atualização de estado — ADMIN-12, 04/12/2026:** gestão de administradores e onboarding TOTP implementados e homologados no escopo relatado. Evidências: frontend dirigido 238/238 na R3, regressão visual final 17/17 (subconjunto, sem soma), correção unitária R5 42/42, Roles 63/63 e Bootstrap 48/48, total físico 111/111 com preservação dos registros e ausência de resíduos. Dois typechecks e build aprovados; ESLint mantém exit 1 pelos oito erros históricos. A migration 0010 foi qualificada em Roles, Bootstrap e Neon, com 1.339 registros preservados na campanha Neon, sem inferir atualização de outros destinos. Aceite Expo informado pelo responsável. Versões, sobreposições, evidências e limitações no [relatório ADMIN-12](ADMIN_12_IMPLEMENTACAO.md).
+
 **Base local consultada:** `develop`, commit `a2bd60a9d2efd462da1cbeaac26d4956dae99375`.
 
 **Natureza:** diagnóstico e inventário principal do produto, consolidando o Planejamento antigo no Panorama atual. Revisão documental, sem novo planejamento, distribuição de tarefas ou alteração de decisões aprovadas.
