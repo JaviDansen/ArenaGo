@@ -477,6 +477,9 @@ test("P02-A concluídos contam sessões completed por estação; demais estados,
   const otherExperience = await addExperience(other.eventId);
   const otherStation = await addStation(otherExperience);
   const otherEntry = await addEntry(other.eventId, otherExperience, "closed");
+  // A mesma pessoa também tem histórico em outro evento; não entra na contagem deste evento.
+  await fixturePool.query(`UPDATE participations SET user_id=$2,status='finished',finished_at=clock_timestamp(),
+    finish_reason='fixture_finished' WHERE id=$1`, [otherEntry.participation.id, repeated.participation.userId]);
   await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
     VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), otherEntry.id, otherExperience, otherStation, other.staffId]);
 
@@ -486,6 +489,10 @@ test("P02-A concluídos contam sessões completed por estação; demais estados,
     [[experienceA, 3, 3], [experienceB, 0, 0]]);
   assert.deepEqual(state.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
     [[stationA, true, 2], [stationB, false, 1]]);
+  assert.equal(state.experiences[0].personalCompletedCount, 0, "outras pessoas não contam para o titular");
+  const repeatedState = requireState(await service.getEventExperiences(repeated.participation.userId, a.eventId));
+  assert.equal(repeatedState.experiences[0].personalCompletedCount, 2, "duas sessões do titular contam uma vez cada");
+  assert.equal(repeatedState.experiences[1].personalCompletedCount, 0);
   assert.deepEqual(state.experiences[1].stations, []);
   assert.equal(JSON.stringify(state).includes(otherExperience), false);
   assert.equal(await persistedState(), before, "A leitura não altera sessões, filas ou contadores.");

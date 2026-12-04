@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Crypto from 'expo-crypto';
 import { ActivityIndicator, Alert, AppState, Image, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 
+import CatalogIcon from '../../components/ui/CatalogIcon';
 import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { createArenaQueueCoordinator, describeArenaError, QUEUE_LEFT_NEUTRAL_MESSAGE,
@@ -14,42 +15,11 @@ import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '.
 import { createQueueAlertManager, sharedCallAlertMemory } from '../../services/queueAlertService';
 import { colors, radii, spacing, typography } from '../../theme';
 import participantColors from '../../theme/participantColors';
-import { formatCompletedCount, formatConfirmedAt, formatExperienceCount, formatQueuePosition, formatStationLine,
-  formatStationSummary, formatWaitingCount } from '../../utils/arenaQueuePresentation';
+import { formatConfirmedAt, formatExperienceCount, formatQueuePosition, formatWaitingCount } from '../../utils/arenaQueuePresentation';
 
 // Variações locais violeta da R01; não alteram o tema dos demais módulos.
 const arenaPalette = { surface: '#191326', secondary: '#181626', selected: participantColors.selected,
   position: participantColors.selected, border: participantColors.primary, accent: participantColors.accent, support: '#C4BBD2' };
-
-/**
- * PARTICIPANTE-02 (Bloco A): estações oficiais da experiência, sem hooks próprios (não altera a ordem
- * dos `useState` da tela). Apenas apresentação: `available` é disponibilidade configurada, nunca
- * "livre/ocupada"; contagens só aparecem quando o servidor as informou. A fila continua por experiência.
- */
-function ArenaExperienceStations({ experienceId, stations, compact }) {
-  if (!Array.isArray(stations) || stations.length === 0) return null;
-  if (compact) {
-    const summary = formatStationSummary(stations);
-    return summary ? (
-      <Text style={styles.stationSummary} testID={`arena-experience-stations-${experienceId}`}>{summary}</Text>
-    ) : null;
-  }
-  return (
-    <View style={styles.stationList} testID={`arena-experience-stations-${experienceId}`}>
-      {stations.map((station) => {
-        const line = formatStationLine(station);
-        if (!line) return null;
-        return (
-          <View key={station.id} style={styles.stationRow} accessible accessibilityLabel={line.replaceAll(' · ', ', ')}
-            testID={`arena-station-${station.id}`}>
-            <View style={[styles.statusDot, station.available ? styles.statusDotOpen : styles.statusDotClosed]} />
-            <Text style={styles.stationRowText}>{line}</Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
 
 /** Tela real de participação ativa. Sem alterações de domínio feitas em estado React. */
 export default function RealArenaScreen({ participation, refreshParticipation, onOpenEvaluation }) {
@@ -597,7 +567,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
               {waiting ? 'Você está na fila' : 'Chegou sua vez!'}
             </Text>
             <View style={styles.queueExperienceRow}>
-              <LineIcon name="gamepad" color={arenaPalette.accent} size={22} />
+              <CatalogIcon iconKey={state?.experiences.find(item => item.id === entry.experienceId)?.iconKey} color={arenaPalette.accent} size={22} />
               <Text style={styles.queueExperience}>{entry.experienceName}</Text>
             </View>
             {waiting ? (
@@ -703,7 +673,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
             >
               <View style={styles.experienceHeader}>
                 <View style={[styles.experienceIcon, !permitted && styles.experienceIconClosed]}>
-                  <LineIcon name="gamepad" color={permitted ? arenaPalette.accent : colors.text.secondary} size={24} />
+                  <CatalogIcon iconKey={experience.iconKey} color={permitted ? arenaPalette.accent : colors.text.secondary} size={24} />
                 </View>
                 <View style={styles.experienceInfo}>
                   <Text style={styles.cardTitle}>{experience.name}</Text>
@@ -711,17 +681,16 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
                     <LineIcon name="queue" color={colors.text.secondary} size={14} />
                     <Text style={styles.waitingText}>{formatWaitingCount(experience.waitingCount)}</Text>
                   </View>
-                  {formatCompletedCount(experience.completedCount) ? (
+                  {experience.personalCompletedCount != null ? (
                     <View style={styles.waitingRow} testID={`arena-experience-completed-${experience.id}`}>
                       <LineIcon name="check" color={colors.text.secondary} size={14} />
-                      <Text style={styles.waitingText}>{formatCompletedCount(experience.completedCount)}</Text>
+                      <Text style={styles.waitingText}>{`Você jogou ${experience.personalCompletedCount} ${experience.personalCompletedCount === 1 ? 'vez' : 'vezes'}`}</Text>
                     </View>
                   ) : null}
                   {mine ? <View style={styles.mineLabel}><Badge palette={participantColors} label={called ? 'CHAMADO' : 'SUA FILA'} variant="brand" size="sm" /></View> : null}
                 </View>
                 <Badge label={permitted ? 'ABERTA' : 'ENCERRADA'} variant={permitted ? 'success' : 'default'} size="sm" style={!permitted ? styles.closedBadge : undefined} />
               </View>
-              <ArenaExperienceStations experienceId={experience.id} stations={experience.stations} compact={Boolean(entry)} />
               {!entry && !permitted ? <View style={styles.experienceFooter}>
                 <Text style={styles.experienceStatus}>Entrada na fila encerrada</Text>
               </View> : null}

@@ -1,6 +1,6 @@
 ﻿# ArenaGO â€” PARTICIPANTE-02 â€” RelatÃ³rio de implementaÃ§Ã£o
 
-> **Estado vigente - 04/12/2026:** App 1493/1493 e QA 52/52 na campanha 10.14. Backend com 28 falhas; correcao estatica de guardas CRLF preparada em 10.15, aguardando revalidacao. PostgreSQL e push fisico pendentes.
+> **Estado vigente:** ajuste de contagem pessoal na secao 10.17 aguardando validacao; resultados das campanhas anteriores permanecem historicos.
 
 **ResponsÃ¡vel:** Heliom (Frontend e Backend) Â· **CoordenaÃ§Ã£o:** responsÃ¡vel principal do ArenaGO
 **Branch:** `feature/heliom-participante-ux` Â· **Agent:** Claude Code (Claude Opus 5.5)
@@ -1152,3 +1152,24 @@ TAP integral focado: P02-focused-6960c04c07dd4c38bc7fad5881299e09.tap no diretor
 A correcao das guardas LF/CRLF foi validada pelas suites focadas e pela suite completa. Nenhum teste PostgreSQL, migration ou push fisico foi executado. Typechecks, lint e build tambem passaram apos as alteracoes de guardas/testes.
 
 Parecer: **GO para publicacao da PARTICIPANTE-02**, condicionado apenas a revisao e ao commit manual do merge pelo responsavel no VSCode. O stash permanece intacto; nenhum staging, commit, merge ou push foi feito pelo Codex.
+
+
+### 10.17 Ajuste pontual: contagem pessoal na Arena
+
+Na branch develop, HEAD 8f9d7cc63f4ca004e672c36a6b1f5a7a4f779fcd, o catalogo acrescenta personalCompletedCount: sessoes completed da pessoa autenticada, vinculadas a queue_entries e participations do mesmo evento e experiencia, incluindo participacoes anteriores do mesmo titular. A contagem e agregada antes do join de estacoes, no mesmo snapshot REPEATABLE READ READ ONLY. O controle de titularidade ativa segue anterior a consulta. completedCount e os campos de estacao permanecem inalterados no contrato.
+
+O card preserva a espera e apresenta "Voce jogou 0 vezes", "Voce jogou 1 vez" ou "Voce jogou N vezes" quando o campo foi recebido; servidor anterior sem campo nao gera zero ficticio. A lista de estacoes e seus valores deixam de aparecer nos cards. A estacao na chamada corrente permanece visivel.
+
+Preparados: testes unitarios de consulta e validacao numerica, HTTP, parser e visualizacao, e ampliacao da integracao PostgreSQL com repeticao, outro titular, outro evento e outros estados. Nada executado nesta implementacao; resultados anteriores das secoes 10.14/10.16 nao validam esta alteracao. Recomenda-se Luna Medium para executar app/tests/participante02Catalogo.test.cjs e backend/test/unit/experiences.test.ts e experiences-http.test.ts, typechecks, lint e build no ambiente sintetico da secao 10.13. Integracao PostgreSQL exige autorizacao especifica e preflight da secao 10.9. Nenhuma migration, schema, dependencia ou infraestrutura alterada. Parecer do ajuste: aguardando validacao.
+
+### 10.18 Validacao focada e ajuste de assercao
+
+Campanha anterior autorizada, ambiente sintetico: App focado 82/82, zero falhas, exit 0; Backend focado 22/23, uma falha, exit 1. A assercao proibia identificadores em toda a consulta, incluindo a nova contagem pessoal. O teste agora verifica separadamente a agregacao global e os relacionamentos, filtros, agrupamento e zero da contagem pessoal; o teste HTTP verifica que identificadores injetados nao sao expostos. A campanha usou mocks e nao comprova comportamento do PostgreSQL real. Typechecks, lint e build nao foram concluidos: invocacao PowerShell interrompida. Logs TAP em %TEMP%/P02-final-validation-2887d303133846969011bbf4c5fea955.
+
+Nenhum teste executado apos este ajuste. Revalidacao por Luna Medium: ambiente e guardas da secao 10.13 na branch develop, fora do sandbox; executar node --import tsx --test --test-concurrency=1 test/unit/experiences.test.ts test/unit/experiences-http.test.ts no backend; depois typechecks de producao e testes, lint e build local. App 82/82 nao necessita repeticao sem mudanca no App. Integracao PostgreSQL exige autorizacao separada. Parecer NO-GO ate revalidacao.
+
+### 10.19 Icones do catalogo e evidencias
+
+A campanha anterior aprovou 23/23 testes Backend, typechecks, lint e build, exit 0; TAP em %TEMP%/P02-last-f41cfdef139a4f018c5b985824e45a33.tap. App anterior 82/82. Resultados anteriores nao validam a alteracao de icones.
+
+Icone vem de experience_templates por LEFT JOIN ao template da experiencia, inclusive modelos arquivados; ausencia preserva experiencia. Admin e Arena compartilham mapeamento e componente; valores desconhecidos usam gamepad. Atendimento atual encontra o icone pela experiencia, nunca pela estacao. Testes preparados; nao executados. Revalidar suites experiences e experiences-http, participante02Catalogo, typechecks, lint e build com Luna Medium.

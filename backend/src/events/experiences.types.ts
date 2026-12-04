@@ -16,6 +16,8 @@ export interface ExperienceState {
   /** Sessões `completed` da experiência (soma das estações); não são pessoas nem conquistas do titular. */
   completedCount: number;
   stations: ExperienceStationState[];
+  /** Sessões completed do usuário autenticado nesta experiência e evento. */
+  personalCompletedCount: number;
 }
 
 export interface EventExperiencesState {

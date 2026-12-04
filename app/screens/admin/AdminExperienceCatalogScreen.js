@@ -1,3 +1,4 @@
+import CatalogIcon from '../../components/ui/CatalogIcon';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
@@ -28,7 +29,7 @@ const success = { create: 'Modelo cadastrado.', edit: 'Modelo atualizado.', arch
 
 function TemplateIcon({ iconKey }) {
   return <View style={s.iconTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    <Text style={styles.icon}>{catalogIcons[iconKey][1]}</Text>
+    <CatalogIcon iconKey={iconKey} style={styles.icon} />
   </View>;
 }
 

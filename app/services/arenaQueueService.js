@@ -63,8 +63,9 @@ export function parseArenaExperiences(body, eventId) {
         stationsForDisplay = stations?.map((s) => ({ ...s, completedCount: null })) ?? null;
       }
     }
-    return { id: item.id, name: item.name, waitingCount: item.waitingCount,
-      acceptingNewQueueEntries: item.acceptingNewQueueEntries, completedCount, stations: stationsForDisplay };
+    return { id: item.id, name: item.name, iconKey: typeof item.iconKey === 'string' ? item.iconKey : null, waitingCount: item.waitingCount,
+      acceptingNewQueueEntries: item.acceptingNewQueueEntries, completedCount, stations: stationsForDisplay,
+      personalCompletedCount: optionalCount(item.personalCompletedCount, 'O servidor retornou experiências inválidas.') };
   });
   return { acceptingNewQueueEntries: body.acceptingNewQueueEntries, observedAt, experiences };
 }

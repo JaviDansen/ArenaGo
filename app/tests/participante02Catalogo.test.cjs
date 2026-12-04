@@ -22,10 +22,10 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const catalogBody = (overrides = {}) => ({
   eventId: EVENT, observedAt: OBSERVED, acceptingNewQueueEntries: true,
   experiences: [
-    { id: EXP_A, name: 'Just Dance', waitingCount: 2, acceptingNewQueueEntries: true, completedCount: 8,
+    { id: EXP_A, name: 'Just Dance', iconKey: null, waitingCount: 2, acceptingNewQueueEntries: true, completedCount: 8, personalCompletedCount: 2,
       stations: [{ id: ST_A, label: 'Estação A', available: true, completedCount: 5 },
         { id: ST_B, label: 'Estação B', available: false, completedCount: 3 }] },
-    { id: EXP_B, name: 'VR', waitingCount: 0, acceptingNewQueueEntries: false, completedCount: 0, stations: [] },
+    { id: EXP_B, name: 'VR', iconKey: null, waitingCount: 0, acceptingNewQueueEntries: false, completedCount: 0, personalCompletedCount: 0, stations: [] },
   ],
   ...overrides,
 });
@@ -44,10 +44,10 @@ test('P02-A parser preserva observedAt, estações, disponibilidade e totais rea
   assert.equal(parsed.observedAt, OBSERVED);
   assert.equal(parsed.acceptingNewQueueEntries, true);
   assert.deepEqual(plain(parsed.experiences), [
-    { id: EXP_A, name: 'Just Dance', waitingCount: 2, acceptingNewQueueEntries: true, completedCount: 8,
+    { id: EXP_A, name: 'Just Dance', iconKey: null, waitingCount: 2, acceptingNewQueueEntries: true, completedCount: 8, personalCompletedCount: 2,
       stations: [{ id: ST_A, label: 'Estação A', available: true, completedCount: 5 },
         { id: ST_B, label: 'Estação B', available: false, completedCount: 3 }] },
-    { id: EXP_B, name: 'VR', waitingCount: 0, acceptingNewQueueEntries: false, completedCount: 0, stations: [] },
+    { id: EXP_B, name: 'VR', iconKey: null, waitingCount: 0, acceptingNewQueueEntries: false, completedCount: 0, personalCompletedCount: 0, stations: [] },
   ]);
 });
 
@@ -199,39 +199,29 @@ test('P02-B retirada pendente bloqueia Sair da Arena e mantém ação contextual
   assert.equal(h.buttons('Conferir saída desta fila').length, 1);
 });
 
-test('P02-A Minha Arena exibe totais reais e estações sem confundir disponibilidade com ocupação', () => {
+test('P02 contador individual e espera aparecem sem listar estações', () => {
   const h = render(arenaState());
-  assert.ok(h.texts.includes('2 pessoas aguardando'), 'espera preservada');
-  assert.equal(textOf(h.byTestID(`arena-experience-completed-${EXP_A}`).props.children), '8 atendimentos concluídos');
-  assert.equal(textOf(h.byTestID(`arena-experience-completed-${EXP_B}`).props.children), '0 atendimentos concluídos');
-  assert.equal(h.byTestID(`arena-station-${ST_A}`).props.accessibilityLabel, 'Estação A, Disponível, 5 concluídos');
-  assert.ok(h.texts.includes('Estação A · Disponível · 5 concluídos'));
-  assert.ok(h.texts.includes('Estação B · Indisponível · 3 concluídos'), 'indisponível preserva histórico');
-  assert.equal(h.byTestID(`arena-experience-stations-${EXP_B}`), undefined, 'experiência sem estação não lista nada');
-  assert.equal(h.texts.some((t) => /livre|ocupad|você concluiu|suas conclus/i.test(t)), false);
-  assert.equal(h.buttons('Entrar na fila').length, 1, 'ingresso continua único por experiência apta, sem botão por estação');
-  assert.equal(h.all.some((n) => typeof n.props?.onPress === 'function' && /estação/i.test(String(n.props?.title ?? ''))), false);
+  assert.ok(h.texts.includes('2 pessoas aguardando'));
+  assert.equal(textOf(h.byTestID('arena-experience-completed-' + EXP_A).props.children), 'Você jogou 2 vezes');
+  assert.equal(textOf(h.byTestID('arena-experience-completed-' + EXP_B).props.children), 'Você jogou 0 vezes');
+  assert.equal(h.byTestID('arena-station-' + ST_A), undefined);
+  assert.equal(h.byTestID('arena-experience-stations-' + EXP_A), undefined);
+  const one = render(arenaState(withExperience(0, { personalCompletedCount: 1 })));
+  assert.equal(textOf(one.byTestID('arena-experience-completed-' + EXP_A).props.children), 'Você jogou 1 vez');
 });
-
-test('P02-A sem contagens do servidor a métrica some, mas estações reais continuam visíveis', () => {
-  const body = catalogBody();
-  for (const experience of body.experiences) {
-    delete experience.completedCount;
-    for (const station of experience.stations) delete station.completedCount;
-  }
-  const h = render(arenaState(body));
-  assert.equal(h.texts.some((t) => /conclu[ií]d/i.test(t)), false, 'sem "0" inventado');
-  assert.ok(h.texts.includes('Estação A · Disponível'));
-  assert.ok(h.texts.includes('Estação B · Indisponível'));
+test('P02 campo individual ausente é oculto e valores inválidos são rejeitados', () => {
+  const body = catalogBody(); delete body.experiences[0].personalCompletedCount;
+  assert.equal(service.parseArenaExperiences(body, EVENT).experiences[0].personalCompletedCount, null);
+  assert.equal(render(arenaState(body)).byTestID('arena-experience-completed-' + EXP_A), undefined);
+  for (const value of [-1, 1.5, null, '2', Number.MAX_SAFE_INTEGER + 1])
+    assert.throws(() => service.parseArenaExperiences(withExperience(0, { personalCompletedCount: value }), EVENT));
 });
-
-test('P02-A com entrada corrente o card compacto mostra só o resumo das estações', () => {
+test('P02 card compacto não lista estações', () => {
   const h = render(arenaState(catalogBody(), { currentQueueEntry: {
-    id: '50000000-0000-4000-8000-000000000004', experienceId: EXP_A, experienceName: 'Just Dance', status: 'waiting',
-    position: 2, stationLabel: null, stationId: null, serviceSessionId: null } }));
-  assert.equal(textOf(h.byTestID(`arena-experience-stations-${EXP_A}`).props.children), '2 estações · 1 disponível');
-  assert.equal(h.byTestID(`arena-station-${ST_A}`), undefined);
-  assert.ok(h.texts.includes('8 atendimentos concluídos'));
+    id: '50000000-0000-4000-8000-000000000004', experienceId: EXP_A, experienceName: 'Just Dance',
+    status: 'waiting', position: 2, stationLabel: null, stationId: null, serviceSessionId: null } }));
+  assert.equal(h.byTestID('arena-experience-stations-' + EXP_A), undefined);
+  assert.ok(h.texts.includes('Você jogou 2 vezes'));
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -316,4 +306,10 @@ test('P02-G1 após conclusão pelo Staff (fila some pelo polling) o aviso de ing
     global.setInterval = originalSetInterval;
     global.clearInterval = originalClearInterval;
   }
+});
+
+test('P02 parser preserva icone e aceita ausencia ou valor desconhecido', () => {
+  assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: 'music' }), EVENT).experiences[0].iconKey, 'music');
+  assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: 'futuro' }), EVENT).experiences[0].iconKey, 'futuro');
+  assert.equal(service.parseArenaExperiences(withExperience(0, { iconKey: null }), EVENT).experiences[0].iconKey, null);
 });

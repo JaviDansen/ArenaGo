@@ -11,6 +11,7 @@ interface ExperienceRow extends Record<string, unknown> {
   name: string;
   queueAcceptingEntries: boolean;
   waitingCount: string;
+  personalCompletedCount: string;
   stationId: string | null;
   stationLabel: string | null;
   stationAvailable: boolean | null;
@@ -76,14 +77,24 @@ export class ExperiencesService {
           JOIN experiences ex ON ex.id = ss.experience_id
           WHERE ex.event_id = ${eventId} AND ss.status = 'completed'
           GROUP BY ss.station_id
+        ), personal_completed AS (
+          SELECT ss.experience_id, count(*)::text AS completed_count
+          FROM service_sessions ss
+          JOIN queue_entries qe ON qe.id = ss.queue_entry_id AND qe.experience_id = ss.experience_id
+          JOIN participations p ON p.id = qe.participation_id AND p.event_id = qe.event_id
+          WHERE p.user_id = ${userId} AND p.event_id = ${eventId}
+            AND qe.event_id = ${eventId} AND ss.status = 'completed'
+          GROUP BY ss.experience_id
         )
-        SELECT e.id, e.name, e.queue_accepting_entries AS "queueAcceptingEntries",
+        SELECT e.id, e.name, t.icon_key AS "iconKey", e.queue_accepting_entries AS "queueAcceptingEntries",
           COALESCE(q.waiting_count, '0') AS "waitingCount",
+          COALESCE(pc.completed_count, '0') AS "personalCompletedCount",
           s.id AS "stationId", s.label AS "stationLabel",
           (s.availability = 'available') AS "stationAvailable",
           CASE WHEN s.id IS NULL THEN NULL ELSE COALESCE(c.completed_count, '0') END AS "stationCompletedCount"
         FROM experiences e
         LEFT JOIN waiting_counts q ON q.experience_id = e.id
+        LEFT JOIN personal_completed pc ON pc.experience_id = e.id
         LEFT JOIN stations s ON s.experience_id = e.id
         LEFT JOIN completed_by_station c ON c.station_id = s.id
         WHERE e.event_id = ${eventId}
@@ -97,9 +108,11 @@ export class ExperiencesService {
           experience = {
             id: row.id,
             name: row.name,
+            iconKey: row.iconKey ?? null,
             acceptingNewQueueEntries: false,
             waitingCount: safeCount(row.waitingCount, "A contagem da fila interna excede o contrato numérico seguro ou é inválida."),
             completedCount: 0,
+            personalCompletedCount: safeCount(row.personalCompletedCount, "A contagem individual de atendimentos é inválida."),
             stations: [],
           };
           experiences.set(row.id, experience);

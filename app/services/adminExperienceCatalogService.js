@@ -1,12 +1,8 @@
 import { adminIdentifier, mutationOptions } from './adminEventsService';
 
 const root = '/admin/experience-templates';
-export const catalogIcons = Object.freeze({
-  music: ['Música', '♫'], gamepad: ['Controle', '🎮'], fighting: ['Luta', '🥊'],
-  computer: ['Computador', '▣'], vr: ['Realidade virtual', '🥽'], racing: ['Corrida', '🏁'],
-  competition: ['Competição', '🏆'], target: ['Alvo', '◎'], sports: ['Esportes', '⚽'],
-  strategy: ['Estratégia', '♟'], arcade: ['Arcade', '🕹'], other: ['Outro', '◇'],
-});
+import { catalogIcons } from '../components/ui/catalogIcons';
+export { catalogIcons } from '../components/ui/catalogIcons';
 
 const safeCount = value => Number.isSafeInteger(value) && value >= 0;
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));

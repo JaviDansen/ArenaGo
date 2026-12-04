@@ -20,7 +20,7 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
 const eventId = id(1), userId = id(2), at = new Date("2026-11-03T15:00:00.000Z");
 const route = `/api/v1/events/${eventId}/experiences`;
 const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
-  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5,
+  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
   stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
 }] };
 let result: EventExperiencesResult, failure: Error | undefined;
@@ -85,7 +85,7 @@ test("E08.3 HTTP seleciona exatamente os campos públicos em todos os níveis", 
   reset(); result = { kind: "ok", ...structuredClone(success) };
   Object.assign(result, { userId, profileSnapshot: "PRIVATE" });
   if (result.kind !== "ok") assert.fail();
-  Object.assign(result.experiences[0], { participants: ["PRIVATE"], staffUserId: id(9) });
+  Object.assign(result.experiences[0], { participants: ["PRIVATE"], staffUserId: id(9), user_id: userId, participation_id: id(11) });
   Object.assign(result.experiences[0].stations[0], { pendingUserId: id(10) });
   assert.deepEqual((await get()).body, JSON.parse(JSON.stringify(success)));
 });
@@ -103,9 +103,10 @@ test("P02-A HTTP serializa completedCount da experiência e de cada estação, i
   state.experiences[0].stations.push({ id: id(6), label: "Estação B", available: false, completedCount: Number.MAX_SAFE_INTEGER });
   result = { kind: "ok", ...state };
   const r = await get(); assert.equal(r.status, 200);
+  assert.equal(r.body.experiences[0].personalCompletedCount, 2);
   assert.equal(r.body.experiences[0].completedCount, 0, "zero é valor legítimo e não é omitido");
   assert.deepEqual(r.body.experiences[0].stations.map((s: { completedCount: number }) => s.completedCount), [0, Number.MAX_SAFE_INTEGER]);
-  assert.deepEqual(Object.keys(r.body.experiences[0]).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
+  assert.deepEqual(Object.keys(r.body.experiences[0]).sort(), ["acceptingNewQueueEntries", "completedCount", "iconKey", "id", "name", "personalCompletedCount", "stations", "waitingCount"]);
   assert.deepEqual(Object.keys(r.body.experiences[0].stations[1]).sort(), ["available", "completedCount", "id", "label"]);
   assert.equal(r.body.experiences[0].stations[1].available, false, "indisponível preserva histórico");
 });
