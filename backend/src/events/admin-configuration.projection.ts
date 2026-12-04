@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { eventIsEffectivelyClosed } from "./event-closure.projection";
+import { effectiveEventDeadline, eventIsEffectivelyClosed } from "./event-closure.projection";
 const trimCharacters="\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
 /** Prontidão e fase em um único snapshot PostgreSQL; não materializa estado ou ocupação. */
@@ -27,6 +27,9 @@ export function configurationProjection(condition:SQL=sql`true`,clock:SQL=sql`cl
   SELECT id,name,access_code_normalized AS "accessCode",timezone,status AS "statusStored",phase AS "effectivePhase",external_queue_enabled AS "externalQueueEnabled",
     closure_mode AS "closureMode",
     to_char(starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "startsAt",
+    CASE WHEN phase='closed' AND ${effectiveEventDeadline()}<=at
+      THEN to_char(${effectiveEventDeadline()} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+    END AS "effectiveClosedAt",
     to_char(official_ends_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "officialEndsAt",
     to_char(operational_deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "operationalDeadlineAt",
     to_char(closure_requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "closureRequestedAt",
@@ -35,7 +38,7 @@ export function configurationProjection(condition:SQL=sql`true`,clock:SQL=sql`cl
     to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt",
     to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "observedAt",
     ready,"nameAndAccessCode","validScheduleAndTimezone","externalQueueConfigured","hasExperienceWithAvailableStation","hasVerifiedActiveStaff",
-    accepting AS "acceptingNewParticipations" FROM projected`;
+    accepting AS "acceptingNewParticipations" FROM projected e`;
 }
 export interface ConfigurationRow extends Record<string,unknown>{id:string;name:string;accessCode:string;timezone:string;statusStored:string;effectivePhase:string;
   startsAt:string;officialEndsAt:string;operationalDeadlineAt:string;closureMode:string|null;closureRequestedAt:string|null;adminDeadlineAt:string|null;

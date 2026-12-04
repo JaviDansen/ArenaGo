@@ -329,3 +329,132 @@ Os comandos e os 13 pré-requisitos completos estão na **Seção 5**. A futura 
 |---|---|---|
 | **Liberação para campanha de validação focada (`Luna Medium`)** | **`GO` para validação focada** | Fixtures R2 corrigidas (`AUD06-07` a `AUD06-09`), documentação alinhada a D07/D09 (`AUD06-10`) e preparação completa dos comandos App/Backend/PG (`AUD06-11`), sem alterações em produção. |
 | **Integração `feature/staff-06-homologacao` na `develop` / Apresentação (04/12)** | `NO-GO provisório` | Condicionado à execução com sucesso (0 falhas e 0 skips) das suítes App e Backend preparadas na Seção 10, campanha PostgreSQL autorizada em `arenago_events_test` (2 `HOMOL-02` + 1 `descoberta PostgreSQL`) e homologação física em build instalado com API remota HTTPS. |
+
+## 12. Campanha de Validação Automatizada Final (2026-12-04)
+
+O responsável confirmou manualmente GPT-6 Luna com raciocínio Medium. A campanha executou a validação focada autorizada; o acesso a PostgreSQL permaneceu fora do escopo.
+
+### Estado e preparação
+
+- Branch: `feature/staff-06-homologacao`.
+- HEAD local, `origin/feature/staff-06-homologacao` e `FETCH_HEAD`: `6914ad8e43aef2e838a253497438fcaec0047ae8`.
+- O working tree estava limpo antes da campanha. O fetch confirmou a igualdade do HEAD local e remoto.
+- As dependências `react`, `react-test-renderer`, `@react-navigation/core` e `@react-navigation/routers` resolveram em `qa/regression`; nenhuma dependência foi instalada.
+- A porta sintética `127.0.0.1:55439` estava sem listener. O Backend usou `NODE_ENV=test`, URLs sintéticas idênticas, dotenv apontando para o dispositivo nulo, TTLs de 60 segundos e segredos JWT sintéticos distintos. As variáveis temporárias foram restauradas ao estado anterior em `finally`.
+- O primeiro início do `tsx` falhou antes dos testes porque `os.userInfo()` retornou `ERR_SYSTEM_ERROR/ENOMEM` neste ambiente Windows. A execução focada foi retomada com preload temporário restrito ao processo filho, fornecendo `process.geteuid()` somente para evitar essa chamada usada pelo `tsx` ao nomear seu diretório temporário. O shim foi removido; código de produção e testes não foram alterados.
+
+### Suítes focadas do App
+
+Comando executado em `app/`: `node --test --test-reporter=tap tests/staffEventDiscovery.test.cjs tests/staffEntryControlScreen.test.cjs tests/staffStationOperational.test.cjs tests/roleRoutingIntegration.test.cjs`.
+
+| Suíte | Resultado |
+|---|---|
+| `staffEventDiscovery.test.cjs` | Aprovada; incluída no TAP agregado |
+| `staffEntryControlScreen.test.cjs` | Aprovada; incluída no TAP agregado |
+| `staffStationOperational.test.cjs` | Aprovada; incluída no TAP agregado |
+| `roleRoutingIntegration.test.cjs` | Aprovada; incluída no TAP agregado |
+| **Total TAP focado** | **181 aprovados, 0 falhos, 0 ignorados, 0 cancelados; exit code 0; 75.297 ms** |
+
+O Node TAP executado em um único processo não forneceu subtotais por arquivo; o exit code zero e o total consolidado confirmam a aprovação das quatro suítes. Foram observados avisos de depreciação de `react-test-renderer` e nomes de componente `default` nos stubs de navegação; não causaram falhas.
+
+### Regressão completa adicional do App
+
+Sob autorização explícita posterior, foi executado em `app/` `node --test --test-reporter=tap tests/*.test.cjs`: **1.390 aprovados, 0 falhos, 0 ignorados, 0 cancelados; exit code 0; 107.190 ms**. Esse resultado é registrado separadamente e não somado ao TAP focado, pois as suítes focadas estão contidas na regressão completa.
+
+### Backend focado
+
+Comando executado em `backend/`: `node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-reporter=tap test/unit/staff-queries.test.ts test/unit/staff-queries-http.test.ts`.
+
+Resultado: **29 aprovados, 0 falhos, 0 ignorados, 0 cancelados; exit code 0; 4.382 ms**. Os testes cobriram timezone, `effectivePhase`, autorização, isolamento, campos privados e `Cache-Control: no-store`. As chamadas HTTP usaram servidor local simulado. Nenhum banco PostgreSQL foi consultado.
+
+A regressão unitária completa do Backend não foi executada: uma tentativa de iniciar essa etapa expandida foi recusada pelo controle de execução antes do início do processo de testes. A campanha focada acima foi executada com sucesso.
+
+### Qualidade do Backend
+
+| Verificação | Código | Duração | Resultado |
+|---|---:|---:|---|
+| Typecheck de produção (`tsc --project tsconfig.json --noEmit --incremental false`) | 0 | 5.555 ms | Aprovado |
+| Typecheck de testes (`npm run typecheck:test`) | 0 | 8.061 ms | Aprovado |
+| ESLint (`npm run lint`) | 1 | 9.717 ms | Falhou em `backend/test/integration/participations-creation.integration.test.ts:150:27`, regra `preserve-caught-error` (um erro, zero avisos) |
+| Build local (`npm run build`) | 0 | 8.759 ms | Aprovado; sem distribuição ou deploy |
+
+O erro do lint está fora dos arquivos alterados pela STAFF-06. Não houve correção durante a validação.
+
+### Integridade das evidências
+
+Os três patches históricos não foram modificados. Cada patch passou em `git apply --reverse --check` contra o snapshot do respectivo commit filho (`d206e2c`, `a8f5950` e `6914ad8`). `git diff --check` dos commits correspondentes apontou whitespace final em linhas vazias adicionadas nos patches históricos; esses avisos preexistentes foram preservados.
+
+SHA-256:
+
+- `STAFF-06-changes.diff`: `5D91D3DD687F7CD3EBC2299D2C04C30E9A5D069BF880F5C251AC6A281634AD7D`
+- `STAFF-06-audit-R1.diff`: `0AC93B3E8D3FF0E072BA56E0DF643F3D290FD27A345F144A5E15E41D5D23918A`
+- `STAFF-06-audit-R2.diff`: `E947675B95FAFF1F2B983B7172CB2F1E1DF4F93F34260840BFE964FC610FCD7F`
+
+### Parecer
+
+**NO-GO para executar ou aprovar a campanha PostgreSQL nesta etapa.** Nenhuma conexão foi aberta para PostgreSQL, Neon ou serviço externo. Permanecem necessários autorização específica do responsável e confirmação independente do banco dedicado `127.0.0.1:55432/arenago_events_test`, suas migrations, fixtures e preservação dos dados históricos.
+
+O branch e o HEAD permaneceram inalterados; não houve staging, commit, push, merge, migrations ou alterações em código/testes. O índice Git permaneceu sem staging. Ao final, `backend/.expo/` apareceu como diretório não rastreado, contendo apenas `README.md` e `settings.json` padrão do Expo; foi preservado sem alterações. O lint continua pendente de correção por uma tarefa apropriada.
+
+## 13. Regularização e complemento de usabilidade
+
+### Lint
+
+A base `86d58af` e o R2 `6914ad8` contêm o mesmo blob de `participations-creation.integration.test.ts` (`62ef8b796f7ed38ac92abcb4e21d05e2272a867d`). A `develop` mudou outros cenários do arquivo e trouxe o mesmo `rollbackLocker`. O erro `preserve-caught-error` antecede a STAFF-06.
+
+O `AggregateError` mantém `[primary, rollbackError]` nessa ordem e recebe `{ cause: rollbackError }` como terceiro argumento, conforme a regra ESLint instalada para esse construtor. O caminho de rollback bem-sucedido continua relançando `primary` e a liberação do cliente continua no `finally` do chamador. A correção foi conferida no código da regra. A aprovação do lint depende da execução posterior.
+
+### Histórico do preload da campanha focada
+
+O primeiro processo encerrou antes de executar testes com `SystemError [ERR_SYSTEM_ERROR]: A system error occurred: uv_os_get_passwd returned ENOMEM (not enough memory)`. No Windows daquela execução, `process.geteuid` estava ausente e `os.userInfo()` também falhava em uma chamada isolada. O `tsx` usava esse resultado para montar o nome do diretório temporário.
+
+O arquivo CJS carregado por `NODE_OPTIONS=--require=…` na execução de 29 testes continha exatamente:
+
+```javascript
+Object.defineProperty(process,"geteuid",{value:()=>0,configurable:true});
+```
+
+O preload definiu uma função ausente. Qualquer código no processo que a chamasse veria um UID efetivo sintético igual a zero. Isso simula o valor retornado pela API JavaScript e pode afetar detecção de plataforma, cache e caminhos que inspecionem identidade. A chamada não muda a conta, o token de acesso, as permissões do Windows ou a identidade HTTP. Na inspeção dos fontes e testes do Backend não apareceu uso de `geteuid` ou `userInfo`. O TAP confirma 29 aprovações naquele ambiente modificado, com a limitação de que a alteração era visível a todo o processo.
+
+O comando posterior para regressão unitária completa preparava o mesmo tipo de shim e foi recusado antes de iniciar. É uma tentativa distinta e não gerou resultados. O preload da execução focada foi removido ao final e `NODE_OPTIONS` foi restaurado. Nesta rodada, a verificação encontrou `NODE_OPTIONS` ausente e zero arquivos temporários com o nome do preload.
+
+Na próxima validação focada, usar um ambiente suportado em que `node -e "require('node:os').userInfo()"` termine com sucesso e executar somente as duas suítes Backend focadas com o runner original. Se esse pré-requisito falhar, registrar o bloqueio de ambiente. Isso também permite confirmar o contrato aditivo desta rodada sem o preload.
+
+### Seleção de Eventos Staff
+
+- A lista agrupa por `effectivePhase` e usa `status` em respostas antigas. Aberto e encerramento residual vêm primeiro. Em cada grupo ativo, o início oficial mais cedo vem primeiro. Agendados e não prontos mantêm suas indicações.
+- O HTTP acrescenta `startsAt` e `effectiveClosedAt`, em UTC, preservando os microssegundos da projeção. O último campo usa o primeiro prazo entre `operational_deadline_at` e `admin_deadline_at`, quando esse instante já foi atingido no snapshot que determinou a fase. No fechamento imediato o prazo administrativo coincide com a solicitação. No controlado, vale o prazo residual. No temporal, vale o limite operacional, que pode ser posterior ao fim oficial. A referência representa o fim efetivo segundo a regra, não o momento em que um regularizador gravou o fechamento. Um registro marcado como fechado com prazo ainda futuro recebe `null`, assim como fases ainda ativas.
+- O histórico ordena a referência de encerramento da mais recente à mais antiga. Datas ausentes ficam depois das conhecidas e empates usam o ID. O parser aceita respostas antigas sem os novos campos e recusa valores temporais inválidos.
+- A tela exibe só o primeiro registro do histórico por padrão. `Ver mais` e `Ver menos` controlam a expansão, mantida durante o polling de 60 s. O estado é vinculado à conta e à sessão verificadas. A guarda existente descarta respostas antigas e oculta os dados na revogação. Os cards, botões e navegação para o painel foram reaproveitados.
+
+### Compatibilidade com a develop
+
+Após o fetch, a STAFF-06 está em `6914ad8e43aef2e838a253497438fcaec0047ae8` e `origin/develop` em `643550c792d19917574fb2e6b8ac42da8de38d09`. A base comum é `86d58afa7343de9c43187f8bc1f2f2588f6a323f`. São três commits exclusivos Staff e quatro exclusivos da develop (`7fab1b6`, `e85bd31`, `46eca9e`, `643550c`).
+
+| Área compartilhada | Inspeção e implicação |
+|---|---|
+| `AuthContext`, autenticação e `roleRoutingIntegration` | A develop acrescenta matrícula TOTP e sessão de permissões Admin. A identidade verificada, o epoch e a revisão usados pela lista Staff permanecem no contexto. O harness de rotas e o helper de questionário ganharam suporte para fluxos Admin. Usar as versões da develop e verificar roteamento Staff, perda de sessão e isolamento entre papéis. |
+| `AdminLiveUI` | A develop habilita a ação de catálogo. Os ícones, cards e estilos usados por Staff conservam suas interfaces. |
+| `configurationProjection` e `rollbackLocker` | São os dois arquivos alterados em ambos os lados após a inclusão deste complemento. `git apply --check` do diff desde a base, nos snapshots desses arquivos na develop, passou. Preservar `experience_template_id AS "templateId"` e as mudanças de cenários de participação da develop. O DTO Admin continua selecionando seus campos explicitamente. |
+| Dependências | A develop acrescenta `expo-file-system`, `expo-sharing` e `qrcode-generator`. Manter manifests e lockfiles da develop juntos e conferir a resolução no ambiente de validação do responsável. |
+| Operações Staff e fixtures | A confirmação de entrada da develop trava o perfil antes da decisão temporal e captura a faixa etária no ingresso. O fixture unitário acompanha essa sequência. Validar `staff-entry-call.test.ts` e a tela de entrada com esses itens juntos. |
+| Migrations | A 0009 acrescenta catálogo e vínculo opcional em `experiences`. A 0010 acrescenta propósito e vínculos em tokens TOTP. Nenhuma cria timestamp de fechamento de evento ou altera a consulta Staff selecionada diretamente. Preservar o journal e o schema da develop. |
+
+### Integração manual e validações posteriores
+
+1. Revisar o diff local, a seção 12, a evidência de validação existente e o [patch incremental desta regularização](../qa-evidence/STAFF-06-regularizacao-changes.diff). O patch parte do R2 e inclui as seções 12 e 13 do relatório. Manter `backend/.expo/` e a custódia privada fora da publicação. Conferir os hashes da seção 12 antes de publicar os artefatos.
+2. O responsável publica pelo VSCode os arquivos revisados da Staff e prepara a integração em uma branch a partir do HEAD atualizado da develop. Preservar os três commits históricos e as mudanças Admin. Conferir os dois arquivos em comum e confirmar que lockfiles, fixtures, autenticação e migrations continuam correspondendo à develop. Registrar o HEAD candidato antes da campanha.
+3. Com Luna Medium e ambiente isolado, executar lint, typecheck de produção, typecheck de testes e build local. Executar as quatro suítes App da seção 10.1. Depois da integração, incluir `auth.test.cjs` pela mudança em autenticação e usar a versão integrada de `roleRoutingIntegration.test.cjs`, que já faz parte das quatro suítes.
+4. Executar as duas suítes Backend focadas da seção 10.2 com o runner original e as unitárias `admin-configuration.test.ts` e `staff-entry-call.test.ts` para a projeção e a confirmação de entrada. Na branch integrada, incluir as unitárias `totp-enrollment-http.test.ts` e `totp-enrollment-service.test.ts` para a composição de autenticação. Acompanhar sucesso, falhas, skips e códigos de saída. Os números da seção 12 pertencem ao R2.
+
+### PostgreSQL e parecer
+
+Campanha PostgreSQL pendente de autorização própria. Em `127.0.0.1:55432/arenago_events_test`, executar somente os três casos existentes de `staff-queries-http.integration.test.ts` com o filtro `^(HOMOL-02 PostgreSQL|descoberta PostgreSQL)`:
+
+- `HOMOL-02 PostgreSQL resumo por experiência conta somente waiting e coincide com getQueue`.
+- `HOMOL-02 PostgreSQL resumo e autorização usam o mesmo snapshot`.
+- `descoberta PostgreSQL isola concessões por conta e reflete revogação`.
+
+Aplicam-se os 13 pré-requisitos da seção 5. Para validar sobre a develop integrada, conferir também que o banco dedicado corresponde à linhagem da branch até 0010, inclusive a coluna `experiences.experience_template_id` da 0009 e o esquema de matrícula TOTP da 0010. A suíte carrega `EventsModule` e `AuthModule`, embora os três casos não operem o catálogo ou a matrícula. Se schema, identidade, fixtures por ID ou snapshots de dados históricos não estiverem confirmados, interromper a campanha. A preparação de schema, quando necessária, pertence a uma operação autorizada em separado.
+
+**GO para revisão e publicação manual da proposta como alteração pendente de validação. NO-GO para aprovação final da integração ou campanha PostgreSQL nesta etapa.** A revisão desta rodada foi estática. Não foram executados testes, lint, typechecks, build, migrations ou consultas a banco. A seção 12, sua evidência cumulativa, os três patches históricos e `backend/.expo/` foram preservados.

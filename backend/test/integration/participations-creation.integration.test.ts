@@ -147,7 +147,9 @@ async function cleanup(): Promise<void> {
 
 async function rollbackLocker(client: PoolClient, primary: unknown): Promise<never> {
   try { await client.query('ROLLBACK'); }
-  catch (rollbackError) { throw new AggregateError([primary, rollbackError], 'Falha primaria e rollback do locker.'); }
+  catch (rollbackError) {
+    throw new AggregateError([primary, rollbackError], 'Falha primaria e rollback do locker.', { cause: rollbackError });
+  }
   throw primary;
 }
 

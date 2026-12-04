@@ -137,7 +137,9 @@ test("descoberta PostgreSQL isola concessões por conta e reflete revogação", 
   assert.equal(first.status, 200); assert.equal(first.headers["cache-control"], "no-store");
   assert.deepEqual(first.body.events.map((event: { id: string }) => event.id).sort(), [a.eventId, b.eventId].sort());
   for (const event of first.body.events) {
-    assert.deepEqual(Object.keys(event).sort(), ["effectivePhase", "id", "name", "status", "timezone"]);
+    assert.deepEqual(Object.keys(event).sort(), ["effectiveClosedAt", "effectivePhase", "id", "name", "startsAt", "status", "timezone"]);
+    assert.match(event.startsAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+    assert.equal(event.effectiveClosedAt, null);
     assert.equal(event.timezone, "America/Sao_Paulo");
     assert.equal(event.status, "open");
     // context() spans one hour on either side of now, but creates no experience/station.

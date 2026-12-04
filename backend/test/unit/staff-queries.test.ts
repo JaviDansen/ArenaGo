@@ -42,18 +42,31 @@ test("HOMOL-02 contagens agregadas rejeitam overflow/negativo/decimal e fazem ro
 });
 test("descoberta usa SQL parametrizado, concessão ativa e conta apta", async () => {
   const queries: Array<{ text: string; params: unknown[] }> = [];
+  const startsAt = "2026-11-03T14:00:00.000001Z", effectiveClosedAt = "2026-11-03T16:00:00.000002Z";
   const database = drizzle({ async query(config: { text: string }, params: unknown[]) {
     queries.push({ text: config.text, params });
-    return { rows: [{ id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open", accessCode: "private" }] };
+    return { rows: [
+      { id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open",
+        startsAt, effectiveClosedAt: null, accessCode: "private" },
+      { id: "e2", name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
+        startsAt, effectiveClosedAt, accessCode: "private" },
+    ] };
   } } as unknown as Client, { schema });
   const service = new StaffQueriesService(database, new EventsService(database));
-  assert.deepEqual(await service.listEvents(userId), [{ id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open" }]);
+  assert.deepEqual(await service.listEvents(userId), [
+    { id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open",
+      startsAt, effectiveClosedAt: null },
+    { id: "e2", name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
+      startsAt, effectiveClosedAt },
+  ]);
   assert.equal(queries.length, 1); assert.ok(queries[0].params.includes(userId));
   for (const expression of [/p\.timezone/, /r.role='staff'/, /r.event_id=e.id/, /r.revoked_at IS NULL/,
     /u.is_active=true/, /u.email_verified_at IS NOT NULL/, /ORDER BY p.name, p.id/, /not_ready/, /effectivePhase/]) {
     assert.match(queries[0].text, expression);
   }
   assert.doesNotMatch(queries[0].text, /\b(insert|update|delete)\b/i);
+  assert.match(queries[0].text, /CASE WHEN phase='closed' AND LEAST\(e\.operational_deadline_at,e\.admin_deadline_at\)<=at/);
+  assert.match(queries[0].text, /THEN to_char\(LEAST\(e\.operational_deadline_at,e\.admin_deadline_at\) AT TIME ZONE 'UTC'/);
 });
 function fixture(options: { denied?: boolean; clock?: number; operating?: boolean; accepting?: boolean;
   stations?: object[]; queue?: object[]; experiences?: object[]; experienceQueues?: object[] } = {}) {

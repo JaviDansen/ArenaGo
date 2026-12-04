@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { loadModule } = require('./helpers/questionnaireHarness.cjs');
 
-const { parseStaffEvents, createStaffEventsStore } = loadModule('services/staffEventsService.js', require).exports;
+const { parseStaffEvents, createStaffEventsStore, groupStaffEvents } = loadModule('services/staffEventsService.js', require).exports;
 const event = { id: '11111111-1111-4111-8111-111111111111', name: 'Evento real', status: 'open' };
 const identity = (userId = 'a', epoch = 1, revision = 1) => ({ userId, epoch, revision });
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -37,6 +37,37 @@ test('AUD06-01/02: parseStaffEvents preserva timezone válido, mantém ausência
   for (const badTimezone of ['', '   ', null, 123, {}]) {
     assert.throws(() => parseStaffEvents({ events: [{ ...event, timezone: badTimezone }] }));
   }
+});
+
+test('STAFF-06 parser preserva os instantes UTC e aceita respostas antigas sem datas', () => {
+  const dates = { startsAt: '2026-11-19T10:00:00.000001Z', effectiveClosedAt: '2026-11-19T15:00:00.000002Z' };
+  const [parsed] = parseStaffEvents({ events: [{ ...event, effectivePhase: 'closed', ...dates }] });
+  assert.equal(parsed.startsAt, dates.startsAt);
+  assert.equal(parsed.effectiveClosedAt, dates.effectiveClosedAt);
+  assert.equal(parseStaffEvents({ events: [{ ...event, effectiveClosedAt: null }] })[0].effectiveClosedAt, null);
+  assert.equal('startsAt' in parseStaffEvents({ events: [event] })[0], false);
+  assert.equal('effectiveClosedAt' in parseStaffEvents({ events: [event] })[0], false);
+  for (const field of ['startsAt', 'effectiveClosedAt']) {
+    for (const value of ['2026-02-30T10:00:00Z', '2026-11-19T10:00:00', '   ', 123]) {
+      assert.throws(() => parseStaffEvents({ events: [{ ...event, [field]: value }] }));
+    }
+  }
+});
+
+test('STAFF-06 agrupa pela fase efetiva, mantém precisão e desempata datas ausentes por ID', () => {
+  const on = (day) => `2026-11-${day}T15:00:00Z`;
+  const older = { id: 'a', name: 'ZZ', status: 'closed', effectiveClosedAt: '2026-11-20T15:00:00.000001Z' };
+  const recent = { id: 'b', name: 'AA', status: 'open', effectivePhase: 'closed', effectiveClosedAt: '2026-11-20T15:00:00.000002Z' };
+  const unknown = { id: 'c', status: 'closed', startsAt: on(22), effectiveClosedAt: null };
+  const noDates = { id: 'd', status: 'closed' };
+  const upcoming = { id: 'e', status: 'scheduled', startsAt: on(21) };
+  const later = { id: 'f', status: 'scheduled', startsAt: on(23) };
+  const notReady = { id: 'g', status: 'open', effectivePhase: 'not_ready', startsAt: on(19) };
+  const residual = { id: 'h', status: 'open', effectivePhase: 'closing', startsAt: on(20) };
+  const operating = { id: 'i', status: 'open', startsAt: on(22) };
+  const result = groupStaffEvents([noDates, older, later, operating, upcoming, recent, unknown, notReady, residual]);
+  assert.equal(result.active.map(item => item.id).join(','), 'h,i,g,e,f');
+  assert.equal(result.closed.map(item => item.id).join(','), 'b,a,c,d');
 });
 
 test('consulta autenticada, seleção e atualização manual removem seleção anterior', async () => {
@@ -684,6 +715,62 @@ const PART_CALLED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const PART_WAIT_1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const PART_WAIT_2 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
+test('STAFF-06 histórico expande, mantém a escolha no polling e recolhe na troca de conta', async () => {
+  const active = { id: EV_A, name: 'Arena em operação', status: 'open', effectivePhase: 'open' };
+  const recent = { id: EV_B, name: 'Encerrado recente', status: 'closed', effectiveClosedAt: '2026-11-21T15:00:00Z' };
+  const older = { id: EXP_1, name: 'Encerrado antigo', status: 'closed', effectiveClosedAt: '2026-11-20T15:00:00Z' };
+  let events = [older, active, recent];
+  let revoked = false;
+  const rig = createStaffUiHarness({
+    initialAuth: makeAuthIdentity('u-1', 1, 1),
+    onGet: async (url) => {
+      assert.equal(url, '/staff/events');
+      if (revoked) throw Object.assign(new Error('Acesso revogado'), { status: 403 });
+      return { events };
+    },
+  });
+
+  try {
+    await rig.mount();
+    assert.ok(rig.hasText('EVENTOS ATIVOS'));
+    assert.ok(rig.hasText(active.name));
+    assert.ok(rig.hasText('EVENTOS ENCERRADOS'));
+    assert.ok(rig.hasText(recent.name));
+    assert.ok(!rig.hasText(older.name));
+    await rig.press('Ver mais');
+    assert.ok(rig.hasText(older.name));
+    await rig.press('Ver menos');
+    assert.ok(!rig.hasText(older.name));
+    await rig.press('Ver mais');
+
+    events = [older, recent, { ...active, effectivePhase: 'closed', effectiveClosedAt: '2026-11-22T15:00:00Z' }];
+    await rig.triggerEventsPolling();
+    assert.ok(rig.hasText('Nenhum evento ativo no momento.'));
+    assert.ok(rig.hasText('Ver menos'));
+    const texts = rig.allTexts();
+    assert.ok(texts.indexOf(active.name) > texts.indexOf('EVENTOS ENCERRADOS'));
+    assert.ok(texts.indexOf(active.name) < texts.indexOf(recent.name));
+
+    events = [{ ...recent, name: 'Histórico B recente' }, { ...older, name: 'Histórico B antigo' }];
+    await rig.updateAuth(makeAuthIdentity('u-2', 2, 1));
+    assert.ok(rig.hasText('Histórico B recente'));
+    assert.ok(!rig.hasText('Histórico B antigo'));
+    assert.ok(!rig.hasText(older.name));
+    assert.ok(rig.hasText('Ver mais'));
+    events = events.slice(0, 1);
+    await rig.triggerEventsPolling();
+    assert.ok(!rig.hasText('Ver mais'));
+    assert.ok(!rig.hasText('Ver menos'));
+
+    revoked = true;
+    await rig.triggerEventsPolling();
+    assert.ok(!rig.hasText('Histórico B recente'));
+    assert.ok(!rig.hasText('EVENTOS ENCERRADOS'));
+  } finally {
+    rig.dispose();
+  }
+});
+
 test('STAFF-01 UI (10.1): Seleção de Eventos cobre carregamento, erro vs vazio, fases reais, resposta atrasada, troca de conta e logout', async () => {
   const eventsDeferreds = [];
   let logoutCalls = 0;
@@ -744,6 +831,8 @@ test('STAFF-01 UI (10.1): Seleção de Eventos cobre carregamento, erro vs vazio
     scenario = 'empty';
     await rig.press('Atualizar eventos');
     assert.ok(rig.hasText('Nenhum evento autorizado para esta conta.'));
+    assert.ok(rig.hasText('Nenhum evento ativo no momento.'));
+    assert.ok(!rig.hasText('EVENTOS ENCERRADOS'));
 
     // 4. Lista autorizada com eventos reais e sem dados inventados de mockup
     scenario = 'ready';
