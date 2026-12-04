@@ -39,6 +39,19 @@ test("ADMIN-08 textos contam pontos de código e conservam acentos e espaços in
   }
 });
 
+test("ADMIN-08 rejeita exatamente controles e surrogates isolados nas buscas e descrições", () => {
+  for (const code of [0, 1, 31, 127, 0xd800, 0xdfff]) {
+    assert.equal(templateQuery.safeParse({ search: `A${String.fromCharCode(code)}B` }).success, false, String(code));
+  }
+  for (const code of [0, 0xd800, 0xdfff]) {
+    assert.equal(createTemplateBody.safeParse({ ...body, description: `A${String.fromCharCode(code)}B` }).success, false);
+  }
+  for (const value of ["A🎮B", "A\u007fB", "A\u0001B"]) {
+    assert.equal(createTemplateBody.safeParse({ ...body, description: value }).success, true);
+  }
+  assert.equal(templateQuery.safeParse({ search: "A🎮B" }).success, true);
+});
+
 test("ADMIN-08 justificativa conserva Unicode válido e recusa surrogates isolados", () => {
   for (const reason of ["Motivo \ud800", "Motivo \udfff"]) {
     assert.equal(transitionTemplateBody.safeParse({ reason }).success, false);

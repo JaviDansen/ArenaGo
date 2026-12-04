@@ -11,13 +11,13 @@ export async function withFixtureLockTransaction<Client extends LockClient, Resu
   const failures: unknown[] = [];
   let transactionStarted = false;
   let discard = true;
+  let result!: Result;
   try {
     await client.query("BEGIN");
     transactionStarted = true;
-    const result = await run(client);
+    result = await run(client);
     await client.query("COMMIT");
     discard = false;
-    return result;
   } catch (error) {
     failures.push(error);
     if (transactionStarted) {
@@ -28,14 +28,14 @@ export async function withFixtureLockTransaction<Client extends LockClient, Resu
         failures.push(rollbackError);
       }
     }
-    throw error;
   } finally {
     try {
       client.release(discard);
     } catch (releaseError) {
       failures.push(releaseError);
     }
-    if (failures.length > 1) throw new AggregateError(failures, "Falhas na transação de contenção da fixture.");
-    if (failures.length === 1) throw failures[0];
   }
+  if (failures.length > 1) throw new AggregateError(failures, "Falhas na transação de contenção da fixture.");
+  if (failures.length === 1) throw failures[0];
+  return result;
 }

@@ -92,7 +92,8 @@ export const configurationExperienceViewSchema=z.object({id:operationUuid,eventI
 // A physical NULL stays absent from the legacy administrative response.
 export function parseConfigurationExperienceRow(row:Record<string,unknown>|undefined){
   if(!row||row.templateId!==null)return configurationExperienceViewSchema.parse(row);
-  const {templateId,...personalized}=row;
+  const personalized={...row};
+  delete personalized.templateId;
   return configurationExperienceViewSchema.parse(personalized);
 }
 export const configurationStationViewSchema=z.object({id:operationUuid,experienceId:operationUuid,label:z.string(),availability:z.enum(['available','unavailable']),pendingServiceSessionId:operationUuid.nullable(),createdAt:precise,updatedAt:precise}).strict();

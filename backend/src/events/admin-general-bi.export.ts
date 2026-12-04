@@ -67,10 +67,21 @@ function reportRows(report: GeneralBiReport): Row[] {
   return rows;
 }
 
+const formulaPrefixes = new Set(['=', '+', '-', '@', '＝', '＋', '－', '＠']);
+function ignoredCsvPrefix(char: string) {
+  const code = char.codePointAt(0)!;
+  return /\s/u.test(char) || code <= 0x1f || code === 0x7f
+    || (code >= 0x200b && code <= 0x200f) || (code >= 0x202a && code <= 0x202e)
+    || (code >= 0x2060 && code <= 0x206f) || code === 0xfeff;
+}
+
 function csvCell(value: Cell) {
   const raw = String(value ?? '');
-  const safe = typeof value === 'string' && (/^[\s\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]*[=+\-@＝＋－＠]/u.test(raw)
-    || /^[\t\r\n]/u.test(raw)) ? "'" + raw : raw;
+  const firstSignificant = [...raw].find(char => !ignoredCsvPrefix(char));
+  const initial = raw.codePointAt(0);
+  const needsProtection = formulaPrefixes.has(firstSignificant ?? '')
+    || initial === 0x09 || initial === 0x0a || initial === 0x0d;
+  const safe = typeof value === 'string' && needsProtection ? "'" + raw : raw;
   return '"' + safe.replaceAll('"','""') + '"';
 }
 

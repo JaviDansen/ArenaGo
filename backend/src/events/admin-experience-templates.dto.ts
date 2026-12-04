@@ -5,8 +5,12 @@ import { isPreciseInstant } from "../evaluations/evaluation-read.dto";
 import { configurationName, configurationQuery, configurationUnicodeReason } from "./admin-configuration.dto";
 
 const name = configurationName(160);
+const hasIsolatedSurrogate = (value: string) => [...value].some(char => {
+  const code = char.codePointAt(0)!;
+  return code >= 0xd800 && code <= 0xdfff;
+});
 const description = z.string().refine(value =>
-  [...value].length <= 200 && !/[\u0000\ud800-\udfff]/u.test(value), "Descrição inválida.");
+  [...value].length <= 200 && !value.includes(String.fromCharCode(0)) && !hasIsolatedSurrogate(value), "Descrição inválida.");
 const iconKey = z.enum(experienceTemplateIcons);
 const instant = z.custom<string>(isPreciseInstant);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -29,7 +33,10 @@ export const transitionTemplateBody = z.object({
 export const templateQuery = configurationQuery.pick({ limit: true, cursor: true }).extend({
   status: z.enum(["active", "archived"]).default("active"),
   search: z.string().trim().refine(value => [...value].length <= 160 &&
-    !/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(value), "Busca inválida.").optional(),
+    ![...value].some(char => {
+      const code = char.codePointAt(0)!;
+      return code <= 0x1f || code === 0x7f;
+    }) && !hasIsolatedSurrogate(value), "Busca inválida.").optional(),
 }).strict();
 
 export type TemplatePage = z.infer<typeof templateQuery>;

@@ -49,7 +49,7 @@ const hooks = adminEventOperationsTestHooks(async () => {
       await client.query("DELETE FROM experience_templates WHERE id=ANY($1::uuid[])", [[...templateIds]]);
       await client.query("COMMIT");
     } catch (error) {
-      try { await client.query("ROLLBACK"); } catch (rollback) { throw new AggregateError([error, rollback]); }
+      try { await client.query("ROLLBACK"); } catch (rollback) { throw new AggregateError([error, rollback], undefined, { cause: rollback }); }
       throw error;
     } finally { client.release(true); }
   } catch (error) { failures.push(error); }

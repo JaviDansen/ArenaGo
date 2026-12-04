@@ -156,6 +156,20 @@ test('ADMIN-11 CSV escapa células, fórmulas e nomes e mantém valores agregado
   assert.doesNotMatch(csv,/email|snapshot bruto|comentário livre/i);
 });
 
+test('ADMIN-11 CSV protege prefixos de fórmula após controles e caracteres invisíveis', () => {
+  for (const prefix of ['=', '+', '-', '@', '＝', '＋', '－', '＠']) {
+    for (const leading of ['', '\t', '\r', '\n', '\u0000', '\u007f', '\u200b', '\u202e', '\u2060', '\ufeff']) {
+      const name = leading + prefix + '1';
+      const payload = { ...report, events: [{ ...report.events[0], name }] };
+      const csv = Buffer.from(exportGeneralBi(payload, 'csv').content, 'base64').toString('utf8');
+      assert.ok(csv.includes('"\'' + name + ' ('), JSON.stringify(name));
+    }
+  }
+  const harmless = { ...report, events: [{ ...report.events[0], name: 'Valor +1' }] };
+  const csv = Buffer.from(exportGeneralBi(harmless, 'csv').content, 'base64').toString('utf8');
+  assert.ok(csv.includes('"Valor +1 ('), 'texto legítimo não recebe prefixo de proteção');
+});
+
 test('ADMIN-11 PDF possui páginas, xref e texto português sem operadores injetáveis', () => {
   const file = exportGeneralBi(report,'pdf');
   const pdf = Buffer.from(file.content,'base64').toString('ascii');
