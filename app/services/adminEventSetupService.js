@@ -17,6 +17,7 @@ export async function createAdminEvent(client, body, key) {
 function experienceOf(value, eventId) {
   adminIdentifier(value?.id);
   confirm(value.eventId === eventId && typeof value.name === 'string' && value.name.trim());
+  if (value.templateId !== undefined) adminIdentifier(value.templateId);
   return value;
 }
 
@@ -42,6 +43,15 @@ export async function addEventExperience(client, eventId, name, key) {
   const result = await client.post(`${adminEventPath(eventId)}/experiences`, { name }, mutationOptions(key));
   const experience = experienceOf(result?.experience, eventId);
   confirm(experience.name === name);
+  return experience;
+}
+
+export async function addEventExperienceFromTemplate(client, eventId, templateId, key) {
+  const id = adminIdentifier(templateId).toLowerCase();
+  const result = await client.post(adminEventPath(eventId) + '/experiences', { templateId: id },
+    { ...mutationOptions(key), expectedStatus: 201 });
+  const experience = experienceOf(result?.experience, eventId);
+  confirm(experience.templateId === id);
   return experience;
 }
 

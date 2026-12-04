@@ -129,6 +129,58 @@ test('HOMOL-04: chamada externa usa violeta aprovado e preserva acessibilidade e
   assert.equal(calls, 1, 'callback preservado somente para a ação habilitada');
 });
 
+test('STAFF-06: EntryCurrentCallCard aplica timeZone oficial do evento quando informado e usa fallback UTC explícito quando ausente/inválido', () => {
+  const textsOf = (node) => {
+    if (node == null || typeof node === 'boolean') return [];
+    if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+    if (Array.isArray(node)) return node.flatMap(textsOf);
+    if (typeof node === 'object') return textsOf(node.props?.children);
+    return [];
+  };
+  const pendingCall = { id: CALL_1, displayName: 'Lucas Ferreira', calledAt: '2026-11-19T15:05:00.000Z' };
+
+  assert.equal(
+    pureEntrySections.formatEntryCallTimestamp('2026-11-19T15:05:00.000Z'),
+    'Chamado às 15:05 (UTC)',
+  );
+  assert.equal(
+    pureEntrySections.formatEntryCallTimestamp('2026-11-19T15:05:00.000Z', { timeZone: '' }),
+    'Chamado às 15:05 (UTC)',
+  );
+  assert.equal(
+    pureEntrySections.formatEntryCallTimestamp('2026-11-19T15:05:00.000Z', { timeZone: '   ' }),
+    'Chamado às 15:05 (UTC)',
+  );
+  assert.equal(
+    pureEntrySections.formatEntryCallTimestamp('2026-11-19T15:05:00.000Z', { timeZone: 'Fuso/Inexistente' }),
+    'Chamado às 15:05 (UTC)',
+  );
+
+  const utcCard = pureEntrySections.EntryCurrentCallCard({
+    pendingCall, canCall: false, canConfirm: true, canMarkAbsent: true, canRemove: true,
+    disabled: false, hasWaiting: false, externalQueueEnabled: true, timeZone: 'UTC',
+  });
+  assert.ok(textsOf(utcCard).includes('Chamado às 15:05'));
+
+  const spCard = pureEntrySections.EntryCurrentCallCard({
+    pendingCall, canCall: false, canConfirm: true, canMarkAbsent: true, canRemove: true,
+    disabled: false, hasWaiting: false, externalQueueEnabled: true, timeZone: 'America/Sao_Paulo',
+  });
+  assert.ok(textsOf(spCard).includes('Chamado às 12:05'));
+
+  const missingTzCard = pureEntrySections.EntryCurrentCallCard({
+    pendingCall, canCall: false, canConfirm: true, canMarkAbsent: true, canRemove: true,
+    disabled: false, hasWaiting: false, externalQueueEnabled: true,
+  });
+  assert.ok(textsOf(missingTzCard).includes('Chamado às 15:05 (UTC)'));
+
+  const invalidTzCard = pureEntrySections.EntryCurrentCallCard({
+    pendingCall, canCall: false, canConfirm: true, canMarkAbsent: true, canRemove: true,
+    disabled: false, hasWaiting: false, externalQueueEnabled: true, timeZone: 'Fuso/Inexistente',
+  });
+  assert.ok(textsOf(invalidTzCard).includes('Chamado às 15:05 (UTC)'));
+});
+
 // ============================================================================
 // 2. Harness real React + React Test Renderer para StaffEntryControlRealScreen
 // ============================================================================
@@ -1907,5 +1959,65 @@ test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de 
     assert.equal(h.isDisabled('Desativar fila externa'), true);
   } finally {
     h.unmount();
+  }
+});
+
+test('AUD06-01/02: StaffEntryControlRealScreen aplica timezone preservado por parseStaffEvents e explicita UTC quando ausente', { skip }, async () => {
+  const { parseStaffEvents } = loadModule('services/staffEventsService.js', require).exports;
+  const [eventWithTz] = parseStaffEvents({
+    events: [{
+      id: EV_A,
+      name: 'Arena Oficial UNDB',
+      status: 'open',
+      effectivePhase: 'open',
+      timezone: 'America/Sao_Paulo',
+    }],
+  });
+  assert.equal(eventWithTz.timezone, 'America/Sao_Paulo');
+
+  const calledAt = '2026-11-19T15:05:00.000Z';
+  const stateWithPending = {
+    eventId: EV_A,
+    externalQueueEnabled: true,
+    canManage: true,
+    observedAt: calledAt,
+    canCall: false,
+    canConfirm: true,
+    canMarkAbsent: true,
+    canRemove: true,
+    waitingCount: 0,
+    waiting: [],
+    pendingCall: {
+      id: CALL_1,
+      participationId: PART_1,
+      displayName: 'Lucas Ferreira',
+      calledAt,
+    },
+  };
+
+  const hWithTz = createEntryScreenHarness({
+    initialEvent: eventWithTz,
+    onGet: async () => stateWithPending,
+  });
+  try {
+    await hWithTz.mount();
+    assert.ok(hWithTz.hasExactText('Chamado às 12:05'));
+    assert.equal(hWithTz.hasText('(UTC)'), false);
+  } finally {
+    hWithTz.unmount();
+  }
+
+  const [eventWithoutTz] = parseStaffEvents({
+    events: [{ id: EV_A, name: 'Arena Oficial UNDB', status: 'open', effectivePhase: 'open' }],
+  });
+  const hWithoutTz = createEntryScreenHarness({
+    initialEvent: eventWithoutTz,
+    onGet: async () => stateWithPending,
+  });
+  try {
+    await hWithoutTz.mount();
+    assert.ok(hWithoutTz.hasExactText('Chamado às 15:05 (UTC)'));
+  } finally {
+    hWithoutTz.unmount();
   }
 });

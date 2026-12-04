@@ -1,6 +1,42 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STATUSES = new Set(['scheduled', 'open', 'closing', 'closed']);
 const PHASES = new Set(['scheduled', 'open', 'closing', 'closed', 'not_ready']);
+const UTC_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
+function isUtcInstant(value) {
+  if (typeof value !== 'string' || !UTC_INSTANT.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
+export const staffEventPhase = (event) => event.effectivePhase ?? event.status;
+
+// UTC com fração de largura fixa permite ordenar sem perder os microssegundos do PostgreSQL.
+const instantKey = (value) => `${value.slice(0, 19)}.${value.slice(20, -1).padEnd(6, '0')}`;
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const compareId = (a, b) => compare(a.id.toLowerCase(), b.id.toLowerCase());
+
+function compareInstants(a, b, direction) {
+  if (a && b) return direction * compare(instantKey(a), instantKey(b));
+  return Number(!a) - Number(!b);
+}
+
+function operationPriority(event) {
+  const phase = staffEventPhase(event);
+  return phase === 'open' || phase === 'closing' ? 0 : 1;
+}
+
+export function groupStaffEvents(events) {
+  const active = [];
+  const closed = [];
+  for (const event of events) {
+    (staffEventPhase(event) === 'closed' ? closed : active).push(event);
+  }
+  active.sort((a, b) => operationPriority(a) - operationPriority(b)
+    || compareInstants(a.startsAt, b.startsAt, 1) || compareId(a, b));
+  closed.sort((a, b) => compareInstants(a.effectiveClosedAt, b.effectiveClosedAt, -1) || compareId(a, b));
+  return { active, closed };
+}
 
 export function parseStaffEvents(body) {
   if (!body || !Array.isArray(body.events)) throw new Error('Resposta inválida de eventos Staff.');
@@ -8,12 +44,18 @@ export function parseStaffEvents(body) {
   return body.events.map((event) => {
     if (!event || typeof event.id !== 'string' || !UUID.test(event.id) || ids.has(event.id.toLowerCase()) ||
         typeof event.name !== 'string' || !event.name.trim() || !STATUSES.has(event.status) ||
-        (event.effectivePhase !== undefined && !PHASES.has(event.effectivePhase))) {
+        (event.effectivePhase !== undefined && !PHASES.has(event.effectivePhase)) ||
+        (event.startsAt !== undefined && !isUtcInstant(event.startsAt)) ||
+        (event.effectiveClosedAt != null && !isUtcInstant(event.effectiveClosedAt)) ||
+        (event.timezone !== undefined && (typeof event.timezone !== 'string' || !event.timezone.trim()))) {
       throw new Error('Resposta inválida de eventos Staff.');
     }
     ids.add(event.id.toLowerCase());
     return { id: event.id, name: event.name, status: event.status,
-      ...(event.effectivePhase === undefined ? {} : { effectivePhase: event.effectivePhase }) };
+      ...(event.timezone === undefined ? {} : { timezone: event.timezone.trim() }),
+      ...(event.effectivePhase === undefined ? {} : { effectivePhase: event.effectivePhase }),
+      ...(event.startsAt === undefined ? {} : { startsAt: event.startsAt }),
+      ...(event.effectiveClosedAt === undefined ? {} : { effectiveClosedAt: event.effectiveClosedAt }) };
   });
 }
 

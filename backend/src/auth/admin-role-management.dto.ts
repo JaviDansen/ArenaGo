@@ -13,6 +13,24 @@ export const grantAdminRoleBody = z.discriminatedUnion("role", [
 
 export const revokeAdminRoleBody = z.object({ grantId: operationUuid }).strict();
 
+export const listGlobalAdminsQuery = z.object({ cursor: operationUuid.optional() }).strict();
+export const lookupAdminAccountBody = z.object({ email }).strict();
+const adminAccountFields = {
+  name: z.string(),
+  email: z.string(),
+  active: z.boolean(),
+  emailVerified: z.boolean(),
+  totpActive: z.boolean(),
+};
+export const globalAdminListResponse = z.object({
+  items: z.array(z.object({ ...adminAccountFields, grantId: operationUuid, isSelf: z.boolean() }).strict()),
+  total: z.number().int().nonnegative(),
+  nextCursor: operationUuid.nullable(),
+}).strict();
+export const adminAccountLookupResponse = z.object({
+  account: z.object({ ...adminAccountFields, isAdmin: z.boolean() }).strict().nullable(),
+}).strict();
+
 export const managedRoleView = z.object({
   id: operationUuid,
   userId: operationUuid,

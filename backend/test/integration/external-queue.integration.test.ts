@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -7,6 +7,7 @@ import { Pool } from "pg";
 import type { DatabaseTransactionExecutor } from "../../src/database/database-executor";
 import * as schema from "../../src/database/schema";
 import { EventsService } from "../../src/events/events.service";
+import { captureDeferredEntryAgeBands } from "../../src/participations/age-band";
 import { ParticipationsService, type SetExternalQueueEnabledResult } from "../../src/participations/participations.service";
 import { assertSafeTestDatabase } from "./test-db-guard";
 
@@ -185,10 +186,48 @@ function holdBeforeCommit() {
   };
 }
 
+test("ADMIN-11.G-R3 captura etária SQL usa aniversário e fuso civil e preserva faixa já gravada", async () => {
+  const eventId = await createEvent();
+  const userId = await createParticipant();
+  const participationId = await join(eventId, userId);
+  const cases = [
+    ["2008-06-02", "2026-06-02T01:00:00Z", "America/Sao_Paulo", "under_18"],
+    ["2008-06-02", "2026-06-02T01:00:00Z", "UTC", "18_24"],
+    ["2001-06-02", "2026-06-02T01:00:00Z", "America/Sao_Paulo", "18_24"],
+    ["2001-06-02", "2026-06-02T01:00:00Z", "UTC", "25_34"],
+    ["1991-06-02", "2026-06-02T01:00:00Z", "America/Sao_Paulo", "25_34"],
+    ["1991-06-02", "2026-06-02T01:00:00Z", "UTC", "35_plus"],
+    ["2008-02-29", "2026-02-28T12:00:00Z", "UTC", "under_18"],
+    ["2008-02-29", "2026-03-01T12:00:00Z", "UTC", "18_24"],
+    ["2026-06-03", "2026-06-02T01:00:00Z", "UTC", null],
+    ["infinity", "2026-06-02T01:00:00Z", "UTC", null],
+  ] as const;
+  await database.transaction(async tx => {
+    for (const [birth, instant, zone, expected] of cases) {
+      await tx.execute(sql`UPDATE events SET timezone=${zone} WHERE id=${eventId}`);
+      await tx.execute(sql`UPDATE profiles SET birth_date=${birth}::date WHERE user_id=${userId}`);
+      await tx.execute(sql`UPDATE participations SET status='active', joined_at=${instant}::timestamptz,
+        arena_entered_at=${instant}::timestamptz WHERE id=${participationId}`);
+      // Reinicia somente a fixture da matriz. A operação real não limpa faixas.
+      await tx.execute(sql`UPDATE participation_profile_snapshots SET age_band_at_event=NULL WHERE participation_id=${participationId}`);
+      await captureDeferredEntryAgeBands(tx, [participationId]);
+      const { rows } = await tx.execute(sql`SELECT age_band_at_event FROM participation_profile_snapshots
+        WHERE participation_id=${participationId}`);
+      assert.deepEqual(rows, [{ age_band_at_event: expected }], `${birth} / ${instant} / ${zone}`);
+    }
+    await tx.execute(sql`UPDATE participation_profile_snapshots SET age_band_at_event='under_18' WHERE participation_id=${participationId}`);
+    await tx.execute(sql`UPDATE profiles SET birth_date='1980-01-01' WHERE user_id=${userId}`);
+    await captureDeferredEntryAgeBands(tx, [participationId]);
+    const { rows } = await tx.execute(sql`SELECT age_band_at_event FROM participation_profile_snapshots
+      WHERE participation_id=${participationId}`);
+    assert.deepEqual(rows, [{ age_band_at_event: "under_18" }]);
+  });
+});
+
 test("E05 libera três waiting, preserva histórico, estados restantes, outro evento e leituras E04", async () => {
   const eventId = await createEvent();
   const waitingUsers = [await createParticipant(), await createParticipant(), await createParticipant()];
-  const waitingIds = [];
+  const waitingIds: string[] = [];
   for (const userId of waitingUsers) waitingIds.push(await join(eventId, userId));
   const unchangedIds = [];
   for (const status of ["active", "finished", "canceled"]) {
@@ -212,7 +251,11 @@ test("E05 libera três waiting, preserva histórico, estados restantes, outro ev
   assert.ok(result.changedAt.getTime() >= beforeClock.rows[0].at.getTime());
   assert.ok(result.changedAt.getTime() <= afterClock.rows[0].at.getTime());
   const afterRelease = await snapshot(eventId);
-  assert.deepEqual(afterRelease.snapshots, before.snapshots);
+  assert.deepEqual(afterRelease.snapshots, before.snapshots.map((row: { participation_id: string; age_band_at_event: string | null }) => {
+    if (!waitingIds.includes(row.participation_id)) return row;
+    assert.equal(row.age_band_at_event, null);
+    return { ...row, age_band_at_event: "35_plus" };
+  }));
   assert.equal(afterRelease.event.external_last_order, before.event.external_last_order);
   assert.equal(afterRelease.event.external_queue_enabled, false);
   for (const old of before.participations) {

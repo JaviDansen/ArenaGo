@@ -8,6 +8,7 @@ import { createEventSetup } from './adminCreationFlow';
 import { staffEmail } from './adminCreationForm';
 import { AdminStaffSession, AdminSetupIntents } from './adminSetupIntents';
 import { reviewStructureLabel, structureIntentsFor } from './adminStructureIntents';
+import AdminEventTemplatePicker from './components/AdminEventTemplatePicker';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
@@ -37,6 +38,7 @@ export default function AdminEventSetupScreen({ navigation, route }) {
   }), [client, owner, selected, structureIntents, staffSession]);
   const mountedFlow = useRef(null);
   const [snapshot, setSnapshot] = useState(null);
+  const [catalog, setCatalog] = useState(null);
   const [dialog, setDialog] = useState(null);
   const pendingDialog = useRef(null);
   const state = snapshot?.flow === flow ? snapshot.state : flow.snapshot();
@@ -48,6 +50,7 @@ export default function AdminEventSetupScreen({ navigation, route }) {
   }, [flow, navigation]);
 
   const localSetup = Boolean(state.experience || state.station || state.email);
+  const picking = catalog?.flow === flow && catalog.stepVersion === state.stepVersion && !state.blocked && !state.ended;
   const dirty = !state.blocked && (state.edited || localSetup || state.uncertain);
   const locked = state.busy || state.uncertain;
   const finished = state.step === 6;
@@ -68,8 +71,9 @@ export default function AdminEventSetupScreen({ navigation, route }) {
     setDialog(null);
     if (confirm && canConfirm()) dialog.action();
   }
-  usePreventRemove(Boolean(owner && (dirty || state.busy)), ({ data }) => {
+  usePreventRemove(Boolean(owner && (dirty || state.busy || picking)), ({ data }) => {
     if (!navigation.isFocused() || state.busy) return;
+    if (picking) { setCatalog(null); return; }
     ask('Sair da configuração?', structurePending
       ? 'O cadastro pode ter sido salvo. Ao reabrir este evento na mesma sessão, confira a estrutura e retome a solicitação pendente.'
       : state.uncertain ? 'A solicitação pode ter sido salva. Confira o evento em Gerenciar Eventos antes de iniciar outra ação.'
@@ -89,8 +93,8 @@ export default function AdminEventSetupScreen({ navigation, route }) {
   const home = () => navigation.popTo('AdminTabs', { screen: 'Home' });
   const panel = () => navigation.popTo('AdminRealEvent', { eventId: state.eventId });
   const origin = () => selected ? panel() : route.params?.origin === 'home' ? home() : navigation.popTo('AdminEvents');
-  const headerBack = finished || state.ended ? panel : state.uncertain || state.blocked ? origin : state.step > 1 ? () => move(flow.back) : origin;
-  const headerLabel = finished || state.ended ? 'Voltar ao painel' : !state.uncertain && !state.blocked && state.step > 1 ? 'Voltar uma etapa' :
+  const headerBack = picking ? () => setCatalog(null) : finished || state.ended ? panel : state.uncertain || state.blocked ? origin : state.step > 1 ? () => move(flow.back) : origin;
+  const headerLabel = picking ? 'Voltar da seleção' : finished || state.ended ? 'Voltar ao painel' : !state.uncertain && !state.blocked && state.step > 1 ? 'Voltar uma etapa' :
     selected ? 'Voltar ao painel' : route.params?.origin === 'home' ? 'Voltar para Home' : 'Voltar aos eventos';
   const needsData = persisted && !state.blocked && (state.loading || state.readError || !state.event || !state.readiness);
   const confirmGrant = () => {
@@ -135,7 +139,15 @@ export default function AdminEventSetupScreen({ navigation, route }) {
       </AdminNotice> : <>
         {state.step === 1 && <IdentityStep state={state} flow={flow} locked={locked} />}
         {state.step === 2 && <DatesStep state={state} flow={flow} locked={locked} />}
-        {state.step === 3 && <EventStructureStep state={state} flow={flow} locked={state.busy || (state.uncertain && !structurePending)} />}
+        {state.step === 3 && <EventStructureStep state={state} flow={flow}
+          locked={state.busy || (state.uncertain && !structurePending)}
+          openCatalog={() => { if (canConfirm()) setCatalog({ flow, stepVersion: state.stepVersion }); }}
+          catalog={picking ? <AdminEventTemplatePicker client={client} items={state.items} disabled={locked}
+            onDenied={flow.denyCatalog} onCancel={() => setCatalog(null)} onSelect={template => {
+              if (!canConfirm()) return;
+              setCatalog(null);
+              void flow.addTemplate(template);
+            }} /> : null} />}
         {state.step === 4 && (staffSession ?
           <EventStaffStep state={state} flow={flow} locked={locked} confirmGrant={confirmGrant} confirmRevoke={confirmRevoke}
             retryStaff={record => { if (canConfirm()) void flow.retryStaff(record); }} /> :

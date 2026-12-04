@@ -43,7 +43,7 @@ export class TotpActivationService {
       await this.lockBootstrapRole(client, user.id);
       const credential = await this.lockCredential(client, user.id);
       await this.requireInitialActivation(client, user.id, credential);
-      await client.query("UPDATE totp_activation_tokens SET revoked_at=clock_timestamp() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
+      await client.query("UPDATE totp_activation_tokens SET revoked_at=clock_timestamp() WHERE user_id=$1 AND purpose='bootstrap' AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
       // A autorização nova invalida também o segredo pendente vinculado à anterior.
       await client.query("DELETE FROM user_totp_credentials WHERE user_id=$1 AND is_verified=false", [user.id]);
       const raw = randomBytes(32).toString("base64url");
@@ -157,7 +157,7 @@ export class TotpActivationService {
   private async lockAuthorization(client: PoolClient, userId: string, raw: string): Promise<Authorization> {
     if (typeof raw !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(raw)) throw problem(403, "TOTP_AUTHORIZATION_INVALID");
     const result = await client.query<Authorization>(`SELECT id,expires_at FROM totp_activation_tokens
-      WHERE user_id=$1 AND token_hash=$2 AND issued_by IS NULL AND used_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
+      WHERE user_id=$1 AND token_hash=$2 AND issued_by IS NULL AND purpose='bootstrap' AND used_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
     [userId, hashActivationToken(raw)]);
     if (result.rowCount !== 1) throw problem(403, "TOTP_AUTHORIZATION_INVALID");
     return result.rows[0];

@@ -8,13 +8,14 @@ import * as schema from "../../src/database/schema";
 import {
   configurationBodies, configurationEventParams, configurationExperienceParams, configurationName,
   configurationQuery, configurationStationParams, configurationTimezone, createEventBody,
-  encodeConfigurationCursor, experienceBody, stationBody, updateEventBody,
+  encodeConfigurationCursor, createExperienceBody, experienceBody, stationBody, updateEventBody,
 } from "../../src/events/admin-configuration.dto";
 import {
   configurationEventView, configurationProjection, readinessView, type ConfigurationRow,
 } from "../../src/events/admin-configuration.projection";
 import { AdminConfigurationQueryService } from "../../src/events/admin-configuration-query.service";
 import { AdminConfigurationService, configurationFingerprint, CONFIGURATION_OPERATIONS, type ConfigurationInput } from "../../src/events/admin-configuration.service";
+import { createRequestFingerprint } from "../../src/participations/join-idempotency";
 import { configurationMutation } from "../../src/events/admin-configuration.mutation";
 import { closedEventsPageQuery, encodeHistoryCursor, historyQuery } from "../../src/events/admin-event-history";
 
@@ -406,15 +407,19 @@ function writeInput(operation:keyof typeof configurationBodies):ConfigurationInp
 type WriteOptions={absent?:boolean;experienceAbsent?:boolean;stationAbsent?:boolean;active?:boolean;admin?:boolean;session?:boolean;
   revoked?:boolean;secondFactor?:boolean;expiredAt?:number;same?:boolean;ended?:boolean;history?:boolean;codeUsed?:boolean;
   reservation?:'replay'|'request_conflict'|'in_progress';badReplay?:boolean;replayStatus?:number;wrongReference?:boolean;
+  template?:'active'|'archived'|'absent';templateDuplicate?:boolean;badTemplateReplay?:boolean;
   fail?:'reserve'|'object'|'response'|'audit'|'complete';auditCount?:number;badWrittenId?:boolean};
 function writeFixture(operation:keyof typeof configurationBodies='update_event',options:WriteOptions={}){
   const input=writeInput(operation),queries:Array<{text:string;params:unknown[]}>=[];
+  const templateId=options.template?id(88):undefined;
+  if(templateId)input.payload={templateId};
   const creating=operation.startsWith('create_'),entity=operation.split('_')[1],httpStatus=creating?201:200;
   let currentId=entity==='event'?eventId:entity==='experience'?experienceId:stationId,sessionChecks=0;
   const eventValue=()=>configurationEventView(eventRow({id:currentId,name:operation==='create_event'?eventPayload.name:'Nome novo',
     ...(operation==='create_event'?{statusStored:'scheduled',effectivePhase:'scheduled',ready:false,acceptingNewParticipations:false,
       hasExperienceWithAvailableStation:false,hasVerifiedActiveStaff:false}:{})}));
-  const resultBody=()=>entity==='event'?{event:eventValue()}:entity==='experience'?{experience:{...experience,id:currentId,name:'Nome novo',lastQueueOrder:creating?'0':experience.lastQueueOrder}}
+  const resultBody=()=>entity==='event'?{event:eventValue()}:entity==='experience'?{experience:{...experience,id:currentId,name:templateId?'Nome do modelo':'Nome novo',lastQueueOrder:creating?'0':experience.lastQueueOrder,
+    ...(templateId?{templateId:options.badTemplateReplay?id(89):templateId}:{})}}
     :{station:{...station,id:currentId,label:'Estação nova'}};
   const database=drizzle({async query(config:{text:string},params:unknown[]=[]){
     const text=config.text;queries.push({text,params});
@@ -430,18 +435,19 @@ function writeFixture(operation:keyof typeof configurationBodies='update_event',
     if(text.includes('from "idempotency_operations"'))return {rows:[['reservation',options.reservation==='request_conflict'?'other':configurationFingerprint(input),
       options.reservation==='in_progress'?'in_progress':'completed',options.replayStatus??httpStatus,options.wrongReference?id(99):currentId,options.badReplay?{}:resultBody()]]};
     if(text.startsWith('SELECT name AS value')||text.startsWith('SELECT label AS value'))return {rows:[{value:options.same?(entity==='station'?'Estação nova':'Nome novo'):'Nome anterior'}]};
+    if(text.includes('FROM experience_templates'))return {rows:options.template==='absent'?[]:[{name:'Nome do modelo',active:options.template==='active'}]};
     if(text.startsWith('WITH decision AS MATERIALIZED')){
       if(options.fail==='object')throw Error('PRIVATE_CONFIGURATION_SQL');
       if(operation==='create_event'){
         if(options.codeUsed)return {rows:[]};currentId=params[0] as string;return {rows:[{id:currentId,at}]};
       }
-      if(creating)currentId=params.find(value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)&&![eventId,experienceId,stationId].includes(value)) as string;
+      if(creating)currentId=params.find(value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)&&![eventId,experienceId,stationId,templateId].includes(value)) as string;
       return {rows:[{ended:options.ended??false,history:options.history??false,at,
-        writtenId:options.ended||(options.history&&operation!=='create_station')?null:options.badWrittenId?id(99):currentId}]};
+        writtenId:options.templateDuplicate||options.ended||(options.history&&operation!=='create_station')?null:options.badWrittenId?id(99):currentId}]};
     }
     if(text.startsWith('WITH observation')){if(options.fail==='response')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:[eventRow({id:currentId,name:operation==='create_event'?eventPayload.name:'Nome novo',
       ...(operation==='create_event'?{statusStored:'scheduled',effectivePhase:'scheduled',ready:false,acceptingNewParticipations:false,hasExperienceWithAvailableStation:false,hasVerifiedActiveStaff:false}:{})})]};}
-    if(text.startsWith('SELECT id,event_id')){if(options.fail==='response')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:[{...experience,id:currentId,name:'Nome novo',lastQueueOrder:creating?'0':experience.lastQueueOrder}]};}
+    if(text.startsWith('SELECT id,event_id')){if(options.fail==='response')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:[resultBody().experience]};}
     if(text.startsWith('SELECT s.id,s.experience_id')){if(options.fail==='response')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:[{...station,id:currentId,label:'Estação nova'}]};}
     if(text.startsWith('INSERT INTO audit_logs')){if(options.fail==='audit')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:options.auditCount===0?[]:[{id:id(8)}]};}
     if(text.includes('update "idempotency_operations"')){if(options.fail==='complete')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:[['reservation',httpStatus,currentId,resultBody()]]};}
@@ -544,4 +550,80 @@ test("E08.13 SQL decisório não confunde histórico atual com qualquer particip
     assert.ok(q.sql.includes('LEAST(e.operational_deadline_at,e.admin_deadline_at)<=d.at'));
     assert.ok(q.sql.includes('f.at'));assert.ok(q.sql.includes('LEFT JOIN written'));
   }
+});
+
+test("ADMIN-08.D contrato estrito conserva o fingerprint personalizado e distingue o modelo",()=>{
+  const legacy={operation:'create_experience' as const,eventId,payload:{name:'  Nome novo  '}};
+  const expected=createRequestFingerprint('admin_create_experience',{v:1,eventId,experienceId:null,stationId:null,name:'Nome novo',reason:null});
+  assert.equal(configurationFingerprint(legacy),expected);
+  const templateId=id(88);
+  assert.equal(configurationFingerprint({...legacy,payload:{templateId}}),
+    configurationFingerprint({...legacy,payload:{templateId:templateId.toUpperCase()}}));
+  assert.notEqual(configurationFingerprint({...legacy,payload:{templateId}}),expected);
+  for(const body of [{},{templateId:'invalid'},{name:'Nome',templateId},{templateId,iconKey:'music'},{name:'Nome',experienceTemplateId:templateId}]){
+    assert.equal(createExperienceBody.safeParse(body).success,false);
+  }
+  assert.equal(experienceBody.safeParse({name:'Nome',templateId}).success,false);
+});
+
+test("ADMIN-08.D-R1 valida Unicode apenas na justificativa vinculada",()=>{
+  const templateId=id(88);
+  for(const reason of ['Motivo \ud800','Motivo \udfff']){
+    assert.equal(createExperienceBody.safeParse({templateId,reason}).success,false);
+    assert.equal(createExperienceBody.parse({name:'Nome',reason}).reason,reason);
+  }
+  const reason='Motivo \u{1f3ae}';
+  assert.deepEqual(createExperienceBody.parse({templateId,reason}),{templateId,reason});
+  assert.deepEqual(createExperienceBody.parse({templateId}),{templateId});
+});
+
+test("ADMIN-08.D grava nome e vínculo com lock ordenado, auditoria e resultado atômicos",async()=>{
+  const f=writeFixture('create_experience',{template:'active'});
+  const result=await f.service.mutate(f.input);
+  assert.deepEqual(result.body,f.resultBody());
+  const positions=['FROM events WHERE','FROM users WHERE','FROM user_roles','FROM sessions WHERE',
+    'insert into "idempotency_operations"','FROM experience_templates','WITH decision','INSERT INTO audit_logs',
+    'update "idempotency_operations"'].map(text=>f.queries.findIndex(q=>q.text.includes(text)));
+  assert.ok(positions.every((pos,index)=>pos>0&&(!index||pos>positions[index-1])));
+  const [, , , , , model, write, audit]=positions;
+  assert.match(f.queries[model].text,/FOR SHARE/);
+  assert.ok(f.queries.slice(model+1,write).some(q=>q.text.includes('AS "secondFactor"')));
+  assert.match(f.queries[write].text,/ON CONFLICT \(experience_template_id,event_id\) WHERE experience_template_id IS NOT NULL/);
+  assert.ok(f.queries[write].params.includes(id(88))&&f.queries[write].params.includes('Nome do modelo'));
+  const metadata=f.queries[audit].params.find(value=>typeof value==='string'&&value.startsWith('{"objectId"'));
+  assert.equal(typeof metadata,'string');
+  assert.deepEqual(JSON.parse(String(metadata)).after,{name:'Nome do modelo',templateId:id(88)});
+  assert.equal(f.queries.at(-1)?.text,'commit');
+});
+
+test("ADMIN-08.D replay vinculado dispensa consulta ao catálogo e valida a identidade persistida",async()=>{
+  const replay=writeFixture('create_experience',{template:'archived',reservation:'replay'});
+  assert.deepEqual((await replay.service.mutate(replay.input)).body,replay.resultBody());
+  assert.equal(replay.queries.some(q=>q.text.includes('experience_templates')||q.text.includes('INSERT INTO audit_logs')),false);
+  const corrupt=writeFixture('create_experience',{template:'active',reservation:'replay',badTemplateReplay:true});
+  await assert.rejects(corrupt.service.mutate(corrupt.input),{message:'ADMIN_CONFIGURATION_INTERNAL_ERROR'});
+  assert.equal(corrupt.queries.at(-1)?.text,'rollback');
+});
+
+for(const [options,kind] of [
+  [{template:'absent'},'template_not_found'],[{template:'archived'},'template_archived'],
+  [{template:'active',templateDuplicate:true},'template_already_linked'],
+  [{template:'active',history:true},'configuration_locked'],[{template:'active',ended:true},'event_ended'],
+  [{template:'active',expiredAt:3},'session_expired'],[{template:'active',fail:'audit'},undefined],
+] as const)test('ADMIN-08.D recusa vinculada reverte reserva: '+(kind??'auditoria'),async()=>{
+  const f=writeFixture('create_experience',options);
+  await assert.rejects(f.service.mutate(f.input),kind?{kind}:{message:'ADMIN_CONFIGURATION_INTERNAL_ERROR'});
+  assert.equal(f.queries.at(-1)?.text,'rollback');
+  assert.equal(f.queries.some(q=>q.text.includes('update "idempotency_operations"')),false);
+  if(kind==='session_expired')assert.equal(f.queries.some(q=>q.text.startsWith('WITH decision')),false);
+});
+
+test("ADMIN-08.D-R1 revalida a sessão antes de devolver conflito do INSERT vinculado",async()=>{
+  const f=writeFixture('create_experience',{template:'active',templateDuplicate:true,expiredAt:4});
+  await assert.rejects(f.service.mutate(f.input),{kind:'session_expired'});
+  const write=f.queries.findIndex(q=>q.text.startsWith('WITH decision'));
+  assert.ok(write>0);
+  assert.match(f.queries[write+1]?.text??'',/AS "secondFactor"/);
+  assert.equal(f.queries.some(q=>q.text.includes('INSERT INTO audit_logs')||q.text.includes('update "idempotency_operations"')),false);
+  assert.equal(f.queries.at(-1)?.text,'rollback');
 });

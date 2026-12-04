@@ -7,6 +7,7 @@ import { adminEventPhases } from '../../services/adminEventsService';
 import { AdminSetupIntents } from './adminSetupIntents';
 import { createStructureFlow } from './adminStructureFlow';
 import { adminReadOwner } from './useAdminEvents';
+import AdminEventTemplatePicker from './components/AdminEventTemplatePicker';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
@@ -28,13 +29,15 @@ export default function AdminStructureScreen({ eventId, navigation, returnToSetu
     isCurrent: () => Boolean(owner && adminReadOwner(live.current.auth) === owner &&
       live.current.client === client && live.current.eventId === eventId),
   }), [client, owner, eventId, memory]);
-  return owner ? <StructurePage key={owner + '/' + eventId} flow={flow} eventId={eventId} navigation={navigation}
+  return owner ? <StructurePage key={owner + '/' + eventId} flow={flow} client={client} eventId={eventId} navigation={navigation}
     returnToSetup={returnToSetup} /> : null;
 }
 
-function StructurePage({ flow, eventId, navigation, returnToSetup }) {
+function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
   const [model, setModel] = useState(null);
   const [selection, setSelection] = useState(null);
+  const [catalog, setCatalog] = useState(null);
+  const picking = catalog === flow;
   const [editor, setEditor] = useState(null);
   const [dialog, setDialog] = useState(null);
   const confirmation = useRef(null);
@@ -56,7 +59,10 @@ function StructurePage({ flow, eventId, navigation, returnToSetup }) {
   const locked = state.busy || closed;
   const dirty = Boolean(!state.denied && draft && submitted.current !== draft && draft.value.trim() !== (draft.original ?? ''));
   const canAct = () => flow.isActive() && navigation.isFocused();
-  const back = () => returnToSetup ? navigation.goBack() : navigation.popTo('AdminRealEvent', { eventId });
+  const back = () => {
+    if (picking) { setCatalog(null); return; }
+    return returnToSetup ? navigation.goBack() : navigation.popTo('AdminRealEvent', { eventId });
+  };
   const selectedGroup = !chosen?.stationId && group;
   function ask(request) {
     confirmation.current = request;
@@ -73,8 +79,9 @@ function StructurePage({ flow, eventId, navigation, returnToSetup }) {
     } else if (request.abandon) flow.discard(request.abandon);
     else void save(request);
   }
-  usePreventRemove(dirty || state.busy, ({ data: action }) => {
+  usePreventRemove(dirty || state.busy || (picking && !state.denied), ({ data: action }) => {
     if (!canAct() || flow.snapshot().busy) return;
+    if (picking) { setCatalog(null); return; }
     ask({ flow, leave: action.action, draft });
   });
   function begin(kind, experience, row) {
@@ -131,7 +138,12 @@ function StructurePage({ flow, eventId, navigation, returnToSetup }) {
             variant="ghost" disabled={state.busy || !flow.canReview(record)} onPress={() => ask({ flow, abandon: record })} />}
         </View>;
       })}
-      {draft ? <View style={s.card}>
+      {picking ? <AdminEventTemplatePicker client={client} items={groups} disabled={locked}
+        onDenied={flow.denyCatalog} onCancel={() => setCatalog(null)} onSelect={template => {
+          if (!canAct()) return;
+          setCatalog(null);
+          void save({ kind: 'addExperience', template });
+        }} /> : draft ? <View style={s.card}>
         <Text accessibilityRole="header" style={s.title}>{titles[draft.kind]}</Text>
         {draft.context ? <Text style={s.body}>{draft.context}</Text> : null}
         <SettingsField label={draft.kind.endsWith('Station') ? 'Identificação da estação' : 'Nome da experiência'}
@@ -150,7 +162,8 @@ function StructurePage({ flow, eventId, navigation, returnToSetup }) {
       </View> : <>
         {selectedGroup ? <AdminButton label="Ver todas as experiências" variant="ghost" onPress={() => setSelection(null)} /> :
           <View style={styles.tools}><View style={styles.tool}><AdminButton label="Adicionar experiência" disabled={locked} onPress={() => begin('addExperience')} /></View>
-            <View style={styles.tool}><AdminButton label="Catálogo · Em breve" variant="ghost" disabled /></View></View>}
+            <View style={styles.tool}><AdminButton label="Selecionar do catálogo" variant="secondary" disabled={locked}
+              onPress={() => setCatalog(flow)} /></View></View>}
         <Text accessibilityRole="header" style={[s.title, styles.heading]}>{selectedGroup ? 'Experiência selecionada' : 'Experiências do evento'}</Text>
         {!groups.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
         {(selectedGroup ? [selectedGroup] : groups).map(item => <View key={item.id} style={s.card}>

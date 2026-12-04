@@ -8,6 +8,7 @@ import { ProblemException } from '../common/errors/problem.exception';
 import { DRIZZLE_DATABASE } from '../database/database.module';
 import type * as schema from '../database/schema';
 import { EventsService } from '../events/events.service';
+import { captureDeferredEntryAgeBands, lockProfilesForEntry } from './age-band';
 import { completeIdempotencyOperationWithTx, createRequestFingerprint, reserveIdempotencyOperationWithTx } from './join-idempotency';
 import { NoopStaffCallPublisher, StaffCallPublisher, publishCommittedStaffCall, type StaffCallOccurrence } from '../staff-notifications/staff-call-publisher';
 
@@ -105,14 +106,15 @@ export class StaffEntryCallService {
         if (target.status !== 'pending') refuse('ENTRY_CALL_NOT_PENDING');
         call = target;
         ensure(people.some(p => p.id === call.participationId));
-        if (action === 'confirm') {
-          const clock = (await tx.execute<{ at: string }>(sql`SELECT clock_timestamp() AS at`)).rows[0];
-          const availability = await this.events.evaluateEventAvailabilityById(input.eventId,new Date(clock.at),tx);
-          if (!availability.eventExists || !availability.eventAcceptingNewEntries) refuse('EVENT_ENTRY_UNAVAILABLE');
-        }
       }
       let resolvedAt: string | null = null, requeued = false;
       const before = people.find(p => p.id === call.participationId)!;
+      if (action === 'confirm') {
+        await lockProfilesForEntry(tx, [before.recipientUserId]);
+        const clock = (await tx.execute<{ at: string }>(sql`SELECT clock_timestamp() AS at`)).rows[0];
+        const availability = await this.events.evaluateEventAvailabilityById(input.eventId,new Date(clock.at),tx);
+        if (!availability.eventExists || !availability.eventAcceptingNewEntries) refuse('EVENT_ENTRY_UNAVAILABLE');
+      }
       if (action !== 'call') {
         // Uma decisão temporal em SQL após todos os locks; nenhuma margem residual admite ingresso.
         const resolution = (await tx.execute<{ at: string; requeue: boolean; order: string | null }>(sql`
@@ -146,6 +148,7 @@ export class StaffEntryCallService {
             FROM external_entry_calls c WHERE p.id=c.participation_id AND p.event_id=c.event_id
               AND c.id=${call.id} AND p.status='waiting' AND p.current_queue_entry_id IS NULL RETURNING p.id`);
           ensure(changed.rows.length === 1);
+          if (action === 'confirm') await captureDeferredEntryAgeBands(tx, [call.participationId]);
         }
       }
       const person = (await tx.execute<{ id: string; status: string; arenaEnteredAt: string | null; finishReason: string | null; externalQueueOrder: string | null }>(sql`

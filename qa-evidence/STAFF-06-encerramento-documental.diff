@@ -1,0 +1,58 @@
+﻿diff --git a/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md b/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md
+index a4b08e0..d35052f 100644
+--- a/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md
++++ b/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md
+@@ -458,3 +458,53 @@ Campanha PostgreSQL pendente de autorização própria. Em `127.0.0.1:55432/aren
+ Aplicam-se os 13 pré-requisitos da seção 5. Para validar sobre a develop integrada, conferir também que o banco dedicado corresponde à linhagem da branch até 0010, inclusive a coluna `experiences.experience_template_id` da 0009 e o esquema de matrícula TOTP da 0010. A suíte carrega `EventsModule` e `AuthModule`, embora os três casos não operem o catálogo ou a matrícula. Se schema, identidade, fixtures por ID ou snapshots de dados históricos não estiverem confirmados, interromper a campanha. A preparação de schema, quando necessária, pertence a uma operação autorizada em separado.
+ 
+ **GO para revisão e publicação manual da proposta como alteração pendente de validação. NO-GO para aprovação final da integração ou campanha PostgreSQL nesta etapa.** A revisão desta rodada foi estática. Não foram executados testes, lint, typechecks, build, migrations ou consultas a banco. A seção 12, sua evidência cumulativa, os três patches históricos e `backend/.expo/` foram preservados.
++
++## 14. Validação da develop integrada e regularização do lint
++
++O responsável executou manualmente as campanhas no terminal Windows, sem preload artificial, sobre `develop` em `b8d04bd18d196919798f7daebb35a0eb12a1b677`. A branch estava sete commits à frente de `origin/develop` (`643550c792d19917574fb2e6b8ac42da8de38d09`). A aprovação visual da organização de Eventos Staff foi informada pelo responsável.
++
++| Campanha manual sobre b8d04bd | Aprovados | Falhos | Ignorados | Cancelados | Código | Duração |
++|---|---:|---:|---:|---:|---:|---:|
++| App integrado focado | 253 | 0 | 0 | 0 | 0 | Não informada |
++| Backend integrado focado | 167 | 0 | 0 | 0 | 0 | Não informada |
++| Typecheck de produção | — | — | — | — | 0 | 6.666 ms |
++| Typecheck de testes | — | — | — | — | 0 | 11.524 ms |
++| Build local | — | — | — | — | 0 | 10.025 ms |
++| Lint antes da regularização | — | — | — | — | 1 | 8.339 ms |
++
++As duas campanhas manuais somam 420 testes distintos nessa árvore. O lint manual encontrou sete erros e zero avisos, todos em trechos presentes na base administrativa `643550c`, conforme auditoria independente informada pelo responsável. A correção anterior de `rollbackLocker` eliminou o apontamento original de `preserve-caught-error`. Os resultados históricos da seção 12 pertencem a outra árvore.
++
++Nesta rodada foram corrigidos os sete apontamentos sem alteração de regras de negócio. A projeção de experiência omite `templateId` físico nulo por cópia, preservando o objeto de entrada. As validações de modelos inspecionam pontos de código para manter os mesmos limites e recusas de controle e surrogate isolado. A proteção CSV conserva os prefixos ASCII e fullwidth após espaços, controles e invisíveis, além de proteger qualquer célula iniciada por tabulação, CR ou LF. O `AggregateError` da limpeza ADMIN-08 conserva as duas exceções e recebe a falha de rollback em `cause`. O helper de transação propaga o resultado ou os erros depois de liberar o cliente, preservando ordem e identidade de falha única.
++
++O Codex executou nesta árvore modificada `npm.cmd run lint`, `tsc.cmd --project tsconfig.json --noEmit --incremental false` e `npm.cmd run typecheck:test`. Os três comandos terminaram com código 0. Os tempos observados foram cerca de 8,6 s, 7,0 s e 10,2 s, respectivamente. Foram preparados testes focados adicionais para Unicode, CSV e transações. Eles ainda não foram executados. `os.userInfo()` falhou no ambiente Codex no preflight da campanha anterior e nenhum preload foi usado nesta rodada.
++
++As suítes diretamente afetadas para execução manual são `backend/test/unit/admin-configuration.test.ts`, `admin-experience-templates.test.ts`, `admin-general-bi.test.ts` e `fixture-lock-transaction.test.ts`. `admin-general-bi.test.ts` cobre a exportação CSV. Executá-las com o ambiente sintético isolado da seção 10.2, após confirmar `os.userInfo()` no terminal do responsável. Registrar contagens, skips e duração. O build de b8d04bd foi aprovado manualmente antes destas alterações de lint e permanece pendente de execução na nova árvore se exigido como gate de publicação.
++
++Relatórios TAP brutos locais ficam fora do Git. A evidência desta campanha está em [STAFF-06-validacao-integrada.md](../qa-evidence/STAFF-06-validacao-integrada.md). A regularização possui [patch incremental próprio](../qa-evidence/STAFF-06-lint-regularizacao.diff). Os patches históricos da STAFF-06 não foram modificados.
++
++**GO para validação focada da regularização. NO-GO para publicação da develop até os testes focados e o gate de build exigido pelo responsável serem comprovados na árvore corrigida.** PostgreSQL e homologação física permanecem campanhas separadas.
++
++## 15. Encerramento documental da STAFF-06
++
++O responsável informou validação manual no HEAD `b8d04bd18d196919798f7daebb35a0eb12a1b677`, branch `develop`, sete commits à frente da referência `origin/develop` `643550c792d19917574fb2e6b8ac42da8de38d09`. App integrado: 253 aprovados, zero falhas, skips, cancelamentos e todo, TAP 105599.3848 ms, exit 0. Backend integrado: 167 aprovados, zero falhas, skips, cancelamentos e todo, TAP 4324.4225 ms, duração externa 4563 ms, exit 0. `os.userInfo()` funcionou, porta 55439 livre, sem preload, ambiente restaurado. Typecheck produção exit 0 em 6666 ms, typecheck testes exit 0 em 11524 ms, build exit 0 em 10025 ms. Lint pré-regularização exit 1 em 8339 ms, sete erros e zero avisos, todos preexistentes à integração Staff.
++
++Após a regularização, o responsável informou cinco suítes focadas, `admin-configuration.test.ts`, `admin-experience-templates.test.ts`, `admin-general-bi.test.ts`, `admin-general-bi-http.test.ts` e `fixture-lock-transaction.test.ts`, com 166 aprovados, zero falhas, skips, cancelamentos e todo, TAP 3346.9371 ms, externo 3612 ms, exit 0, sem preload e em ambiente sintético isolado. Build final exit 0 em 9050 ms. Lint, ambos typechecks, diff check e aplicação reversa do patch passaram, sem duração informada nesta execução.
++
++O responsável informou HOMOL-02 PostgreSQL aprovada em PostgreSQL 18.6, host 127.0.0.1, porta 55432, banco `arenago_events_test`, role `arenago` sem privilégios elevados. Migration 0010 autorizada explicitamente e aplicada pelo migrador oficial. Dez migrations registradas. Hash 0010 `03c358110a3233ef2006aa0faa27b47916ae2c7b646ce9bc3fc800a0e3b61afd`. Backup custom anterior à 0010: `arenago_events_test-pre-0010-20261204-162813.dump`, SHA-256 `5322c5e8db314ad28263455cd5e1efb1277c69d28eee9d3039ddf4796fc9e54c`. Catálogo validado, restauração completa não testada. Os três casos PostgreSQL passaram, zero falhas, skips, cancelamentos e todo, TAP 4832.2537 ms, externo 5067 ms, exit 0. Comparação de 28 tabelas public/drizzle não encontrou divergência de contagens e hashes agregados de registros. Não cobre sequências ou todos objetos internos.
++
++As campanhas totalizam 589 aprovações de execução, com sobreposição entre suítes, sem afirmar 589 casos distintos e sem atribuí-los a um único snapshot.
++
++| Cenário | Estado e limite |
++|---|---|
++| App integrado | 253/253 manual no HEAD b8d04bd |
++| Backend integrado | 167/167 manual no HEAD b8d04bd |
++| Regressões focadas da regularização | 166/166 manuais após correção |
++| Lint, typechecks e builds | Exit 0 conforme registros manuais e checks reportados pelo executor |
++| HOMOL-02 e descoberta PostgreSQL | 3/3 manuais, banco dedicado arenago_events_test |
++| Organização visual Eventos Staff | Aprovada no emulador pelo responsável |
++| effectiveClosedAt não nulo | Cobertura pendente. A descoberta atual confirma nulo em evento ativo |
++| Backup | Listagem de catálogo aprovada, restore completo pendente |
++| App instalável com API HTTPS | Homologação física pendente |
++| PARTICIPANTE-02 e push Heliom | Fora da conclusão STAFF-06 |
++
++**GO para encerramento técnico automatizado STAFF-06 e publicação manual das alterações documentadas. NO-GO para declarar prontidão de produção.** A lista de publicação exclui `staff06-app-integrado.tap`, `backend/.expo/`, backups, credenciais e custódias privadas. Os patches históricos são preservados.

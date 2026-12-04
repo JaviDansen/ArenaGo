@@ -15,7 +15,7 @@ const ROLE = 'arenago_staff_homolog_geral';
 const EXPECTED_TAGS = [
   '0001_identity_profile', '0002_events_base', '0003_credentials_roles',
   '0004_event_operations', '0005_idempotency', '0006_admin_2fa_login',
-  '0007_staff_idempotency_preparation', '0008_external_entry_calls',
+  '0007_staff_idempotency_preparation', '0008_external_entry_calls', '0009_experience_templates',
 ];
 const ACCOUNTS = [
   { name: 'Homologacao Admin', email: 'staff-homolog-admin@arenago.invalid' },
@@ -90,14 +90,17 @@ function validateLaunch(env, args, stdinIsTTY, stdoutIsTTY) {
 function expectedMigrations() {
   const folder = path.resolve(__dirname, '../drizzle');
   const journal = JSON.parse(readFileSync(path.join(folder, 'meta/_journal.json'), 'utf8'));
+  const checkoutTags = [...EXPECTED_TAGS, '0010_admin_totp_enrollment'];
   if (journal.version !== '7' || journal.dialect !== 'postgresql' || !Array.isArray(journal.entries)
-      || journal.entries.length !== EXPECTED_TAGS.length) throw new Error('Journal incompatível.');
-  return journal.entries.map((entry, index) => {
-    if (entry.idx !== index || entry.tag !== EXPECTED_TAGS[index] || !Number.isSafeInteger(entry.when)
+      || journal.entries.length !== checkoutTags.length) throw new Error('Journal incompatível.');
+  const migrations = journal.entries.map((entry, index) => {
+    if (entry.idx !== index || entry.tag !== checkoutTags[index] || !Number.isSafeInteger(entry.when)
         || (index > 0 && entry.when <= journal.entries[index - 1].when)) throw new Error('Journal incompatível.');
     const sql = readFileSync(path.join(folder, `${entry.tag}.sql`), 'utf8');
     return { when: String(entry.when), hash: createHash('sha256').update(sql).digest('hex') };
   });
+  if (migrations[9].when !== '1796385600000' || migrations[9].hash !== '3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f') throw new Error('Unapproved migration suffix.');
+  return migrations.slice(0, EXPECTED_TAGS.length);
 }
 
 async function question(prompt, hidden = false) {

@@ -35,6 +35,7 @@ export interface AuthSessionResponseDto {
 export interface AdminTwoFactorChallengeResponseDto {
   requires2FA: true;
   isTotpConfigured: boolean;
+  twoFactorFlow: "verify" | "bootstrap" | "enrollment";
   tempToken: string;
   message: string;
 }

@@ -238,6 +238,130 @@ async function enqueueWaitingExternalParticipant(eventId: string, externalOrder:
   return { userId, participationId };
 }
 
+for (const path of ["confirm", "batch"] as const) {
+  for (const editFirst of [true, false]) {
+    test(`ADMIN-11.G-R3 STAFF-05: ${path}, ${editFirst ? "edição antes da entrada" : "edição depois da entrada"}`, skipOption, async () => {
+      const { EventsService } = await import("../../src/events/events.service");
+      const { StaffEntryCallService } = await import("../../src/participations/staff-entry-call.service");
+      const { StaffEntryService } = await import("../../src/participations/staff-entry.service");
+      const { ParticipationsService } = await import("../../src/participations/participations.service");
+      const eventId = await createSyntheticEvent({ externalQueueEnabled: true, withExternalCalls: true });
+      const staff = await createSyntheticUser(true);
+      await grantStaff(staff.userId, eventId);
+      await createExperienceWithStations(eventId, 1);
+      const target = await enqueueWaitingExternalParticipant(eventId, 1);
+      const other = path === "batch" ? await enqueueWaitingExternalParticipant(eventId, 2) : undefined;
+      const versionId = randomUUID();
+      await fixturePool.query(
+        "INSERT INTO questionnaire_versions(id,version,definition,created_at) VALUES($1,$2,'{}',clock_timestamp())",
+        [versionId, `gr3-${versionId}`],
+      );
+      for (const person of other ? [target, other] : [target]) {
+        await fixturePool.query(`INSERT INTO profiles(user_id,birth_date,gender,education,market_knowledge,market_interest,
+          questionnaire_version_id,completed_at,created_at,updated_at)
+          VALUES($1,(CURRENT_DATE-interval '10 years')::date,'Masculino','Superior','Conheço um pouco.','Sim, tenho interesse.',
+            $2,clock_timestamp(),clock_timestamp(),clock_timestamp())`, [person.userId, versionId]);
+        await fixturePool.query(`INSERT INTO participation_profile_snapshots(participation_id,questionnaire_version_id,
+          answers,games_snapshot,captured_at,age_band_at_event)
+          VALUES($1,$2,'{"schemaVersion":1}','[]',clock_timestamp(),$3)`,
+        [person.participationId, versionId, person === other ? "25_34" : null]);
+      }
+      const base = { ...staff, eventId, expiresAt };
+      // A mesma preparação cria a chamada a confirmar ou a cancelar na liberação em lote.
+      const called = await new StaffEntryCallService(dbA, new EventsService(dbA))
+        .execute("call", { ...base, idempotencyKey: randomUUID() });
+      const request = { ...base, idempotencyKey: randomUUID() };
+      const run = (db: Database) => {
+        const events = new EventsService(db);
+        return path === "confirm"
+          ? new StaffEntryCallService(db, events).execute("confirm", { ...request, callId: called.call.id })
+          : new StaffEntryService(db, events, new ParticipationsService(db, events)).setEnabled({ ...request, enabled: false });
+      };
+      const editClient = await poolB.connect();
+      let entryClient: PoolClient | undefined;
+      let pendingEntry: ReturnType<typeof capture<unknown>> | undefined;
+      let pendingEdit: ReturnType<typeof capture<unknown>> | undefined;
+      let resumeCommit!: () => void;
+      const canCommit = new Promise<void>(resolve => { resumeCommit = resolve; });
+      const errors: unknown[] = [];
+      try {
+        entryClient = await poolA.connect();
+        const entryPid = (await entryClient.query<{pid:number}>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+        const editPid = (await editClient.query<{pid:number}>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+        const entryDb = drizzle(entryClient, { schema });
+        const lockEdit = () => editClient.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [target.userId]);
+        const writeEdit = () => editClient.query(`UPDATE profiles SET birth_date=(CURRENT_DATE-interval '40 years')::date,
+          updated_at=clock_timestamp() WHERE user_id=$1`, [target.userId]);
+        await editClient.query("BEGIN");
+        if (editFirst) {
+          // Reproduz a ordem users FOR UPDATE → profiles do questionário.
+          await lockEdit();
+          pendingEntry = capture<unknown>(run(entryDb));
+          await waitForBlocking(entryPid, editPid);
+          await writeEdit();
+          await editClient.query("COMMIT");
+        } else {
+          let entryWritten!: () => void;
+          const readyToCommit = new Promise<void>(resolve => { entryWritten = resolve; });
+          const transact = entryDb.transaction.bind(entryDb);
+          entryDb.transaction = (callback, config) => transact(async tx => {
+            const result = await callback(tx);
+            entryWritten();
+            await canCommit;
+            return result;
+          }, config);
+          pendingEntry = capture<unknown>(run(entryDb));
+          await Promise.race([readyToCommit, pendingEntry.then(result => {
+            if (!result.ok) throw result.error;
+            assert.fail("A entrada deve aguardar a liberação do COMMIT.");
+          })]);
+          pendingEdit = capture<unknown>((async () => {
+            await lockEdit();
+            await writeEdit();
+            await editClient.query("COMMIT");
+          })());
+          await waitForBlocking(editPid, entryPid);
+          resumeCommit();
+          const edit = await pendingEdit;
+          if (!edit.ok) throw edit.error;
+        }
+        const entry = await pendingEntry;
+        if (!entry.ok) throw entry.error;
+        const readSnapshot = async () => (await fixturePool.query(`SELECT to_jsonb(s) AS snapshot,
+          p.status, p.arena_entered_at IS NOT NULL AS entered,
+          p.arena_entered_at >= pr.updated_at AS edited_first
+          FROM participations p JOIN participation_profile_snapshots s ON s.participation_id=p.id
+          JOIN profiles pr ON pr.user_id=p.user_id WHERE p.id=$1`, [target.participationId])).rows[0];
+        const persisted = await readSnapshot();
+        assert.equal(persisted.status, "active");
+        assert.equal(persisted.entered, true);
+        assert.equal(persisted.edited_first, editFirst);
+        assert.equal(persisted.snapshot.age_band_at_event, editFirst ? "35_plus" : "under_18");
+        assert.deepEqual(await run(dbA), entry.value);
+        assert.deepEqual(await readSnapshot(), persisted);
+        if (other) {
+          const untouched = await fixturePool.query(`SELECT p.status,s.age_band_at_event FROM participations p
+            JOIN participation_profile_snapshots s ON s.participation_id=p.id WHERE p.id=$1`, [other.participationId]);
+          assert.deepEqual(untouched.rows, [{ status: "active", age_band_at_event: "25_34" }]);
+        }
+      } catch (error) {
+        errors.push(error);
+      } finally {
+        resumeCommit();
+        // Se a edição aguarda a entrada, deixa a operação terminar antes de emitir outro comando no cliente.
+        const edit = await pendingEdit;
+        if (edit && !edit.ok && !errors.includes(edit.error)) errors.push(edit.error);
+        try { await editClient.query("ROLLBACK"); } catch (error) { errors.push(error); }
+        const entry = await pendingEntry;
+        if (entry && !entry.ok && !errors.includes(entry.error)) errors.push(entry.error);
+        entryClient?.release();
+        editClient.release();
+      }
+      if (errors.length) throw new AggregateError(errors, "Falha na captura serializada da faixa etária.");
+    });
+  }
+}
+
 test("STAFF-05 PG 1: duas estações chamam simultaneamente com 2 aguardando e com apenas 1 aguardando (FIFO estrito)", skipOption, async () => {
   const { CallNextService } = await import("../../src/events/call-next.service");
   const { CompleteService } = await import("../../src/events/complete.service");

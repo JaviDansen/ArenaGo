@@ -15,8 +15,11 @@ interface AccessRow extends Record<string, unknown> {
 interface StaffEventRow extends Record<string, unknown> {
   id: string;
   name: string;
+  timezone: string;
   status: "scheduled" | "open" | "closing" | "closed";
   effectivePhase: "scheduled" | "open" | "closing" | "closed" | "not_ready";
+  startsAt: string;
+  effectiveClosedAt: string | null;
 }
 interface StaffExperienceRow extends Record<string, unknown> {
   id: string;
@@ -56,7 +59,8 @@ export class StaffQueriesService {
   /** Lista apenas eventos com concessão Staff vigente para a conta da sessão. */
   async listEvents(staffUserId: string): Promise<StaffEventRow[]> {
     const result = await this.database.execute<StaffEventRow>(sql`
-      SELECT p.id, p.name, p."statusStored" AS status, p."effectivePhase"
+      SELECT p.id, p.name, p.timezone, p."statusStored" AS status, p."effectivePhase",
+        p."startsAt", p."effectiveClosedAt"
       FROM (${configurationProjection(sql`EXISTS (
         SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
         WHERE u.id=${staffUserId} AND u.is_active=true AND u.email_verified_at IS NOT NULL
@@ -64,7 +68,9 @@ export class StaffQueriesService {
       )`)}) p
       ORDER BY p.name, p.id
     `);
-    return result.rows.map(({ id, name, status, effectivePhase }) => ({ id, name, status, effectivePhase }));
+    return result.rows.map(({ id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt }) => ({
+      id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt,
+    }));
   }
 
   private async authorize(tx: DatabaseExecutor, staffUserId: string, eventId: string) {

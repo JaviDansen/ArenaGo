@@ -1,4 +1,5 @@
 import { devNull } from "node:os";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool } from "pg";
@@ -13,10 +14,15 @@ const fixtureTables = [
   "participations", "participation_profile_snapshots", "queue_entries", "service_sessions",
   "external_entry_calls", "evaluations", "audit_logs", "idempotency_operations",
 ];
-const requiredTables = [...fixtureTables, "questionnaire_versions", "games", "staff_idempotency_epochs"];
+const requiredTables = [...fixtureTables, "questionnaire_versions", "games", "staff_idempotency_epochs", "experience_templates"];
+const expectedTags = [
+  "0001_identity_profile", "0002_events_base", "0003_credentials_roles",
+  "0004_event_operations", "0005_idempotency", "0006_admin_2fa_login",
+  "0007_staff_idempotency_preparation", "0008_external_entry_calls", "0009_experience_templates",
+];
 
 interface PreflightClient {
-  query(statement: string): Promise<{ rows: Record<string, unknown>[] }>;
+  query(statement: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
   release(): void;
 }
 
@@ -24,6 +30,8 @@ interface PreflightPool {
   connect(): Promise<PreflightClient>;
   end(): Promise<void>;
 }
+
+type InspectBaseline = (client: Pick<PreflightClient, "query">) => Promise<void>;
 
 function blocked(reason: string) {
   return new Error(`[SEGURANÇA BLOQUEADA] ${reason}`);
@@ -68,13 +76,23 @@ async function query(client: PreflightClient, statement: string, phase: string) 
   }
 }
 
-function checkoutMigrations() {
+export function checkoutMigrations() {
   try {
-    const migrations = readMigrationFiles({ migrationsFolder: resolve(__dirname, "../../drizzle") });
-    if (migrations.length !== 8) throw new Error();
-    return migrations;
+    const migrationsFolder = resolve(__dirname, "../../drizzle");
+    const journal = JSON.parse(readFileSync(resolve(migrationsFolder, "meta/_journal.json"), "utf8"));
+    const checkoutTags = [...expectedTags, "0010_admin_totp_enrollment"];
+    if (journal.version !== "7" || journal.dialect !== "postgresql" || !Array.isArray(journal.entries) || journal.entries.length !== checkoutTags.length ||
+        journal.entries.some((entry: { tag: string; idx: number; when: number }, idx: number) =>
+          entry.tag !== checkoutTags[idx] || entry.idx !== idx || !Number.isSafeInteger(entry.when) ||
+          (idx > 0 && entry.when <= journal.entries[idx - 1].when))) {
+      throw new Error();
+    }
+    const migrations = readMigrationFiles({ migrationsFolder });
+    if (migrations.length !== checkoutTags.length || migrations[9].folderMillis !== 1796385600000 || migrations[9].hash !== "3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f") throw new Error();
+    // A campanha mantém o histórico físico exato 0001–0009; não aplica a 0010.
+    return migrations.slice(0, expectedTags.length);
   } catch {
-    throw blocked("O checkout deve conter as oito migrations da campanha, de 0001 a 0008.");
+    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e o sufixo aprovado 0010.");
   }
 }
 
@@ -115,7 +133,7 @@ async function verify(client: PreflightClient, role: string, expected: ReturnTyp
   if (initial?.occupied !== false) throw blocked("Há dados operacionais preexistentes nas tabelas de fixtures.");
 }
 
-async function preflight(pool: PreflightPool, role: string, expected: ReturnType<typeof checkoutMigrations>) {
+async function preflight(pool: PreflightPool, role: string, expected: ReturnType<typeof checkoutMigrations>, inspect?: InspectBaseline) {
   const errors: unknown[] = [];
   try {
     let client: PreflightClient;
@@ -128,6 +146,7 @@ async function preflight(pool: PreflightPool, role: string, expected: ReturnType
       await query(client, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", "abertura da transa??o somente leitura");
       try {
         await verify(client, role, expected);
+        await inspect?.(client);
       } catch (error) {
         errors.push(error);
       } finally {
@@ -166,6 +185,7 @@ export function adminEventOperationsTestHooks(
     connectionString, ssl: false, max: 1, connectionTimeoutMillis: 2000, statement_timeout: 5000,
   }),
   env: NodeJS.ProcessEnv = process.env,
+  inspect?: InspectBaseline,
 ) {
   let authorized = false;
   return {
@@ -178,7 +198,7 @@ export function adminEventOperationsTestHooks(
       } catch {
         throw blocked("Não foi possível preparar o pool de pré-verificação.");
       }
-      await preflight(pool, role, migrations);
+      await preflight(pool, role, migrations, inspect);
       if (declaredTarget(env).connectionString !== connectionString) {
         throw blocked("O destino declarado mudou durante a pré-verificação.");
       }

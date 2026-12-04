@@ -24,8 +24,8 @@ test("fixture exige test, --execute, terminal e ausência de redirecionadores", 
 
 test("verificação de destino e migrations usa somente consultas e falha fechada", async () => {
   const migrations = fixture.expectedMigrations();
-  assert.equal(migrations.length, 8);
-  assert.equal(fixture.EXPECTED_TAGS[7], "0008_external_entry_calls");
+  assert.equal(migrations.length, 9);
+  assert.deepEqual(fixture.EXPECTED_TAGS.slice(-2), ["0008_external_entry_calls", "0009_experience_templates"]);
   assert.ok(migrations.every((entry: { hash: string; when: string }) => /^[0-9a-f]{64}$/.test(entry.hash) && /^\d+$/.test(entry.when)));
   const identity = { db: fixture.DATABASE, host: "127.0.0.1", port: 55432, recovery: false,
     db_role: fixture.ROLE, session_role: fixture.ROLE };
@@ -45,6 +45,10 @@ test("verificação de destino e migrations usa somente consultas e falha fechad
   await fixture.verifyDatabase(client, migrations);
   assert.ok(calls.every(sql => /^\s*SELECT\b/i.test(sql)));
   assert.ok(calls.some(sql => sql.includes("public.external_entry_calls")));
+  // A physical suffix is not silently accepted by this nine-migration campaign.
+  applied.push({ hash: '3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f', at: '1796385600000' });
+  await assert.rejects(fixture.verifyDatabase(client, migrations));
+  applied.pop();
   identity.db = "arenago_events_test";
   await assert.rejects(fixture.verifyDatabase(client, migrations));
   identity.db = fixture.DATABASE;
@@ -62,7 +66,7 @@ test("verificação de destino e migrations usa somente consultas e falha fechad
   applied[7].at = migrations[7].when;
   applied.pop();
   await assert.rejects(fixture.verifyDatabase(client, migrations));
-  applied.push({ hash: migrations[7].hash, at: migrations[7].when });
+  applied.push({ hash: migrations[8].hash, at: migrations[8].when });
   controls.trigger_ok = false;
   await assert.rejects(fixture.verifyDatabase(client, migrations));
   controls.trigger_ok = true;

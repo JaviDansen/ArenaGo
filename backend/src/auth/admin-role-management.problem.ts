@@ -34,6 +34,7 @@ const errors: Record<AdminRoleManagementFailure, [number, string]> = {
 export async function executeAdminRoleManagement<T>(action: () => Promise<T>): Promise<T> {
   try { return await action(); }
   catch (error) {
+    if (error instanceof ProblemException) throw error;
     if (error instanceof AdminRoleManagementError) {
       const [status, code] = errors[error.kind];
       throw new ProblemException({ status, code, typeSlug: code.toLowerCase().replaceAll("_", "-"),

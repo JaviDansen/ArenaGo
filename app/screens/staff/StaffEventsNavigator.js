@@ -4,7 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../../context/AuthContext';
-import { createStaffEventsStore } from '../../services/staffEventsService';
+import { createStaffEventsStore, groupStaffEvents, staffEventPhase } from '../../services/staffEventsService';
 import { createStaffDashboardStore, staffExperienceCatalogSignature } from '../../services/staffDashboardService';
 import StaffEntryControlRealScreen from './StaffEntryControlRealScreen';
 import StaffStationOperationalScreen from './StaffStationOperationalScreen';
@@ -25,8 +25,8 @@ const STATUS_LABELS = {
 
 const phaseLabel = (event) => STATUS_LABELS[event?.effectivePhase] ?? 'Situação indisponível';
 
-function getPhaseMeta(event) {
-  switch (event?.effectivePhase) {
+function getPhaseMeta(phase) {
+  switch (phase) {
     case 'open':
       return { tone: 'success', operationalText: 'Disponível para operar' };
     case 'scheduled':
@@ -245,6 +245,7 @@ function StaffEventsProvider({ children }) {
 
   const current = store.isCurrent(snapshot.identity);
   const value = {
+    identityKey: identity ? JSON.stringify([userId, epoch, revision]) : null,
     status: current ? snapshot.status : 'loading',
     events: current ? snapshot.events : [],
     selected: current ? snapshot.selected : null,
@@ -301,8 +302,6 @@ function StaffEventsScreen({ navigation }) {
         </Text>
       </View>
 
-      <Text style={styles.sectionLabel}>SEUS EVENTOS</Text>
-
       {staff.status === 'loading' && (
         <View accessibilityRole="progressbar" style={styles.stateCard}>
           <ActivityIndicator color={c.accent} />
@@ -327,48 +326,14 @@ function StaffEventsScreen({ navigation }) {
         </View>
       )}
 
-      {staff.status === 'ready' && staff.events.length === 0 && (
-        <View style={styles.emptyCard}>
-          <Text style={styles.cardTitle}>Nenhum evento autorizado</Text>
-          <Text style={styles.message}>Nenhum evento autorizado para esta conta.</Text>
-        </View>
-      )}
-
-      {staff.status === 'ready' && staff.events.map((event) => {
-        const meta = getPhaseMeta(event);
-        return (
-          <Pressable
-            key={event.id}
-            accessibilityRole="button"
-            accessibilityLabel={`Selecionar evento ${event.name}`}
-            style={({ pressed }) => [styles.listCard, live.row, pressed && styles.pressed]}
-            onPress={() => {
-              if (staff.select(event.id)) navigation.navigate('StaffEventHome');
-            }}
-          >
-            <AdminIconTile name="calendar" />
-            <View style={styles.cardBody}>
-              <Text style={styles.eventName}>{event.name}</Text>
-              {Number.isSafeInteger(event.stationCount) && (
-                <Text style={styles.cardSubtitle}>
-                  {event.stationCount} {event.stationCount === 1 ? 'Estação' : 'Estações'}
-                </Text>
-              )}
-              {typeof event.periodLabel === 'string' && event.periodLabel.trim() ? (
-                <Text style={styles.cardSubtitle}>{event.periodLabel}</Text>
-              ) : null}
-              {typeof event.location === 'string' && event.location.trim() ? (
-                <Text style={styles.cardSubtitle}>{event.location}</Text>
-              ) : null}
-              <View style={styles.eventMetaRow}>
-                <StatusPill label={phaseLabel(event)} tone={meta.tone} uppercase />
-                <Text style={styles.eventStatusText}>{meta.operationalText}</Text>
-              </View>
-            </View>
-            <AdminIcon name="chevron" color={c.muted} size={18} />
-          </Pressable>
-        );
-      })}
+      <StaffEventLists
+        key={staff.accessLocked ? null : staff.identityKey}
+        ready={staff.status === 'ready'}
+        events={staff.events}
+        openEvent={(eventId) => {
+          if (staff.select(eventId)) navigation.navigate('StaffEventHome');
+        }}
+      />
 
       <Text style={styles.helperNote}>
         Aqui aparecem somente eventos em que sua conta possui autorização Staff.
@@ -383,6 +348,87 @@ function StaffEventsScreen({ navigation }) {
         onPress={() => { void staff.refresh(); }}
       />
     </StaffLiveScreen>
+  );
+}
+
+function StaffEventLists({ ready, events, openEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!ready) return null;
+
+  const { active, closed } = groupStaffEvents(events);
+  const toggleLabel = expanded ? 'Ver menos' : 'Ver mais';
+  const renderEvent = (event) => {
+    const phase = staffEventPhase(event);
+    const meta = getPhaseMeta(phase);
+    return (
+      <Pressable
+        key={event.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Selecionar evento ${event.name}`}
+        style={({ pressed }) => [styles.listCard, live.row, pressed && styles.pressed]}
+        onPress={() => openEvent(event.id)}
+      >
+        <AdminIconTile name="calendar" />
+        <View style={styles.cardBody}>
+          <Text style={styles.eventName}>{event.name}</Text>
+          {Number.isSafeInteger(event.stationCount) && (
+            <Text style={styles.cardSubtitle}>
+              {event.stationCount} {event.stationCount === 1 ? 'Estação' : 'Estações'}
+            </Text>
+          )}
+          {typeof event.periodLabel === 'string' && event.periodLabel.trim() ? (
+            <Text style={styles.cardSubtitle}>{event.periodLabel}</Text>
+          ) : null}
+          {typeof event.location === 'string' && event.location.trim() ? (
+            <Text style={styles.cardSubtitle}>{event.location}</Text>
+          ) : null}
+          <View style={styles.eventMetaRow}>
+            <StatusPill label={STATUS_LABELS[phase]} tone={meta.tone} uppercase />
+            <Text style={styles.eventStatusText}>{meta.operationalText}</Text>
+          </View>
+        </View>
+        <AdminIcon name="chevron" color={c.muted} size={18} />
+      </Pressable>
+    );
+  };
+
+  return (
+    <>
+      <Text style={styles.sectionLabel} accessibilityRole="header">EVENTOS ATIVOS</Text>
+      {active.length ? active.map(renderEvent) : (
+        <View style={styles.emptyCard}>
+          <Text style={styles.message}>Nenhum evento ativo no momento.</Text>
+          {closed.length === 0 && (
+            <>
+              <Text style={styles.cardTitle}>Nenhum evento autorizado</Text>
+              <Text style={styles.message}>Nenhum evento autorizado para esta conta.</Text>
+            </>
+          )}
+        </View>
+      )}
+      {closed.length > 0 && (
+        <>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionLabel} accessibilityRole="header">EVENTOS ENCERRADOS</Text>
+            {closed.length > 1 && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={toggleLabel}
+                accessibilityState={{ expanded }}
+                style={({ pressed }) => [styles.historyToggle, pressed && styles.pressed]}
+                onPress={() => setExpanded(value => !value)}
+              >
+                <Text style={styles.sectionCount}>{toggleLabel}</Text>
+                <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
+                  <AdminIcon name="chevron" color={c.muted} size={18} />
+                </View>
+              </Pressable>
+            )}
+          </View>
+          {(expanded ? closed : closed.slice(0, 1)).map(renderEvent)}
+        </>
+      )}
+    </>
   );
 }
 
@@ -722,7 +768,7 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
     );
   };
 
-  const eventMeta = getPhaseMeta(event);
+  const eventMeta = getPhaseMeta(event?.effectivePhase);
   const entrySummary = describeEntrySummary(snapshot);
   const availableStationsCount = snapshot.stations.filter((item) => item.availability === 'available').length;
   const pendingStationsCount = snapshot.stations.filter((item) => Boolean(item.pendingServiceSessionId)).length;
@@ -1090,6 +1136,7 @@ const styles = StyleSheet.create({
   sectionLabel: { color: c.muted, fontSize: 12, fontWeight: '700', letterSpacing: 1.6, marginTop: 8 },
   sectionHeaderRow: { ...live.row, flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 4 },
   sectionCount: { color: c.muted, fontSize: 13, fontWeight: '600' },
+  historyToggle: { ...live.row, gap: 4, minHeight: 44, paddingHorizontal: 4 },
   listCard: { ...live.card, marginTop: 0, minHeight: 64 },
   operationCard: { ...live.card, marginTop: 0, minHeight: 64, paddingVertical: 12 },
   operationRow: { ...live.row, gap: 10 },
