@@ -83,6 +83,7 @@ export function AuthProvider({
     register: manager.register,
     login: manager.login,
     verifyAdminTwoFactor: manager.verifyAdminTwoFactor,
+    enrollAdminTwoFactor: manager.enrollAdminTwoFactor,
     cancelAdminTwoFactor: manager.cancelAdminTwoFactor,
     logout: manager.logout,
     refreshSession: manager.refreshSession,
@@ -94,6 +95,7 @@ export function AuthProvider({
     httpClient: manager.client,
     getAdminStaffSession: createBinding => getAdminSession('staff', createBinding),
     getAdminOperationSession: createBinding => getAdminSession('operation', createBinding),
+    getAdminPermissionsSession: createBinding => getAdminSession('permissions', createBinding),
   };
 
   return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;

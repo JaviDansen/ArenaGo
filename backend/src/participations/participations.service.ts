@@ -1,4 +1,4 @@
-import { ageBandAtParticipation } from './age-band';
+import { ageBandAtParticipation, captureDeferredEntryAgeBands, lockProfilesForEntry } from './age-band';
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -101,10 +101,10 @@ export class ParticipationsService {
    *
    * @remarks Operação interna para chamador confiável. A API E08.6 exige Admin/TOTP,
    * justificativa e auditoria, compondo WithTx na mesma transação; este método não expõe rota.
-   * Usa a ordem evento → participações (UUID crescente), sem travar usuários: não lê nem
-   * altera perfis. O lock exclusivo do evento serializa com E03 e demais alternâncias.
+   * Usa a ordem evento → participações (UUID crescente) → autorização/reserva do chamador
+   * → usuários liberados (FOR SHARE, UUID crescente). O evento serializa com E03.
    * Repetições do estado persistido são no-op, inclusive depois do corte; mudanças reais
-   * exigem que o evento ainda aceite ingressos. Nenhum contador ou snapshot é reescrito.
+   * exigem que o evento ainda aceite ingressos. Na liberação, só faixas nulas são completadas.
    */
   async setExternalQueueEnabled(
     eventId: string,
@@ -136,10 +136,8 @@ export class ParticipationsService {
         return { kind: "unchanged", eventId, externalQueueEnabled: enabled, releasedCount: 0 };
       }
 
-      if (!enabled) {
-        // Aguarda também eventuais escritores de participação antes de decidir o horário.
-        // O evento já bloqueado impede que E03 acrescente novos waiting neste intervalo.
-        await tx.select({ id: schema.participations.id })
+      // O evento bloqueado impede que E03 acrescente novos waiting neste intervalo.
+      const waiting = enabled ? [] : await tx.select({ userId: schema.participations.userId })
           .from(schema.participations)
           .where(and(
             eq(schema.participations.eventId, eventId),
@@ -147,9 +145,9 @@ export class ParticipationsService {
           ))
           .orderBy(asc(schema.participations.id))
           .for("update");
-      }
 
       await beforeDecision?.(event.externalQueueEnabled);
+      await lockProfilesForEntry(tx, waiting.map(person => person.userId));
       const clock = await tx.execute<{ decisionAtMs: number }>(
         sql`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "decisionAtMs"`,
       );
@@ -204,8 +202,10 @@ export class ParticipationsService {
           .where(and(
             eq(schema.participations.eventId, eventId),
             eq(schema.participations.status, "waiting"),
-          ));
-        releasedCount = released.rowCount ?? 0;
+          ))
+          .returning({ id: schema.participations.id });
+        releasedCount = released.length;
+        await captureDeferredEntryAgeBands(tx, released.map(row => row.id));
       }
       return { kind: "changed", eventId, externalQueueEnabled: enabled, releasedCount, changedAt };
   }
@@ -601,7 +601,7 @@ export class ParticipationsService {
           questionnaireVersionId: profile.questionnaireVersionId,
           answers,
           gamesSnapshot,
-          ageBandAtEvent: ageBandAtParticipation(profile.birthDate, decision.iso, event.timezone),
+          ageBandAtEvent: event.externalQueueEnabled ? null : ageBandAtParticipation(profile.birthDate, decision.iso, event.timezone),
           capturedAt: decisionAt,
         });
 

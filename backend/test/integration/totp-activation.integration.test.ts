@@ -102,6 +102,7 @@ beforeEach(async () => {
   assert.equal(login.status, 200);
   assert.equal(login.body.requires2FA, true);
   assert.equal(login.body.isTotpConfigured, false);
+  assert.equal(login.body.twoFactorFlow, "bootstrap");
   assert.equal(typeof login.body.tempToken, "string");
   current = { ...user, tempToken: login.body.tempToken as string };
 });
@@ -148,6 +149,7 @@ test("B2 PostgreSQL fluxo HTTP real ativa uma vez, cifra segredo e conserva aus√
   for (const sensitive of [secret, input.activationToken, input.tempToken, ...codes]) assert.equal(audit.includes(sensitive), false);
   const login = await post("/auth/login", { email: current.email, password });
   assert.equal(login.body.isTotpConfigured, true);
+  assert.equal(login.body.twoFactorFlow, "verify");
   assert.equal(login.body.requires2FA, true);
   assert.equal("accessToken" in login.body, false);
   assert.equal("refreshToken" in login.body, false);

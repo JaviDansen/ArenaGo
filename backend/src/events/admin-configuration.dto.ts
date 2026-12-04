@@ -30,8 +30,13 @@ export const createEventBody=z.object({name:configurationName(180),accessCode:co
     &&Date.parse(v.operationalDeadlineAt)-Date.parse(v.officialEndsAt)<=3_600_000,"Horários inválidos.");
 export const updateEventBody=z.object({name:configurationName(180),reason}).strict();
 export const experienceBody=z.object({name:configurationName(160),reason}).strict();
+export const configurationUnicodeReason=adminExternalQueueBody.shape.reason
+  .refine(value => !/[\ud800-\udfff]/u.test(value), "Justificativa inválida.").optional();
+export const createExperienceBody=z.union([
+  experienceBody,z.object({templateId:operationUuid,reason:configurationUnicodeReason}).strict(),
+]);
 export const stationBody=z.object({label:configurationName(120),reason}).strict();
-export const configurationBodies={create_event:createEventBody,update_event:updateEventBody,create_experience:experienceBody,
+export const configurationBodies={create_event:createEventBody,update_event:updateEventBody,create_experience:createExperienceBody,
   update_experience:experienceBody,create_station:stationBody,update_station:stationBody};
 export type ConfigOperation=keyof typeof configurationBodies;
 export const configurationEventParams=z.object({eventId:operationUuid}).strict();
@@ -83,5 +88,11 @@ const checks=z.object({nameAndAccessCode:z.boolean(),validScheduleAndTimezone:z.
 export const configurationEventViewSchema=z.object({id:operationUuid,name:z.string(),accessCode:z.string(),timezone:z.string(),startsAt:precise,officialEndsAt:precise,operationalDeadlineAt:precise,
   statusStored:z.enum(['scheduled','open','closing','closed']),closureMode:z.enum(['immediate','controlled']).nullable(),closureRequestedAt:precise.nullable(),adminDeadlineAt:precise.nullable(),
   externalQueueEnabled:z.boolean(),effectivePhase,readiness:z.object({ready:z.boolean(),missing:z.array(z.string()),checks}).strict(),acceptingNewParticipations:z.boolean(),createdAt:precise,updatedAt:precise}).strict();
-export const configurationExperienceViewSchema=z.object({id:operationUuid,eventId:operationUuid,name:z.string(),queueAcceptingEntries:z.boolean(),lastQueueOrder:z.string().regex(/^(0|[1-9]\d*)$/),createdAt:precise,updatedAt:precise}).strict();
+export const configurationExperienceViewSchema=z.object({id:operationUuid,eventId:operationUuid,name:z.string(),templateId:operationUuid.optional(),queueAcceptingEntries:z.boolean(),lastQueueOrder:z.string().regex(/^(0|[1-9]\d*)$/),createdAt:precise,updatedAt:precise}).strict();
+// A physical NULL stays absent from the legacy administrative response.
+export function parseConfigurationExperienceRow(row:Record<string,unknown>|undefined){
+  if(!row||row.templateId!==null)return configurationExperienceViewSchema.parse(row);
+  const {templateId,...personalized}=row;
+  return configurationExperienceViewSchema.parse(personalized);
+}
 export const configurationStationViewSchema=z.object({id:operationUuid,experienceId:operationUuid,label:z.string(),availability:z.enum(['available','unavailable']),pendingServiceSessionId:operationUuid.nullable(),createdAt:precise,updatedAt:precise}).strict();

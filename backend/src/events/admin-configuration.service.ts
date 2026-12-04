@@ -5,7 +5,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { DRIZZLE_DATABASE } from "../database/database.module";
 import type * as schema from "../database/schema";
 import { completeIdempotencyOperationWithTx,createRequestFingerprint,reserveIdempotencyOperationWithTx,type JsonValue } from "../participations/join-idempotency";
-import { configurationBodies,configurationEventViewSchema,configurationExperienceViewSchema,configurationStationViewSchema,type ConfigOperation } from "./admin-configuration.dto";
+import { configurationBodies,configurationEventViewSchema,configurationExperienceViewSchema,configurationStationViewSchema,parseConfigurationExperienceRow,type ConfigOperation } from "./admin-configuration.dto";
 import { configurationEventView,configurationProjection,experienceSelection,stationSelection,type ConfigurationRow } from "./admin-configuration.projection";
 import { assertAdminSessionWithTx,authorizeGlobalAdminWithTx } from "./admin-operation-auth";
 import { AdminConfigurationError,failConfiguration } from "./admin-configuration.problem";
@@ -30,6 +30,7 @@ export class AdminConfigurationService {
   async mutate(input:ConfigurationInput){
     try{
       const payload=configurationBodies[input.operation].parse(input.payload),body=payload as Record<string,string|boolean|undefined>,operation=CONFIGURATION_OPERATIONS[input.operation];
+      const templateId=input.operation==='create_experience'&&'templateId' in payload?payload.templateId:undefined;
       ensure(input.idempotencyKey.trim()&&input.idempotencyKey.length<=128&&Number.isFinite(input.expiresAt.getTime()));
       const creating=input.operation.startsWith('create_'),entity=input.operation.split('_')[1],httpStatus=creating?201:200;
       return await this.database.transaction(async tx=>{
@@ -52,10 +53,12 @@ export class AdminConfigurationService {
           const result=decodeBody(input.operation,intent.resultPayload);ensure(intent.httpStatus===httpStatus);
           const resource='event'in result?result.event:'experience'in result?result.experience:result.station;
           ensure(resource&&resource.id===intent.resultReference&&(creating||resource.id===id));
-          if(result.experience)ensure(result.experience.eventId===eventId);
+          if(result.experience)ensure(result.experience.eventId===eventId&&
+            (input.operation!=='create_experience'||result.experience.templateId===templateId));
           if(result.station)ensure(result.station.experienceId===input.experienceId);
           return {kind:'replay' as const,body:result,httpStatus};
         }
+        let template:{id:string;name:string}|undefined;
         let changed=false,at:string|undefined,before:JsonValue=null;
         if(input.operation==='create_event'){
           const row=(await tx.execute<{id:string;at:string}>(sql`WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS at)
@@ -74,9 +77,20 @@ export class AdminConfigurationService {
           if(!same){
             if(creating)id=randomUUID();else before={ [entity==='station'?'label':'name']:previous!.value };
             ensure(id);
-            const rows=(await tx.execute<{ended:boolean;history:boolean;at:string;writtenId:string|null}>(configurationMutation(input.operation,eventId,id,input.experienceId,body))).rows;
+            if(templateId){
+              const model=(await tx.execute<{name:string;active:boolean}>(sql`SELECT name,archived_at IS NULL AS active
+                FROM experience_templates WHERE id=${templateId}::uuid FOR SHARE`)).rows[0];
+              await assertAdminSessionWithTx(tx,input,r=>failConfiguration(r.kind));
+              if(!model)failConfiguration('template_not_found');
+              if(!model.active)failConfiguration('template_archived');
+              template={id:templateId,name:model.name};
+            }
+            const rows=(await tx.execute<{ended:boolean;history:boolean;at:string;writtenId:string|null}>(
+              configurationMutation(input.operation,eventId,id,input.experienceId,body,template))).rows;
+            if(template)await assertAdminSessionWithTx(tx,input,r=>failConfiguration(r.kind));
             ensure(rows.length===1);const decision=rows[0];if(decision.ended)failConfiguration('event_ended');
             if(decision.history&&input.operation!=='create_station')failConfiguration('configuration_locked');
+            if(template&&decision.writtenId===null)failConfiguration('template_already_linked');
             ensure(decision.writtenId===id);at=decision.at;changed=true;
           }
         }
@@ -86,10 +100,10 @@ export class AdminConfigurationService {
         if(entity==='event'){
           const row=(await tx.execute<ConfigurationRow>(configurationProjection(sql`e.id=${eventId}::uuid`,at?sql`${at}::timestamptz`:sql`clock_timestamp()`))).rows[0];ensure(row);
           result={event:configurationEventViewSchema.parse(configurationEventView(row))};
-        }else if(entity==='experience')result={experience:configurationExperienceViewSchema.parse((await tx.execute(sql`${experienceSelection} WHERE id=${id}::uuid AND event_id=${eventId}::uuid`)).rows[0])};
+        }else if(entity==='experience')result={experience:parseConfigurationExperienceRow((await tx.execute(sql`${experienceSelection} WHERE id=${id}::uuid AND event_id=${eventId}::uuid`)).rows[0])};
         else result={station:configurationStationViewSchema.parse((await tx.execute(sql`${stationSelection} WHERE s.id=${id}::uuid AND s.experience_id=${input.experienceId}::uuid`)).rows[0])};
         if(changed){
-          const after={ [entity==='station'?'label':'name']:entity==='station'?body.label!:body.name! };
+          const after=template?{name:template.name,templateId:template.id}:{ [entity==='station'?'label':'name']:entity==='station'?body.label!:body.name! };
           ensure((await tx.execute(sql`INSERT INTO audit_logs(id,actor_user_id,event_id,origin,category,action,reason,metadata,occurred_at)
             VALUES(${randomUUID()}::uuid,${input.userId}::uuid,${eventId}::uuid,'user','event',${operation}::varchar(80),${body.reason??null}::text,
               ${JSON.stringify({objectId:id,entity,before,after})}::jsonb,${at}::timestamptz) RETURNING id`)).rows.length===1);

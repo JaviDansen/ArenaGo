@@ -79,15 +79,14 @@ export function AdminIcon({ name, color = c.accent, size = 24 }) {
 export function AdminIconTile({ name, color }) {
   return <View style={liveStyles.iconTile}><AdminIcon name={name} color={color} size={28} /></View>;
 }
-export function AdminEventActions({ onCreate }) {
+export function AdminEventActions({ onCreate, onCatalog }) {
   return <View style={liveStyles.actions}>
     <Pressable accessibilityRole="button" accessibilityLabel="Criar evento" onPress={onCreate} style={liveStyles.pendingAction}>
       <View style={liveStyles.row}><AdminIcon name="plus" /><Text style={liveStyles.actionLabel}>Criar evento</Text></View>
     </Pressable>
-    <Pressable disabled accessibilityRole="button" accessibilityLabel="Catálogo de experiências · Em implementação"
-      accessibilityState={{ disabled: true }} style={liveStyles.pendingAction}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Catálogo de experiências" onPress={onCatalog}
+      style={liveStyles.pendingAction}>
       <View style={liveStyles.row}><AdminIcon name="folder" /><Text style={liveStyles.actionLabel}>Catálogo de experiências</Text></View>
-      <Text style={liveStyles.pending}>Em breve</Text>
     </Pressable>
   </View>;
 }

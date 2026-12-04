@@ -553,6 +553,75 @@ function deferred() {
   return { promise, resolve };
 }
 
+test('ADMIN-12.B titular configura o fator, vê os códigos uma vez e retorna ao login sem sessão', async () => {
+  const activationToken = 'a'.repeat(43);
+  const secret = 'A'.repeat(32);
+  const recoveryCodes = Array.from({ length: 10 }, (_, i) => i.toString(16).padStart(32, '0'));
+  const rig = createAuthRig(async req => {
+    if (req.url.endsWith('/auth/login')) {
+      return jsonResponse(200, { ...adminChallengeBody, isTotpConfigured: false, twoFactorFlow: 'enrollment' });
+    }
+    assert.equal(req.headers.Authorization, undefined);
+    assert.equal(req.body.activationToken, activationToken);
+    assert.equal(req.body.tempToken, adminChallengeBody.tempToken);
+    if (req.url.endsWith('/enrollment/setup')) return jsonResponse(200, { secret, qrRows: Array(21).fill('1'.repeat(21)) });
+    assert.ok(req.url.endsWith('/enrollment/confirm'));
+    assert.equal(req.body.code, '123456');
+    return jsonResponse(200, { activated: true, recoveryCodes });
+  });
+  const h = createHarness('screens/auth/LoginScreen.js', { authContext: rig.manager });
+  function input(label, value) {
+    const element = h.nodes.find(node => node.type === 'TextInput' && node.props.accessibilityLabel === label);
+    assert.ok(element, label);
+    h.act(() => element.props.onChangeText(value));
+  }
+  try {
+    fillForm(h, loginInputs, { email: adminUser.email, password: 'fixture' });
+    await h.actAsync(() => h.press('Entrar na conta'));
+    assert.equal(rig.manager.getSnapshot().adminChallenge.twoFactorFlow, 'enrollment');
+    input('Autorização recebida por e-mail', activationToken);
+    await h.actAsync(() => h.press('Configurar TOTP'));
+    assert.ok(h.nodes.some(node => node.props.accessibilityLabel === 'QR Code do autenticador'));
+    assert.ok(hasText(h, 'Chave manual: ' + secret));
+    input('Código do autenticador', '123456');
+    await h.actAsync(() => h.press('Confirmar TOTP'));
+    assert.ok(recoveryCodes.every(code => hasText(h, code)));
+    assert.equal(hasText(h, 'Chave manual: ' + secret), false);
+    assert.equal(rig.manager.getSnapshot().isAuthenticated, false);
+    assert.equal(rig.manager.getAccessToken(), null);
+    assert.equal(await rig.tokenStorage.getRefreshToken(), null);
+    assert.equal(JSON.stringify(rig.manager.getSnapshot()).includes(activationToken), false);
+    assert.equal(JSON.stringify(rig.manager.getSnapshot()).includes(secret), false);
+    assert.equal(JSON.stringify(rig.manager.getSnapshot()).includes(recoveryCodes[0]), false);
+    await assert.rejects(rig.manager.enrollAdminTwoFactor(activationToken, '123456'),
+      error => error.code === 'ADMIN_2FA_CHALLENGE_EXPIRED');
+    await h.actAsync(() => h.press('Voltar ao login'));
+    assert.equal(hasText(h, recoveryCodes[0]), false);
+    assert.equal(rig.manager.getSnapshot().adminChallenge, null);
+  } finally { h.unmount(); }
+});
+
+test('ADMIN-12.B perda da resposta de confirmação invalida a tentativa de reenvio local', async () => {
+  let confirmations = 0;
+  const rig = createAuthRig(async req => {
+    if (req.url.endsWith('/auth/login')) {
+      return jsonResponse(200, { ...adminChallengeBody, isTotpConfigured: false, twoFactorFlow: 'enrollment' });
+    }
+    assert.ok(req.url.endsWith('/enrollment/confirm'));
+    confirmations++;
+    throw new TypeError('Synthetic connection loss');
+  });
+  try {
+    await rig.manager.login({ email: adminUser.email, password: 'fixture-only-password' });
+    await assert.rejects(rig.manager.enrollAdminTwoFactor('a'.repeat(43), '123456'));
+    await assert.rejects(rig.manager.enrollAdminTwoFactor('a'.repeat(43), '123456'),
+      error => error.code === 'ADMIN_2FA_CHALLENGE_EXPIRED');
+    assert.equal(confirmations, 1);
+    assert.equal(rig.manager.getSnapshot().isAuthenticated, false);
+    assert.equal(await rig.tokenStorage.getRefreshToken(), null);
+  } finally { await rig.manager.cancelAdminTwoFactor(); }
+});
+
 test('vínculo de sessão vem de /me e permanece no refresh e na restauração', async () => {
   let count = 0;
   const rig = createAuthRig(async (req) => {

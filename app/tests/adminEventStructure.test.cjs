@@ -7,8 +7,10 @@ const setup = loadModule('services/adminEventSetupService.js', () => events).exp
 const schedule = loadModule('screens/admin/adminScheduleForm.js', require).exports;
 const forms = loadModule('screens/admin/adminCreationForm.js', () => schedule).exports;
 const shared = loadModule('screens/admin/adminStructureIntents.js', () => setup).exports;
+const templateSelection = loadModule('screens/admin/adminEventTemplateSelection.js', () => events).exports;
 const { createStructureFlow } = loadModule('screens/admin/adminStructureFlow.js', name => {
   if (name === './adminStructureIntents') return shared;
+  if (name === './adminEventTemplateSelection') return templateSelection;
   if (name.endsWith('/adminEventsService')) return events;
   if (name.endsWith('/adminEventSetupService')) return setup;
   assert.equal(name, './adminCreationForm');
@@ -457,4 +459,49 @@ test('duas instâncias compartilham o envio em voo e um descarte atrasado não r
   assert.equal(h.writes.length, 2);
   first.dispose();
   second.dispose();
+});
+
+test('ADMIN-08.D estrutura repete o UUID e a chave após timeout e reconcilia pelo vínculo, mesmo com nome local diferente', async () => {
+  const h = fixture(), page = h.open(), template = { id: id(7), name: 'Nome antigo', archivedAt: null };
+  let requests = 0;
+  h.db.write = body => {
+    assert.deepEqual(copy(body), { templateId: template.id });
+    h.db.items = [{ ...group(), name: 'Nome local diferente', templateId: template.id }];
+    if (++requests === 1) throw { outcomeUnknown: true, isNetworkError: true };
+    return { experience: { ...h.db.items[0], name: 'Nome confirmado no replay' } };
+  };
+  try {
+    await page.ready();
+    const command = { kind: 'addExperience', template };
+    await page.flow.save(command);
+    const pending = page.flow.snapshot().pending[0];
+    assert.equal(pending.templateId, template.id);
+    assert.equal(page.flow.canReview(pending), true);
+    assert.equal(h.writes.length, 1);
+    await page.flow.retry(pending);
+    assert.equal(h.writes.length, 2);
+    assert.deepEqual(h.writes[0], h.writes[1]);
+    assert.equal(page.flow.snapshot().pending.length, 0);
+    await page.flow.save({ ...command, template: { ...template, name: 'Nome mais recente' } });
+    assert.match(page.flow.snapshot().message, /já foi usado/);
+    assert.equal(h.writes.length, 2);
+  } finally { page.dispose(); }
+});
+
+test('ADMIN-08.D conflito definitivo do catálogo atualiza estrutura e prontidão sem reenvio', async () => {
+  const h = fixture(), page = h.open(), template = { id: id(7), name: 'Nome antigo', archivedAt: null };
+  h.db.write = () => {
+    h.db.items = [{ ...group([station()]), templateId: template.id }];
+    throw { status: 409, code: 'EXPERIENCE_TEMPLATE_ALREADY_LINKED' };
+  };
+  try {
+    await page.ready();
+    await page.flow.save({ kind: 'addExperience', template });
+    assert.equal(h.writes.length, 1);
+    assert.equal(page.flow.snapshot().pending.length, 0);
+    assert.match(page.flow.snapshot().message, /já foi usado/);
+    assert.equal(page.flow.snapshot().data.items[0].templateId, template.id);
+    assert.equal(page.flow.snapshot().data.readiness.ready, true);
+    assert.deepEqual(h.reads.slice(-3), [path, collection, path + '/readiness']);
+  } finally { page.dispose(); }
 });

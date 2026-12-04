@@ -235,8 +235,7 @@ test("cria participação e snapshot, e repete a mesma resposta idempotente", as
   });
   assert.deepEqual(row.games_snapshot, gamesSnapshot);
   assert.equal(JSON.stringify(row.answers).includes("birthDate"), false);
-  assert.equal(row.age_band_at_event, ageBandAtParticipation('1990-02-03', row.joined_at.toISOString(), 'America/Sao_Paulo'));
-  assert.equal(row.age_band_at_event, '35_plus');
+  assert.equal(row.age_band_at_event, null);
   assert.equal(row.captured_at.getTime(), row.joined_at.getTime());
   assert.equal(row.queue_entries, 0);
   const originalSnapshot = {
@@ -293,10 +292,16 @@ test("ingresso direto à arena e concorrência da mesma chave produzem efeito ú
   fixtures.participations.push(firstResult.participationId);
   assert.equal(secondResult.kind, "replay");
   if (secondResult.kind === "replay") assert.equal(secondResult.participationId, firstResult.participationId);
-  const row = await fixturePool.query("SELECT status,external_queue_order,arena_entered_at,joined_at FROM participations WHERE id=$1", [firstResult.participationId]);
+  const row = await fixturePool.query(
+    `SELECT p.status,p.external_queue_order,p.arena_entered_at,p.joined_at,s.age_band_at_event
+     FROM participations p JOIN participation_profile_snapshots s ON s.participation_id=p.id WHERE p.id=$1`,
+    [firstResult.participationId],
+  );
   assert.equal(row.rows[0].status, "active");
   assert.equal(row.rows[0].external_queue_order, null);
   assert.equal(row.rows[0].arena_entered_at.getTime(), row.rows[0].joined_at.getTime());
+  assert.equal(row.rows[0].age_band_at_event,
+    ageBandAtParticipation('1990-02-03', row.rows[0].arena_entered_at.toISOString(), 'America/Sao_Paulo'));
 });
 
 test("FIFO cresce em concorrência, conflito por pedido diferente e reingresso criam histórico novo", async () => {
@@ -322,17 +327,34 @@ test("FIFO cresce em concorrência, conflito por pedido diferente e reingresso c
   const conflictingReuse = await service.createParticipation({ userId: userA, eventId: anotherEvent, idempotencyKey: keyA, expiresAt });
   assert.deepEqual(conflictingReuse, { kind: "request_conflict", operationId: (await fixturePool.query("SELECT id FROM idempotency_operations WHERE actor_user_id=$1 AND idempotency_key=$2", [userA, keyA])).rows[0].id });
 
+  const firstRelease = await service.setExternalQueueEnabled(eventId, false);
+  assert.equal(firstRelease.kind, 'changed');
+  if (firstRelease.kind !== 'changed') assert.fail('A fila deve liberar as duas participações.');
+  assert.equal(firstRelease.releasedCount, 2);
+  assert.equal((await service.setExternalQueueEnabled(eventId, true)).kind, 'changed');
   await fixturePool.query("UPDATE participations SET status='finished',finished_at=clock_timestamp(),finish_reason='participant_finished' WHERE id=$1", [joinA.participationId]);
-  await fixturePool.query("UPDATE profiles SET birth_date='2010-01-01' WHERE user_id=$1", [userA]);
   const rejoin = await service.createParticipation({ userId: userA, eventId, idempotencyKey: randomUUID(), expiresAt });
   assert.equal(rejoin.kind, "created");
   if (rejoin.kind !== "created") return;
   fixtures.participations.push(rejoin.participationId);
   const history = await fixturePool.query("SELECT count(*)::int AS count FROM participation_profile_snapshots WHERE participation_id=ANY($1::uuid[])", [[joinA.participationId, rejoin.participationId]]);
   assert.equal(history.rows[0].count, 2);
-  const bands = await fixturePool.query('SELECT participation_id,age_band_at_event FROM participation_profile_snapshots WHERE participation_id=ANY($1::uuid[])', [[joinA.participationId,rejoin.participationId]]);
-  assert.equal(bands.rows.find(r=>r.participation_id===joinA.participationId).age_band_at_event,'35_plus');
-  assert.equal(bands.rows.find(r=>r.participation_id===rejoin.participationId).age_band_at_event,ageBandAtParticipation('2010-01-01',new Date().toISOString(),'America/Sao_Paulo'));
+  const waiting = await fixturePool.query('SELECT age_band_at_event FROM participation_profile_snapshots WHERE participation_id=$1', [rejoin.participationId]);
+  assert.equal(waiting.rows[0].age_band_at_event, null);
+  await fixturePool.query("UPDATE profiles SET birth_date='2010-01-01' WHERE user_id=$1", [userA]);
+  const secondRelease = await service.setExternalQueueEnabled(eventId, false);
+  assert.equal(secondRelease.kind, 'changed');
+  if (secondRelease.kind !== 'changed') assert.fail('A fila deve liberar o reingresso.');
+  assert.equal(secondRelease.releasedCount, 1);
+  const bands = await fixturePool.query(
+    `SELECT p.id,p.arena_entered_at,s.age_band_at_event FROM participations p
+     JOIN participation_profile_snapshots s ON s.participation_id=p.id WHERE p.id=ANY($1::uuid[])`,
+    [[joinA.participationId,rejoin.participationId]],
+  );
+  assert.equal(bands.rows.find(r=>r.id===joinA.participationId).age_band_at_event,'35_plus');
+  const readmitted = bands.rows.find(r=>r.id===rejoin.participationId);
+  assert.equal(readmitted.age_band_at_event,
+    ageBandAtParticipation('2010-01-01',readmitted.arena_entered_at.toISOString(),'America/Sao_Paulo'));
   const lastOrder = await fixturePool.query("SELECT external_last_order::text FROM events WHERE id=$1", [eventId]);
   assert.equal(lastOrder.rows[0].external_last_order, "3");
 });

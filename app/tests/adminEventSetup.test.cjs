@@ -14,8 +14,10 @@ const staff = loadModule('screens/admin/adminStaffSession.js', name => {
   assert.equal(name, './adminCreationForm');
   return forms;
 }).exports;
+const templateSelection = loadModule('screens/admin/adminEventTemplateSelection.js', () => events).exports;
 const { createEventSetup } = loadModule('screens/admin/adminCreationFlow.js', name => {
   if (name === './adminStructureIntents') return shared;
+  if (name === './adminEventTemplateSelection') return templateSelection;
   if (name.endsWith('/adminEventsService')) return events;
   if (name.endsWith('/adminEventSetupService')) return setup;
   assert.equal(name, './adminCreationForm');
@@ -437,5 +439,40 @@ test('uma confirmação Staff da gestão não sobrescreve o aviso estrutural do 
     assert.equal(h.flow.snapshot().message, warning);
     assert.equal(h.flow.snapshot().feedback[0].message, 'Concessão confirmada.');
     assert.ok(h.flow.pendingStructure());
+  } finally { h.dispose(); }
+});
+
+test('ADMIN-08.D assistente exige UUID persistido, preserva o corpo em retry e mantém rascunhos independentes', async () => {
+  const template = { id: id(7), name: 'Arcade', archivedAt: null };
+  let attempts = 0;
+  const h = fixture({ post: (url, body, db) => {
+    if (url === '/admin/events') return { event };
+    assert.equal(url, path + '/experiences');
+    assert.deepEqual(plain(body), { templateId: template.id });
+    if (++attempts === 1) throw { status: 503, outcomeUnknown: true };
+    const linked = { ...experience, templateId: template.id, name: 'Arcade oficial' };
+    db.items = [{ ...linked, stations: [] }];
+    return { experience: linked };
+  } });
+  try {
+    await h.flow.addTemplate(template);
+    assert.equal(h.writes.length, 0);
+    h.flow.editForm(form);
+    h.next();
+    await h.create();
+    assert.equal(h.flow.snapshot().eventId, event.id);
+    assert.equal(h.flow.snapshot().step, 3);
+    h.flow.editSetup({ experience: 'Rascunho', station: 'Mesa em preparo' });
+    await h.flow.addTemplate(template);
+    assert.equal(h.flow.snapshot().uncertain, true);
+    assert.equal(h.flow.canReviewStructure(), true);
+    await h.flow.retry();
+    assert.equal(h.writes.length, 3);
+    assert.deepEqual(h.writes[1], h.writes[2]);
+    assert.equal(h.flow.snapshot().items[0].templateId, template.id);
+    assert.equal(h.flow.snapshot().uncertain, false);
+    assert.equal(h.flow.snapshot().experience, 'Rascunho');
+    assert.equal(h.flow.snapshot().station, 'Mesa em preparo');
+    assert.deepEqual(h.reads.slice(-3), [path, path + '/experiences', path + '/readiness']);
   } finally { h.dispose(); }
 });

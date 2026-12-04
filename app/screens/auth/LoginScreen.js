@@ -16,6 +16,7 @@ import { Button, MIN_TOUCH_TARGET } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { InputField } from '../../components/ui/InputField';
 import { AuthBrandHeader } from './AuthBrandHeader';
+import AdminTotpEnrollment from './AdminTotpEnrollment';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { validateLoginForm } from '../../utils/validation';
@@ -33,15 +34,18 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
   const [errors, setErrors] = useState({});
   const [authError, setAuthError] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const submissionSequence = useRef(0);
   const snapshot = typeof auth?.getSnapshot === 'function' ? auth.getSnapshot() : auth;
   const challenge = snapshot?.adminChallenge;
+  const enrolling = challenge?.twoFactorFlow === 'enrollment';
   const twoFactorNotice = challenge
     ? `${challenge.message} ${challenge.isTotpConfigured
       ? 'Informe o código do segundo fator (TOTP) para concluir o acesso administrativo.'
-      : 'Solicite a configuração do TOTP pelo procedimento administrativo existente. A ativação exige autorização específica e não está disponível nesta tela.'}`
+      : enrolling ? 'Use a autorização enviada ao seu e-mail verificado para configurar o aplicativo autenticador.'
+        : 'Solicite a configuração do TOTP pelo procedimento administrativo existente. A ativação exige autorização específica e não está disponível nesta tela.'}`
     : '';
 
   const sessionNotice = snapshot?.authNotice || '';
@@ -56,6 +60,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
       cancel();
       setIsSubmitting(false);
       setTwoFactorCode('');
+      setUseRecoveryCode(false);
       setPassword('');
       setShowPassword(false);
       setAuthError('');
@@ -69,6 +74,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
     submittingRef.current = false;
     setIsSubmitting(false);
     setTwoFactorCode('');
+    setUseRecoveryCode(false);
     setAuthError('');
     setPassword('');
     setShowPassword(false);
@@ -76,8 +82,8 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
 
   async function handleVerifyTwoFactor() {
     if (submittingRef.current || isSubmitting || !challenge?.isTotpConfigured) return;
-    if (!/^[0-9]{6}$/.test(twoFactorCode)) {
-      setAuthError('Informe o código TOTP de seis dígitos.');
+    if (!(useRecoveryCode ? /^[a-f0-9]{32}$/ : /^[0-9]{6}$/).test(twoFactorCode)) {
+      setAuthError(useRecoveryCode ? 'Informe um código de recuperação válido.' : 'Informe o código TOTP de seis dígitos.');
       return;
     }
     if (typeof auth?.verifyAdminTwoFactor !== 'function') {
@@ -161,6 +167,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
       if (result?.status === 'requires_2fa' || result?.requires2FA === true) {
         setPassword('');
         setTwoFactorCode('');
+        setUseRecoveryCode(false);
         return;
       }
 
@@ -313,21 +320,30 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
               ) : null}
 
               {challenge ? (
-                <>
+                enrolling ? <AdminTotpEnrollment key={challenge.expiresAt} auth={auth} onLeave={handleCancelTwoFactor} />
+                : <>
                   {challenge.isTotpConfigured ? (
                     <>
                       <InputField palette={participantColors}
-                        label="Código TOTP"
-                        placeholder="Código de seis dígitos"
+                        label={useRecoveryCode ? 'Código de recuperação' : 'Código TOTP'}
+                        placeholder={useRecoveryCode ? 'Código de uso único' : 'Código de seis dígitos'}
                         value={twoFactorCode}
-                        onChangeText={(text) => { setTwoFactorCode(text.replace(/\D/g, '').slice(0, 6)); setAuthError(''); }}
-                        keyboardType="number-pad"
-                        maxLength={6}
+                        onChangeText={(text) => {
+                          setTwoFactorCode(useRecoveryCode ? text.toLowerCase().replace(/[^a-f0-9]/g, '').slice(0, 32)
+                            : text.replace(/\D/g, '').slice(0, 6));
+                          setAuthError('');
+                        }}
+                        keyboardType={useRecoveryCode ? 'default' : 'number-pad'}
+                        maxLength={useRecoveryCode ? 32 : 6}
                         autoCorrect={false}
                         textContentType="oneTimeCode"
                         editable={!isSubmitting}
-                        accessibilityLabel="Código TOTP"
+                        accessibilityLabel={useRecoveryCode ? 'Código de recuperação' : 'Código TOTP'}
                       />
+                      <Button palette={participantColors}
+                        title={useRecoveryCode ? 'Usar código TOTP' : 'Usar código de recuperação'}
+                        variant="secondary" disabled={isSubmitting}
+                        onPress={() => { setUseRecoveryCode(!useRecoveryCode); setTwoFactorCode(''); setAuthError(''); }} />
                       <Button palette={participantColors}
                         title={isSubmitting ? 'Verificando...' : 'Verificar código'}
                         variant="primary"

@@ -27,6 +27,16 @@ for(const action of ['confirm','absent','remove'] as const) test(`resolução ${
   if(action==='absent') assert.equal(result.participation.externalQueueOrder,'3');
   if(action==='remove') assert.equal(result.participation.finishReason,'staff_external_wait_removed');
   assert.deepEqual(await f.calls.execute(action,input),result);
+  const captures = f.queries.filter(q => q.text.includes('UPDATE participation_profile_snapshots'));
+  assert.equal(captures.length, action === 'confirm' ? 1 : 0);
+  const profileLocks = f.queries.filter(q => q.text.includes('ORDER BY u.id FOR SHARE OF u'));
+  assert.equal(profileLocks.length, action === 'confirm' ? 1 : 0);
+  if (action === 'confirm') {
+    assert.deepEqual(profileLocks[0].params, [[id(104)]]);
+    const resolution = f.queries.findIndex(q => q.text.includes('UPDATE external_entry_calls c SET'));
+    assert.ok(f.queries.indexOf(profileLocks[0]) < resolution && resolution < f.queries.indexOf(captures[0]));
+    assert.deepEqual(captures[0].params[0], [called.call.participationId]);
+  }
   await assert.rejects(f.calls.execute(action,{...intent(22),callId:called.call.id}),code('ENTRY_CALL_NOT_PENDING'));
   await assert.rejects(f.calls.execute(action,{...input,callId:id(99)}),code('IDEMPOTENCY_REQUEST_CONFLICT'));
   assert.ok(!f.queries.some(q=>/UPDATE service_sessions|INSERT INTO queue_entries|INSERT INTO evaluations/.test(q.text)));

@@ -11,12 +11,15 @@ import { EMAIL_DELIVERY, readEmailVerificationConfig, RESEND_TRANSPORT, resendFe
 import { EmailVerificationHttpService } from "./email-verification-http.service";
 import { TotpActivationController } from "./totp-activation.controller";
 import { TotpActivationService } from "./totp-activation.service";
+import { TotpEnrollmentController } from "./totp-enrollment.controller";
+import { TotpEnrollmentService } from "./totp-enrollment.service";
 
 @Module({
   imports: [DatabaseModule],
-  controllers: [AuthController, TotpActivationController],
+  controllers: [AuthController, TotpActivationController, TotpEnrollmentController],
   providers: [
     TotpActivationService,
+    TotpEnrollmentService,
     EmailVerificationPolicy,
     EmailVerificationService,
     EmailVerificationHttpService,

@@ -1,5 +1,6 @@
-import { getAdminEvent, getAdminEventReadiness } from '../../services/adminEventsService';
+import { adminIdentifier, getAdminEvent, getAdminEventReadiness } from '../../services/adminEventsService';
 import { createAdminEvent, readEventStructure } from '../../services/adminEventSetupService';
+import { eventTemplateProblem, prepareEventTemplate } from './adminEventTemplateSelection';
 import { configurationName, confirmOfficialEnd, creationBody, eventIdentity, staffEmail } from './adminCreationForm';
 import { attemptStructureIntent, forgetStructureIntent, matchesStructureIntent, structureIntentId,
   structureIntentsFor } from './adminStructureIntents';
@@ -22,6 +23,8 @@ function writeMessage(error, operation) {
     IDEMPOTENCY_KEY_REUSED: 'Conflito de intenção. Consulte os registros antes de iniciar outra ação.',
   };
   if (messages[error?.code]) return messages[error.code];
+  const templateProblem = eventTemplateProblem(error);
+  if (templateProblem) return templateProblem;
   if (error?.status === 404) return 'O recurso ou usuário não foi encontrado.';
   if (operation === 'station') return 'A estação não foi salva. A experiência permanece cadastrada. Confira sua identificação.';
   if (error?.status === 400) return 'O servidor rejeitou os dados. Revise os campos desta etapa.';
@@ -147,7 +150,7 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
         ? (action.structure ? [error?.code === 'EVENT_OPERATION_ENDED' ? writeMessage(error, action.kind) : '',
           structureRecoveryMessage(action.structure)].filter(Boolean).join(' ') : uncertainMessage)
         : writeMessage(error, action.kind) });
-      if (action.structure && unknown) await refresh();
+      if (action.structure && (unknown || (action.structure.templateId && eventTemplateProblem(error)))) await refresh();
     }
   }
   function write(kind, send, confirmed, details) {
@@ -159,7 +162,9 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
     const isExperience = structure.kind === 'addExperience';
     return { kind: isExperience ? 'experience' : 'station', structure,
       send: () => attemptStructureIntent(client, structureIntents, structure),
-      confirmed: () => isExperience ? { experience: '', message: 'Experiência salva.' } :
+      confirmed: () => isExperience ? {
+        ...(structure.templateId ? {} : { experience: '' }), message: 'Experiência salva.',
+      } :
         { station: '', parent: null, message: 'Estação salva.' } };
   }
   function writeStructure(record) {
@@ -214,6 +219,15 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
     if (done && kind === 'grant' && state.email === draft && draft.trim().toLowerCase() === target && current() && epoch === lifecycle) update({ email: '' });
   }
   return {
+    addTemplate(template) {
+      if (!editable() || state.loading || state.readError || state.ended || state.step !== 3 || !state.event) return;
+      try {
+        const id = adminIdentifier(state.eventId);
+        if (state.event.id !== id) return;
+        return writeStructure({ kind: 'addExperience', eventId: id, ...prepareEventTemplate(template, state.items) });
+      } catch (error) { update({ message: error.message }); }
+    },
+    denyCatalog: error => { if (current() && [401, 403].includes(error?.status)) deny(); },
     reportStaffError: staffError => update({ staffError }),
     retryStaff: record => submitStaff(record.kind, record.target, record),
     snapshot: () => state,
@@ -264,7 +278,7 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
       if (!current() || state.blocked || state.ended || state.busy || state.loading || state.readError ||
           !state.uncertain || record !== intent?.structure || !canReview(record) || !forgetStructureIntent(structureIntents, record)) return;
       clearIntent();
-      update({ uncertain: false, experience: '', station: '', parent: null,
+      update({ uncertain: false, ...(record.templateId ? {} : { experience: '', station: '', parent: null }),
         message: 'A confirmação pendente foi descartada. O cadastro anterior ainda pode ter sido salvo. Confira a estrutura antes de cadastrar novamente.' });
     },
   };

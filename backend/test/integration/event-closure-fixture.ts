@@ -12,6 +12,7 @@ import type * as schema from "../../src/database/schema";
 import type { ParticipationsService } from "../../src/participations/participations.service";
 import type { QueueEntryService } from "../../src/events/queue-entry.service";
 import { assertSafeTestDatabase } from "./test-db-guard";
+import { withFixtureLockTransaction } from "./fixture-lock-transaction";
 
 // Guarda executada ANTES de importar AppModule/providers; nunca consulta .env ou banco remoto.
 const urls = ["DATABASE_URL", "DATABASE_DIRECT_URL", "EVENTS_TEST_DATABASE_URL"].map(name => {
@@ -91,8 +92,8 @@ async function admin() {
   const a = await account(), roleId = await grant(a.userId, null); await pool.query("UPDATE sessions SET admin_2fa_verified_at=clock_timestamp() WHERE id=$1", [a.sessionId]); return { ...a, roleId };
 }
 interface Context { eventId: string; experienceId: string; stationId: string; admin: Awaited<ReturnType<typeof admin>>; staff: Awaited<ReturnType<typeof account>> }
-async function context(): Promise<Context> {
-  const eventId = randomUUID(), experienceId = randomUUID(), stationId = randomUUID(); ids.events.push(eventId);
+async function context(eventId = randomUUID()): Promise<Context> {
+  const experienceId = randomUUID(), stationId = randomUUID(); ids.events.push(eventId);
   await pool.query(`INSERT INTO events(id,name,access_code_normalized,timezone,starts_at,official_ends_at,operational_deadline_at,status,external_queue_enabled,external_last_order,created_at,updated_at)
     VALUES($1,'E089 fixture',$2,'America/Sao_Paulo',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '90 minutes','open',true,9007199254741000,clock_timestamp(),clock_timestamp())`, [eventId, `E089-${eventId.toUpperCase()}`]);
   const actor = await admin(), staff = await account(); await grant(staff.userId, eventId);
@@ -154,18 +155,24 @@ async function ordered<A, B>(first: () => PromiseLike<A>, second: () => PromiseL
     database.transaction = original; b = Promise.resolve(second()); b.catch(() => undefined); await blocked(pid); await whileBlocked?.(pid); release(); return await Promise.all([a, b]);
   } finally { database.transaction = original; release(); await Promise.allSettled([a, b]); }
 }
-async function lockWait(c: Context, request: () => PromiseLike<supertest.Response>, change: (client: PoolClient, pid: number) => Promise<void>, lock: "event" | "role" | "account" | "participation" | "station" = "event") {
-  const client = await pool.connect(); let pending: Promise<supertest.Response> | undefined;
+async function lockWait(c: Context, request: () => supertest.Test, change: (client: PoolClient, pid: number) => Promise<void>, lock: "event" | "role" | "account" | "participation" | "station" = "event") {
+  let pending: Promise<supertest.Response> | undefined;
   try {
-    await client.query("BEGIN");
-    if (lock === "event") await client.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [c.eventId]);
-    if (lock === "role") await client.query("SELECT id FROM user_roles WHERE id=$1 FOR UPDATE", [c.admin.roleId]);
-    if (lock === "account") await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [c.admin.userId]);
-    if (lock === "participation") await client.query("SELECT id FROM participations WHERE event_id=$1 ORDER BY id FOR UPDATE", [c.eventId]);
-    if (lock === "station") await client.query("SELECT id FROM stations WHERE id=$1 FOR UPDATE", [c.stationId]);
-    const pid = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
-    pending = Promise.resolve(request()); pending.catch(() => undefined); await blocked(pid); await change(client, pid); await client.query("COMMIT"); return await pending;
-  } finally { await client.query("ROLLBACK"); await Promise.allSettled([pending]); client.release(); }
+    await withFixtureLockTransaction(await pool.connect(), async client => {
+      if (lock === "event") await client.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [c.eventId]);
+      if (lock === "role") await client.query("SELECT id FROM user_roles WHERE id=$1 FOR UPDATE", [c.admin.roleId]);
+      if (lock === "account") await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [c.admin.userId]);
+      if (lock === "participation") await client.query("SELECT id FROM participations WHERE event_id=$1 ORDER BY id FOR UPDATE", [c.eventId]);
+      if (lock === "station") await client.query("SELECT id FROM stations WHERE id=$1 FOR UPDATE", [c.stationId]);
+      const pid = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+      pending = Promise.resolve(request().timeout({ deadline: 25_000 }));
+      void pending.catch(() => {});
+      await blocked(pid);
+      await change(client, pid);
+    });
+    if (!pending) throw new Error("Requisição concorrente não iniciada.");
+    return await pending;
+  } finally { await Promise.allSettled([pending]); }
 }
 async function waitPast(at: string, pid: number) {
   assert.equal((await pool.query('SELECT clock_timestamp()<$1::timestamptz AS "beforeCut"', [at])).rows[0].beforeCut, true, "Espera precisa começar antes do corte.");
