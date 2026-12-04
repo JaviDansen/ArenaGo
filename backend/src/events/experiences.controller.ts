@@ -24,6 +24,8 @@ export class ExperiencesController {
     return { eventId: result.eventId, observedAt: result.observedAt, acceptingNewQueueEntries: result.acceptingNewQueueEntries,
       experiences: result.experiences.map(experience => ({ id: experience.id, name: experience.name,
         acceptingNewQueueEntries: experience.acceptingNewQueueEntries, waitingCount: experience.waitingCount,
-        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available })) })) };
+        completedCount: experience.completedCount,
+        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available,
+          completedCount: station.completedCount })) })) };
   }
 }

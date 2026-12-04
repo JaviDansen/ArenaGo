@@ -13,11 +13,42 @@ import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '.
 import { createQueueAlertManager } from '../../services/queueAlertService';
 import { colors, radii, spacing, typography } from '../../theme';
 import participantColors from '../../theme/participantColors';
-import { formatExperienceCount, formatQueuePosition, formatWaitingCount } from '../../utils/arenaQueuePresentation';
+import { formatCompletedCount, formatExperienceCount, formatQueuePosition, formatStationLine, formatStationSummary,
+  formatWaitingCount } from '../../utils/arenaQueuePresentation';
 
 // Variações locais violeta da R01; não alteram o tema dos demais módulos.
 const arenaPalette = { surface: '#191326', secondary: '#181626', selected: participantColors.selected,
   position: participantColors.selected, border: participantColors.primary, accent: participantColors.accent, support: '#C4BBD2' };
+
+/**
+ * PARTICIPANTE-02 (Bloco A): estações oficiais da experiência, sem hooks próprios (não altera a ordem
+ * dos `useState` da tela). Apenas apresentação: `available` é disponibilidade configurada, nunca
+ * "livre/ocupada"; contagens só aparecem quando o servidor as informou. A fila continua por experiência.
+ */
+function ArenaExperienceStations({ experienceId, stations, compact }) {
+  if (!Array.isArray(stations) || stations.length === 0) return null;
+  if (compact) {
+    const summary = formatStationSummary(stations);
+    return summary ? (
+      <Text style={styles.stationSummary} testID={`arena-experience-stations-${experienceId}`}>{summary}</Text>
+    ) : null;
+  }
+  return (
+    <View style={styles.stationList} testID={`arena-experience-stations-${experienceId}`}>
+      {stations.map((station) => {
+        const line = formatStationLine(station);
+        if (!line) return null;
+        return (
+          <View key={station.id} style={styles.stationRow} accessible accessibilityLabel={line.replaceAll(' · ', ', ')}
+            testID={`arena-station-${station.id}`}>
+            <View style={[styles.statusDot, station.available ? styles.statusDotOpen : styles.statusDotClosed]} />
+            <Text style={styles.stationRowText}>{line}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
 
 /** Tela real de participação ativa. Sem alterações de domínio feitas em estado React. */
 export default function RealArenaScreen({ participation, refreshParticipation, onOpenEvaluation }) {
@@ -246,6 +277,9 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         stateRef.current = next;
         setState(next);
         setReadError(null);
+        // PARTICIPANTE-02 (G1): como em `refresh`, uma leitura oficial encerra avisos anteriores.
+        // Sem isso, o aviso de ingresso reaparecia quando a fila sumia após conclusão/ausência.
+        setNotice(null);
         setLoading(false);
         setSyncStale(false);
         const isInitial = !initialReadDoneRef.current;
@@ -585,10 +619,17 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
                     <LineIcon name="queue" color={colors.text.secondary} size={14} />
                     <Text style={styles.waitingText}>{formatWaitingCount(experience.waitingCount)}</Text>
                   </View>
+                  {formatCompletedCount(experience.completedCount) ? (
+                    <View style={styles.waitingRow} testID={`arena-experience-completed-${experience.id}`}>
+                      <LineIcon name="check" color={colors.text.secondary} size={14} />
+                      <Text style={styles.waitingText}>{formatCompletedCount(experience.completedCount)}</Text>
+                    </View>
+                  ) : null}
                   {mine ? <View style={styles.mineLabel}><Badge palette={participantColors} label={called ? 'CHAMADO' : 'SUA FILA'} variant="brand" size="sm" /></View> : null}
                 </View>
                 <Badge label={permitted ? 'ABERTA' : 'ENCERRADA'} variant={permitted ? 'success' : 'default'} size="sm" style={!permitted ? styles.closedBadge : undefined} />
               </View>
+              <ArenaExperienceStations experienceId={experience.id} stations={experience.stations} compact={Boolean(entry)} />
               {!entry && !permitted ? <View style={styles.experienceFooter}>
                 <Text style={styles.experienceStatus}>Entrada na fila encerrada</Text>
               </View> : null}
@@ -767,6 +808,12 @@ const styles = StyleSheet.create({
   statusDotClosed: { backgroundColor: colors.text.disabled },
   experienceStatus: { ...typography.bodySmall, color: colors.text.secondary, flex: 1 },
   experienceDivider: { height: 1, backgroundColor: colors.border.subtle, marginTop: spacing.md },
+  // PARTICIPANTE-02: estações oficiais (somente leitura).
+  stationList: { marginTop: spacing.sm, gap: spacing.xxs },
+  stationRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // Indisponível mantém contraste de leitura; a distinção fica no marcador e no texto "Indisponível".
+  stationRowText: { ...typography.bodySmall, color: colors.text.secondary, flex: 1 },
+  stationSummary: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.xs },
 
   // Ações
   actionsSection: { marginTop: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border.subtle },

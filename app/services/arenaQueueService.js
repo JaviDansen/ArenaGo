@@ -3,12 +3,45 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const isUuid = (value) => typeof value === 'string' && UUID.test(value);
 const invalid = (message) => new Error(message);
 
+/** PARTICIPANTE-02: contagem opcional de atendimentos concluídos. Ausente (backend anterior) → null, nunca zero. */
+function optionalCount(value, message) {
+  if (value === undefined) return null;
+  if (!Number.isSafeInteger(value) || value < 0) throw invalid(message);
+  return value;
+}
+
+/**
+ * Estações oficiais da experiência. `available` é disponibilidade configurada, não "livre agora".
+ * `stations` ausente (backend anterior) → null; IDs de estação devem ser únicos em todo o catálogo.
+ */
+function parseStations(value, stationIds) {
+  if (value === undefined) return null;
+  if (!Array.isArray(value)) throw invalid('O servidor retornou estações inválidas.');
+  return value.map((station) => {
+    if (!isUuid(station?.id) || stationIds.has(station.id) || typeof station.label !== 'string' || !station.label.trim()
+        || typeof station.available !== 'boolean') {
+      throw invalid('O servidor retornou estações inválidas.');
+    }
+    stationIds.add(station.id);
+    return { id: station.id, label: station.label, available: station.available,
+      completedCount: optionalCount(station.completedCount, 'O servidor retornou estações inválidas.') };
+  });
+}
+
 export function parseArenaExperiences(body, eventId) {
   if (!isUuid(eventId) || body?.eventId !== eventId || !Array.isArray(body.experiences)
       || typeof body.acceptingNewQueueEntries !== 'boolean') {
     throw invalid('O servidor retornou uma lista de experiências inválida.');
   }
+  let observedAt = null;
+  if (body.observedAt !== undefined) {
+    if (typeof body.observedAt !== 'string' || !Number.isFinite(Date.parse(body.observedAt))) {
+      throw invalid('O servidor retornou uma lista de experiências inválida.');
+    }
+    observedAt = body.observedAt;
+  }
   const ids = new Set();
+  const stationIds = new Set();
   const experiences = body.experiences.map((item) => {
     if (!isUuid(item?.id) || ids.has(item.id) || typeof item.name !== 'string' || !item.name.trim()
         || !Number.isSafeInteger(item.waitingCount) || item.waitingCount < 0
@@ -16,10 +49,24 @@ export function parseArenaExperiences(body, eventId) {
       throw invalid('O servidor retornou experiências inválidas.');
     }
     ids.add(item.id);
+    const stations = parseStations(item.stations, stationIds);
+    let completedCount = optionalCount(item.completedCount, 'O servidor retornou experiências inválidas.');
+    // Totais só são exibidos quando coerentes: experiência = soma das estações (todas com contagem).
+    // Divergência ou estação sem contagem → métricas daquela experiência ocultas, sem fabricar valor.
+    let stationsForDisplay = stations;
+    if (completedCount !== null || stations?.some((s) => s.completedCount !== null)) {
+      const coherent = stations !== null && completedCount !== null
+        && stations.every((s) => s.completedCount !== null)
+        && stations.reduce((sum, s) => sum + s.completedCount, 0) === completedCount;
+      if (!coherent) {
+        completedCount = null;
+        stationsForDisplay = stations?.map((s) => ({ ...s, completedCount: null })) ?? null;
+      }
+    }
     return { id: item.id, name: item.name, waitingCount: item.waitingCount,
-      acceptingNewQueueEntries: item.acceptingNewQueueEntries };
+      acceptingNewQueueEntries: item.acceptingNewQueueEntries, completedCount, stations: stationsForDisplay };
   });
-  return { acceptingNewQueueEntries: body.acceptingNewQueueEntries, experiences };
+  return { acceptingNewQueueEntries: body.acceptingNewQueueEntries, observedAt, experiences };
 }
 
 export function parseArenaQueue(body, participationId) {
@@ -43,6 +90,7 @@ export function parseArenaQueue(body, participationId) {
     experienceName: entry.experienceName, status: entry.status,
     position: entry.status === 'waiting' ? entry.position : null,
     stationLabel: entry.status === 'called' ? entry.serviceSession.station.label : null,
+    stationId: entry.status === 'called' ? entry.serviceSession.station.id : null,
     serviceSessionId: entry.status === 'called' ? entry.serviceSession.id : null };
 }
 

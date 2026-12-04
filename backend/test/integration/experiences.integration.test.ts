@@ -218,13 +218,17 @@ test("E06 múltiplas experiências, fila compartilhada, estados excluídos, ocup
     assert.equal(state.experiences[1].stations[0].id, completedStation);
     assert.equal(state.experiences[1].stations[0].label, "Estação");
     assert.deepEqual(state.experiences[2].stations, []);
+    // P02-A: pending não conta; a sessão completed da segunda experiência conta uma vez.
+    assert.deepEqual(state.experiences.map((e) => e.completedCount), [0, 1, 0]);
+    assert.deepEqual(state.experiences[0].stations.map((s) => s.completedCount), [0, 0]);
+    assert.equal(state.experiences[1].stations[0].completedCount, 1);
     assert.ok(state.observedAt.getTime() >= (beforeClock.rows[0].at as Date).getTime() - 1);
     const afterClock = await fixturePool.query("SELECT clock_timestamp() AS at");
     assert.ok(state.observedAt.getTime() <= (afterClock.rows[0].at as Date).getTime() + 1);
     assert.deepEqual(Object.keys(state).sort(), ["acceptingNewQueueEntries", "eventId", "experiences", "kind", "observedAt"]);
     for (const experience of state.experiences) {
-      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "id", "name", "stations", "waitingCount"]);
-      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "id", "label"]);
+      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
+      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "completedCount", "id", "label"]);
     }
     const json = JSON.stringify(state);
     for (const secret of [a.userId, a.staffId, called.participation.userId, otherExperience, "example.test", "hash-privado", "resposta privada", ...personalNames.values()]) {
@@ -413,4 +417,56 @@ test("E06 autorização e guardas compartilham snapshot; consulta seguinte obser
   assert.equal(during.acceptingNewQueueEntries, true);
   assert.equal(during.experiences[0].id, experienceId);
   assert.deepEqual(await service.getEventExperiences(a.userId, a.eventId), { kind: "access_denied" });
+});
+
+// PARTICIPANTE-02 Bloco A — preparado; execução somente em campanha PostgreSQL autorizada.
+test("P02-A concluídos contam sessões completed por estação; demais estados, outro evento e espera não interferem", async () => {
+  const a = await createContext();
+  const [experienceA, experienceB] = [randomUUID(), randomUUID()].sort();
+  await addExperience(a.eventId, experienceA, "Just Dance");
+  await addExperience(a.eventId, experienceB, "VR sem estação");
+  const [stationA, stationB] = [randomUUID(), randomUUID()].sort();
+  await addStation(experienceA, true, stationA, "Estação A");
+  await addStation(experienceA, false, stationB, "Estação B");
+  const session = async (stationId: string, status: "completed" | "absent" | "canceled" | "pending", participantName?: string) => {
+    const entry = await addEntry(a.eventId, experienceA, status === "pending" ? "called" : "closed", participantName);
+    await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,
+        resolved_at,resolved_by_user_id,cancel_reason)
+      VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6,
+        CASE WHEN $6::varchar='pending' THEN NULL ELSE clock_timestamp() END,
+        CASE WHEN $6::varchar='pending' THEN NULL ELSE $5::uuid END,
+        CASE WHEN $6::varchar='canceled' THEN 'fixture_canceled' END)`,
+      [randomUUID(), entry.id, experienceA, stationId, a.staffId, status]);
+    return entry;
+  };
+  // Mesma pessoa com duas passagens legítimas concluídas conta duas sessões (não pessoas únicas).
+  const repeated = await session(stationA, "completed", "Repetida P02");
+  await fixturePool.query("UPDATE participations SET current_queue_entry_id=NULL WHERE id=$1", [repeated.participation.id]);
+  const secondEntry = randomUUID();
+  await fixturePool.query(`INSERT INTO queue_entries(id,participation_id,event_id,experience_id,queue_order,status,entered_at,closed_at,close_reason)
+    VALUES($1,$2,$3,$4,$5,'closed',clock_timestamp(),clock_timestamp(),'fixture_completed')`,
+    [secondEntry, repeated.participation.id, a.eventId, experienceA, 1000]);
+  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), secondEntry, experienceA, stationA, a.staffId]);
+  await session(stationB, "completed"); // estação hoje indisponível preserva histórico
+  await session(stationA, "absent");
+  await session(stationA, "canceled");
+  await session(stationA, "pending");
+  for (let i = 0; i < 3; i += 1) await addEntry(a.eventId, experienceA, "waiting");
+  const other = await createContext();
+  const otherExperience = await addExperience(other.eventId);
+  const otherStation = await addStation(otherExperience);
+  const otherEntry = await addEntry(other.eventId, otherExperience, "closed");
+  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), otherEntry.id, otherExperience, otherStation, other.staffId]);
+
+  const before = await persistedState();
+  const state = requireState(await service.getEventExperiences(a.userId, a.eventId));
+  assert.deepEqual(state.experiences.map((e) => [e.id, e.waitingCount, e.completedCount]),
+    [[experienceA, 3, 3], [experienceB, 0, 0]]);
+  assert.deepEqual(state.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
+    [[stationA, true, 2], [stationB, false, 1]]);
+  assert.deepEqual(state.experiences[1].stations, []);
+  assert.equal(JSON.stringify(state).includes(otherExperience), false);
+  assert.equal(await persistedState(), before, "A leitura não altera sessões, filas ou contadores.");
 });

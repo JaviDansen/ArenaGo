@@ -15,6 +15,7 @@ const observedAt = new Date("2026-10-29T15:00:00Z");
 const baseRow = {
   id: "experience-a", name: "Just Dance", queueAcceptingEntries: true,
   waitingCount: "3", stationId: "station-a", stationLabel: "Estação A", stationAvailable: true,
+  stationCompletedCount: "5",
 };
 
 function fixture(options: {
@@ -74,15 +75,17 @@ function fixture(options: {
 test("E06 agrupa estações sem multiplicar fila; contrato seguro e transação somente leitura", async () => {
   const { service, queries, availabilityCalls } = fixture({ rows: [
     baseRow,
-    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false },
-    { ...baseRow, id: "experience-b", name: "VR", stationId: null, stationLabel: null, stationAvailable: null, waitingCount: "0" },
+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false, stationCompletedCount: "3" },
+    { ...baseRow, id: "experience-b", name: "VR", stationId: null, stationLabel: null, stationAvailable: null, waitingCount: "0",
+      stationCompletedCount: null },
   ] });
   assert.deepEqual(await service.getEventExperiences(userId, eventId), {
     kind: "ok", eventId, observedAt, acceptingNewQueueEntries: true,
     experiences: [
-      { id: "experience-a", name: "Just Dance", acceptingNewQueueEntries: true, waitingCount: 3,
-        stations: [{ id: "station-a", label: "Estação A", available: true }, { id: "station-b", label: "Estação B", available: false }] },
-      { id: "experience-b", name: "VR", acceptingNewQueueEntries: false, waitingCount: 0, stations: [] },
+      { id: "experience-a", name: "Just Dance", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 8,
+        stations: [{ id: "station-a", label: "Estação A", available: true, completedCount: 5 },
+          { id: "station-b", label: "Estação B", available: false, completedCount: 3 }] },
+      { id: "experience-b", name: "VR", acceptingNewQueueEntries: false, waitingCount: 0, completedCount: 0, stations: [] },
     ],
   });
   assert.equal(availabilityCalls(), 1);
@@ -92,7 +95,7 @@ test("E06 agrupa estações sem multiplicar fila; contrato seguro e transação 
   assert.match(queries[2].text, /status = 'waiting'/);
   assert.match(queries[2].text, /GROUP BY experience_id/);
   assert.match(queries[2].text, /ORDER BY e.id ASC, s.id ASC/);
-  assert.deepEqual(queries[2].params, [eventId, eventId]);
+  assert.deepEqual(queries[2].params, [eventId, eventId, eventId]);
   assert.equal(queries.at(-1)?.text, "commit");
   assert.equal(queries.some((q) => /\b(update|insert|delete|for update|for share)\b/i.test(q.text)), false);
 });
@@ -173,4 +176,75 @@ test("E06 rejeita relógio e contagem inválidos, sem devolver informação enga
     await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/);
     assert.equal(queries.at(-1)?.text, "rollback");
   }
+});
+
+// PARTICIPANTE-02 Bloco A — atendimentos concluídos por experiência e estação.
+
+test("P02-A contagem de concluídos usa somente sessões completed, agregadas por estação antes do join", async () => {
+  const { service, queries } = fixture();
+  assert.ok((await service.getEventExperiences(userId, eventId)).kind === "ok");
+  const catalog = queries[2].text;
+  assert.match(catalog, /completed_by_station AS \(/);
+  assert.match(catalog, /FROM service_sessions ss/);
+  assert.match(catalog, /ss\.status = 'completed'/);
+  assert.match(catalog, /ex\.event_id = \$2/, "restrita às experiências do evento solicitado");
+  assert.match(catalog, /GROUP BY ss\.station_id/);
+  assert.match(catalog, /LEFT JOIN completed_by_station c ON c\.station_id = s\.id/);
+  assert.doesNotMatch(catalog, /'pending'|'absent'|'canceled'|DISTINCT|participation_id|user_id/,
+    "não conta pendências, ausências, cancelamentos nem pessoas únicas");
+  assert.equal(queries.filter((q) => /service_sessions/.test(q.text)).length, 1, "sem consulta adicional (sem N+1)");
+  assert.equal(queries.some((q) => /\b(update|insert|delete|for update|for share)\b/i.test(q.text)), false);
+});
+
+test("P02-A zero é legítimo; estação indisponível preserva histórico; experiência sem estação soma zero", async () => {
+  const { service } = fixture({ rows: [
+    { ...baseRow, stationCompletedCount: "0" },
+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false, stationCompletedCount: "7" },
+    { ...baseRow, id: "experience-b", name: "Nova", stationId: null, stationLabel: null, stationAvailable: null,
+      waitingCount: "0", stationCompletedCount: null },
+  ] });
+  const result = await service.getEventExperiences(userId, eventId);
+  assert.ok(result.kind === "ok");
+  assert.equal(result.experiences[0].completedCount, 7);
+  assert.deepEqual(result.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
+    [["station-a", true, 0], ["station-b", false, 7]]);
+  assert.equal(result.experiences[0].waitingCount, 3, "waitingCount não muda de semântica");
+  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", acceptingNewQueueEntries: false,
+    waitingCount: 0, completedCount: 0, stations: [] });
+  const serialized = JSON.parse(JSON.stringify(result));
+  assert.equal(serialized.experiences[0].stations[0].completedCount, 0);
+});
+
+test("P02-A total da experiência é a soma exata das estações, isolado por experiência", async () => {
+  const { service } = fixture({ rows: [
+    { ...baseRow, stationCompletedCount: "2" },
+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationCompletedCount: "4" },
+    { ...baseRow, id: "experience-b", name: "VR", stationId: "station-c", stationLabel: "Estação C", stationCompletedCount: "1" },
+  ] });
+  const result = await service.getEventExperiences(userId, eventId);
+  assert.ok(result.kind === "ok");
+  assert.deepEqual(result.experiences.map((e) => e.completedCount), [6, 1]);
+  for (const experience of result.experiences) {
+    assert.equal(experience.completedCount, experience.stations.reduce((sum, s) => sum + s.completedCount, 0));
+  }
+});
+
+test("P02-A contagem de concluídos inválida, ausente em estação ou fora do inteiro seguro aborta sem informação enganosa", async () => {
+  for (const stationCompletedCount of ["-1", "1.5", "9007199254740992", "garbage", null, undefined]) {
+    const { service, queries } = fixture({ rows: [{ ...baseRow, stationCompletedCount }] });
+    await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/, String(stationCompletedCount));
+    assert.equal(queries.at(-1)?.text, "rollback");
+  }
+  const { service, queries } = fixture({ rows: [
+    { ...baseRow, stationCompletedCount: String(Number.MAX_SAFE_INTEGER) },
+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationCompletedCount: "1" },
+  ] });
+  await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/, "soma acima do inteiro seguro");
+  assert.equal(queries.at(-1)?.text, "rollback");
+});
+
+test("P02-A acesso negado continua sem consultar contagens", async () => {
+  const { service, queries } = fixture({ access: false });
+  assert.deepEqual(await service.getEventExperiences(userId, eventId), { kind: "access_denied" });
+  assert.equal(queries.some((q) => /service_sessions/.test(q.text)), false);
 });

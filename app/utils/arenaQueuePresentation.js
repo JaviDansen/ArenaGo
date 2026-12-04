@@ -22,3 +22,36 @@ export function formatExperienceCount(count) {
   if (!isCount(count)) return null;
   return `${count} ${count === 1 ? 'experiência' : 'experiências'}`;
 }
+
+/**
+ * PARTICIPANTE-02: atendimentos concluídos do evento (sessões `completed` informadas pelo servidor).
+ * Não são conquistas do titular. Ausente ou inválido → null (métrica oculta, nunca "0" inventado).
+ */
+export function formatCompletedCount(count) {
+  if (!isCount(count)) return null;
+  return `${count} ${count === 1 ? 'atendimento concluído' : 'atendimentos concluídos'}`;
+}
+
+/** Disponibilidade configurada pela equipe; não significa "livre agora" nem "ocupada". */
+export function formatStationAvailability(available) {
+  if (typeof available !== 'boolean') return null;
+  return available ? 'Disponível' : 'Indisponível';
+}
+
+/** "Estação A · Disponível · 5 concluídos"; sem contagem real, só nome e disponibilidade. */
+export function formatStationLine(station) {
+  const availability = formatStationAvailability(station?.available);
+  if (typeof station?.label !== 'string' || !availability) return null;
+  const parts = [station.label, availability];
+  if (isCount(station.completedCount)) {
+    parts.push(`${station.completedCount} ${station.completedCount === 1 ? 'concluído' : 'concluídos'}`);
+  }
+  return parts.join(' · ');
+}
+
+/** Resumo compacto para quando a pessoa já está em uma fila: "2 estações · 1 disponível". */
+export function formatStationSummary(stations) {
+  if (!Array.isArray(stations) || stations.length === 0) return null;
+  const available = stations.filter((station) => station?.available === true).length;
+  return `${stations.length} ${stations.length === 1 ? 'estação' : 'estações'} · ${available} ${available === 1 ? 'disponível' : 'disponíveis'}`;
+}
