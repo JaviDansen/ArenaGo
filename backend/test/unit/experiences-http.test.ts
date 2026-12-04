@@ -20,7 +20,7 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
 const eventId = id(1), userId = id(2), at = new Date("2026-11-03T15:00:00.000Z");
 const route = `/api/v1/events/${eventId}/experiences`;
 const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
-  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
+  id: id(3), name: "Experiência", iconKey: "music", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
   stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
 }] };
 let result: EventExperiencesResult, failure: Error | undefined;

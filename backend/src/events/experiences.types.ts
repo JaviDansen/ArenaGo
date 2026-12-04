@@ -10,6 +10,7 @@ export interface ExperienceStationState {
 export interface ExperienceState {
   id: string;
   name: string;
+  iconKey: string | null;
   acceptingNewQueueEntries: boolean;
   /** Somente queue_entries waiting; uma fila compartilhada por todas as estações. */
   waitingCount: number;

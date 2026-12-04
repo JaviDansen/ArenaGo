@@ -1173,3 +1173,7 @@ Nenhum teste executado apos este ajuste. Revalidacao por Luna Medium: ambiente e
 A campanha anterior aprovou 23/23 testes Backend, typechecks, lint e build, exit 0; TAP em %TEMP%/P02-last-f41cfdef139a4f018c5b985824e45a33.tap. App anterior 82/82. Resultados anteriores nao validam a alteracao de icones.
 
 Icone vem de experience_templates por LEFT JOIN ao template da experiencia, inclusive modelos arquivados; ausencia preserva experiencia. Admin e Arena compartilham mapeamento e componente; valores desconhecidos usam gamepad. Atendimento atual encontra o icone pela experiencia, nunca pela estacao. Testes preparados; nao executados. Revalidar suites experiences e experiences-http, participante02Catalogo, typechecks, lint e build com Luna Medium.
+
+### 10.20 Tipagem do icone no deploy
+
+O deploy de 85ceca6 reportou erros TypeScript: ExperienceState nao declarava iconKey, embora service e controller o utilizassem. Adicionado iconKey: string | null e corrigida a fixture tipada HTTP; personalCompletedCount preservado. Nenhum teste ou typecheck executado nesta correcao. Revalidar com Luna Medium: typecheck de producao e de testes, lint, build e suites experiences.test.ts e experiences-http.test.ts no ambiente sintetico da secao 10.13.

@@ -63,6 +63,35 @@ index e5392bc..7e2cf74 100644
      ]
    }
  }
+diff --git a/app/components/ui/CatalogIcon.js b/app/components/ui/CatalogIcon.js
+new file mode 100644
+index 0000000..3ef001d
+--- /dev/null
++++ b/app/components/ui/CatalogIcon.js
+@@ -0,0 +1,11 @@
++import React from 'react';
++import { Text } from 'react-native';
++import LineIcon from './LineIcon';
++import { catalogIcons } from './catalogIcons';
++
++export default function CatalogIcon({ iconKey, size = 24, color, style }) {
++  if (!Object.hasOwn(catalogIcons, iconKey) || iconKey === 'gamepad') {
++    return <LineIcon name="gamepad" size={size} color={color} />;
++  }
++  return <Text style={[{ fontSize: size, color }, style]}>{catalogIcons[iconKey][1]}</Text>;
++}
+diff --git a/app/components/ui/catalogIcons.js b/app/components/ui/catalogIcons.js
+new file mode 100644
+index 0000000..6969bb8
+--- /dev/null
++++ b/app/components/ui/catalogIcons.js
+@@ -0,0 +1,6 @@
++export const catalogIcons = Object.freeze({
++  music: ['Música', '♫'], gamepad: ['Controle', '🎮'], fighting: ['Luta', '🥊'],
++  computer: ['Computador', '▣'], vr: ['Realidade virtual', '🥽'], racing: ['Corrida', '🏁'],
++  competition: ['Competição', '🏆'], target: ['Alvo', '◎'], sports: ['Esportes', '⚽'],
++  strategy: ['Estratégia', '♟'], arcade: ['Arcade', '🕹'], other: ['Outro', '◇'],
++});
 diff --git a/app/context/AuthContext.js b/app/context/AuthContext.js
 index c0d7592..c36dcb9 100644
 --- a/app/context/AuthContext.js
@@ -6382,10 +6411,10 @@ index 0d09a79..3c03a7b 100644
            if (availability.eventAcceptingNewEntries && row.queueAcceptingEntries && row.stationAvailable) {
              experience.acceptingNewQueueEntries = true;
 diff --git a/backend/src/events/experiences.types.ts b/backend/src/events/experiences.types.ts
-index 7ed73fe..37afb01 100644
+index 7ed73fe..98ed09e 100644
 --- a/backend/src/events/experiences.types.ts
 +++ b/backend/src/events/experiences.types.ts
-@@ -3,6 +3,8 @@ export interface ExperienceStationState {
+@@ -3,15 +3,22 @@ export interface ExperienceStationState {
    id: string;
    label: string;
    available: boolean;
@@ -6394,7 +6423,9 @@ index 7ed73fe..37afb01 100644
  }
  
  export interface ExperienceState {
-@@ -11,7 +13,11 @@ export interface ExperienceState {
+   id: string;
+   name: string;
++  iconKey: string | null;
    acceptingNewQueueEntries: boolean;
    /** Somente queue_entries waiting; uma fila compartilhada por todas as estações. */
    waitingCount: number;
@@ -7598,7 +7629,7 @@ index 0000000..197ccb2
 +  assert.equal((await state(id)).status,"revoked");
 +});
 diff --git a/backend/test/unit/experiences-http.test.ts b/backend/test/unit/experiences-http.test.ts
-index 452ba44..b54e326 100644
+index 452ba44..08f6549 100644
 --- a/backend/test/unit/experiences-http.test.ts
 +++ b/backend/test/unit/experiences-http.test.ts
 @@ -20,8 +20,8 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
@@ -7607,7 +7638,7 @@ index 452ba44..b54e326 100644
  const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
 -  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3,
 -  stations: [{ id: id(4), label: "Estação", available: true }],
-+  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
++  id: id(3), name: "Experiência", iconKey: "music", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5, personalCompletedCount: 2,
 +  stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
  }] };
  let result: EventExperiencesResult, failure: Error | undefined;
@@ -8213,10 +8244,10 @@ index 5115a7a..27d91aa 100644
  });
 diff --git a/docs/PARTICIPANTE_02_IMPLEMENTACAO.md b/docs/PARTICIPANTE_02_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000..15bd130
+index 0000000..efe41d1
 --- /dev/null
 +++ b/docs/PARTICIPANTE_02_IMPLEMENTACAO.md
-@@ -0,0 +1,1175 @@
+@@ -0,0 +1,1179 @@
 +﻿# ArenaGO â€” PARTICIPANTE-02 â€” RelatÃ³rio de implementaÃ§Ã£o
 +
 +> **Estado vigente:** ajuste de contagem pessoal na secao 10.17 aguardando validacao; resultados das campanhas anteriores permanecem historicos.
@@ -9392,32 +9423,7 @@ index 0000000..15bd130
 +A campanha anterior aprovou 23/23 testes Backend, typechecks, lint e build, exit 0; TAP em %TEMP%/P02-last-f41cfdef139a4f018c5b985824e45a33.tap. App anterior 82/82. Resultados anteriores nao validam a alteracao de icones.
 +
 +Icone vem de experience_templates por LEFT JOIN ao template da experiencia, inclusive modelos arquivados; ausencia preserva experiencia. Admin e Arena compartilham mapeamento e componente; valores desconhecidos usam gamepad. Atendimento atual encontra o icone pela experiencia, nunca pela estacao. Testes preparados; nao executados. Revalidar suites experiences e experiences-http, participante02Catalogo, typechecks, lint e build com Luna Medium.
-diff --git a/app/components/ui/CatalogIcon.js b/app/components/ui/CatalogIcon.js
-new file mode 100644
-index 0000000..3ef001d
---- /dev/null
-+++ b/app/components/ui/CatalogIcon.js
-@@ -0,0 +1,11 @@
-+import React from 'react';
-+import { Text } from 'react-native';
-+import LineIcon from './LineIcon';
-+import { catalogIcons } from './catalogIcons';
 +
-+export default function CatalogIcon({ iconKey, size = 24, color, style }) {
-+  if (!Object.hasOwn(catalogIcons, iconKey) || iconKey === 'gamepad') {
-+    return <LineIcon name="gamepad" size={size} color={color} />;
-+  }
-+  return <Text style={[{ fontSize: size, color }, style]}>{catalogIcons[iconKey][1]}</Text>;
-+}
-diff --git a/app/components/ui/catalogIcons.js b/app/components/ui/catalogIcons.js
-new file mode 100644
-index 0000000..6969bb8
---- /dev/null
-+++ b/app/components/ui/catalogIcons.js
-@@ -0,0 +1,6 @@
-+export const catalogIcons = Object.freeze({
-+  music: ['Música', '♫'], gamepad: ['Controle', '🎮'], fighting: ['Luta', '🥊'],
-+  computer: ['Computador', '▣'], vr: ['Realidade virtual', '🥽'], racing: ['Corrida', '🏁'],
-+  competition: ['Competição', '🏆'], target: ['Alvo', '◎'], sports: ['Esportes', '⚽'],
-+  strategy: ['Estratégia', '♟'], arcade: ['Arcade', '🕹'], other: ['Outro', '◇'],
-+});
++### 10.20 Tipagem do icone no deploy
++
++O deploy de 85ceca6 reportou erros TypeScript: ExperienceState nao declarava iconKey, embora service e controller o utilizassem. Adicionado iconKey: string | null e corrigida a fixture tipada HTTP; personalCompletedCount preservado. Nenhum teste ou typecheck executado nesta correcao. Revalidar com Luna Medium: typecheck de producao e de testes, lint, build e suites experiences.test.ts e experiences-http.test.ts no ambiente sintetico da secao 10.13.
