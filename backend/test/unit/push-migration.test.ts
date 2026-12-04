@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { getTableConfig } from "drizzle-orm/pg-core";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { pushInstallations } from "../../src/database/schema";
+import { checkoutMigrations } from "../integration/admin-event-operations-db-guard";
+
+const localRequire = createRequire(__filename);
+const fixtures = [localRequire("../../scripts/prepare-staff-homologation.cjs"),
+  localRequire("../../scripts/prepare-staff-a4-homologation.cjs")];
+
+// Copies only migration text into an isolated temporary directory; never opens a DB.
+function migrationCopy(work: (folder: string) => void) {
+  const folder = mkdtempSync(join(tmpdir(), "arenago-p02-migration-"));
+  try {
+    mkdirSync(join(folder, "meta"));
+    const source = resolve(__dirname, "../../drizzle");
+    const journal = readFileSync(join(source, "meta/_journal.json"), "utf8");
+    writeFileSync(join(folder, "meta/_journal.json"), journal);
+    for (const entry of JSON.parse(journal).entries) {
+      writeFileSync(join(folder, `${entry.tag}.sql`), readFileSync(join(source, `${entry.tag}.sql`)));
+    }
+    work(folder);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}
+
+for (const ending of ["\n", "\r\n"]) {
+  test(`P02-C guardas aprovam sufixos em ${ending === "\n" ? "LF" : "CRLF"} sem normalizar hashes fisicos`, () => {
+    migrationCopy(folder => {
+      for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations"]) {
+        const file = join(folder, `${tag}.sql`);
+        writeFileSync(file, readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/\n/g, ending));
+      }
+      const physical = readMigrationFiles({ migrationsFolder: folder }).slice(0, 9);
+      assert.deepEqual(checkoutMigrations(folder), physical);
+      for (const fixture of fixtures) assert.deepEqual(fixture.expectedMigrations(folder),
+        physical.map(m => ({ when: String(m.folderMillis), hash: m.hash })));
+    });
+  });
+}
+for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations"]) {
+  test(`P02-C guardas recusam conteudo alterado em ${tag}, mesmo com fim de linha valido`, () => {
+    migrationCopy(folder => {
+      const file = join(folder, `${tag}.sql`);
+      writeFileSync(file, readFileSync(file, "utf8") + "\n-- unauthorized change\n");
+      assert.throws(() => checkoutMigrations(folder));
+      for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder));
+    });
+  });
+}
+test("P02-C guardas recusam journal fora de ordem apesar de hashes de SQL aprovados", () => {
+  migrationCopy(folder => {
+    const file = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(file, "utf8"));
+    journal.entries[10].when = journal.entries[9].when;
+    writeFileSync(file, JSON.stringify(journal));
+    assert.throws(() => checkoutMigrations(folder));
+    for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder));
+  });
+});
+
+test("P02-C migration 0011 tem journal contínuo, snapshot encadeado e nenhuma alteração histórica",()=>{
+  const folder=resolve(__dirname,"../../drizzle");
+  const json=(name:string)=>JSON.parse(readFileSync(resolve(folder,"meta",name),"utf8"));
+  const journal=json("_journal.json"),previous=json("0009_snapshot.json"),current=json("0010_snapshot.json");
+  assert.equal(journal.entries.length,11);assert.equal(journal.entries[10].tag,"0011_push_installations");
+  for(let i=0;i<journal.entries.length;i++){
+    assert.equal(journal.entries[i].idx,i);if(i)assert.ok(journal.entries[i].when>journal.entries[i-1].when);
+  }
+  assert.equal(current.prevId,previous.id);assert.notEqual(current.id,previous.id);
+  assert.equal(readMigrationFiles({migrationsFolder:folder}).length,11);
+  for(const [key,value] of Object.entries(previous.tables))if(key!=="public.sessions")assert.deepEqual(current.tables[key],value);
+  assert.deepEqual(current.tables["public.sessions"],{...previous.tables["public.sessions"],uniqueConstraints:{
+    ...previous.tables["public.sessions"].uniqueConstraints,
+    uq_sessions_id_user:{name:"uq_sessions_id_user",nullsNotDistinct:false,columns:["id","user_id"]},
+  }});
+  const config=getTableConfig(pushInstallations);
+  assert.equal(config.indexes.length,2);assert.ok(config.indexes.every(i=>i.config.unique));
+  const foreign=config.foreignKeys.find(f=>f.getName()==="fk_push_installations_session");
+  assert.ok(foreign);assert.deepEqual(foreign.reference().columns.map(c=>c.name),["session_id","user_id"]);
+  assert.deepEqual(foreign.reference().foreignColumns.map(c=>c.name),["id","user_id"]);
+  assert.equal(config.checks.length,6);
+});

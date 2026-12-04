@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -44,6 +44,14 @@ export function AppNavigation() {
     : initialRouteName === 'StaffPending' ? 'staff'
       : initialRouteName === 'IdentityRecovery' ? 'recovery'
       : isAuthenticated ? 'participant' : 'public';
+  const navigationRef = useRef(null);
+  const pendingPush = useRef(null);
+  const openPushCall = signal => {
+    if (roleArea !== 'participant' || !signal.isCurrent()) return;
+    if (!navigationRef.current?.isReady()) { pendingPush.current = signal; return; }
+    pendingPush.current = null;
+    navigationRef.current.navigate('MainTabs', { screen: 'Início' });
+  };
   const sessionKey = isAuthenticated
     ? `${roleArea}:${auth?.user?.id || ''}:${auth?.user?.sessionId || ''}:${auth?.getSessionEpoch?.() ?? ''}`
     : 'public';
@@ -138,8 +146,10 @@ export function AppNavigation() {
       : availableScreens;
 
   return (
-    <ParticipationProvider key={sessionKey}>
-      <NavigationContainer key={sessionKey}>
+    <ParticipationProvider key={sessionKey} onOpenPushCall={openPushCall}>
+      <NavigationContainer key={sessionKey} ref={navigationRef} onReady={() => {
+        if (pendingPush.current) openPushCall(pendingPush.current);
+      }}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {orderedScreens.map(({ name, component, getComponent, options }) => (
             <Stack.Screen

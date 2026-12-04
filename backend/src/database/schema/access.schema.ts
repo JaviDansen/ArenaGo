@@ -37,6 +37,7 @@ export const sessions = pgTable(
   },
   (table) => [
     uniqueIndex("uq_sessions_one_unrevoked_user").on(table.userId).where(sql`${table.revokedAt} IS NULL`),
+    unique("uq_sessions_id_user").on(table.id, table.userId),
     foreignKey({ name: "fk_sessions_user", columns: [table.userId], foreignColumns: [users.id] }),
   ],
 );

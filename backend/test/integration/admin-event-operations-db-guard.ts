@@ -1,5 +1,6 @@
 import { devNull } from "node:os";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool } from "pg";
@@ -76,11 +77,10 @@ async function query(client: PreflightClient, statement: string, phase: string) 
   }
 }
 
-export function checkoutMigrations() {
+export function checkoutMigrations(migrationsFolder = resolve(__dirname, "../../drizzle")) {
   try {
-    const migrationsFolder = resolve(__dirname, "../../drizzle");
     const journal = JSON.parse(readFileSync(resolve(migrationsFolder, "meta/_journal.json"), "utf8"));
-    const checkoutTags = [...expectedTags, "0010_admin_totp_enrollment"];
+    const checkoutTags = [...expectedTags, "0010_admin_totp_enrollment", "0011_push_installations"];
     if (journal.version !== "7" || journal.dialect !== "postgresql" || !Array.isArray(journal.entries) || journal.entries.length !== checkoutTags.length ||
         journal.entries.some((entry: { tag: string; idx: number; when: number }, idx: number) =>
           entry.tag !== checkoutTags[idx] || entry.idx !== idx || !Number.isSafeInteger(entry.when) ||
@@ -88,11 +88,17 @@ export function checkoutMigrations() {
       throw new Error();
     }
     const migrations = readMigrationFiles({ migrationsFolder });
-    if (migrations.length !== checkoutTags.length || migrations[9].folderMillis !== 1796385600000 || migrations[9].hash !== "3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f") throw new Error();
+    // Only checkout suffix approval is independent of Git's Windows line endings.
+    // Database history below still compares the original, byte-exact migration hashes.
+    const suffixHash = (index: number) => createHash("sha256").update(
+      readFileSync(resolve(migrationsFolder, `${checkoutTags[index]}.sql`), "utf8").replace(/\r\n/g, "\n"),
+    ).digest("hex");
+    if (migrations.length !== checkoutTags.length || migrations[9].folderMillis !== 1796385600000 || suffixHash(9) !== "3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f") throw new Error();
     // A campanha mantém o histórico físico exato 0001–0009; não aplica a 0010.
+    if (migrations[10].folderMillis !== 1796385600001 || suffixHash(10) !== "a20bb7716ffd27d96cd12078350adc219a0b1b0c5273763490c7da1046397790") throw new Error();
     return migrations.slice(0, expectedTags.length);
   } catch {
-    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e o sufixo aprovado 0010.");
+    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e os sufixos aprovados 0010–0011.");
   }
 }
 

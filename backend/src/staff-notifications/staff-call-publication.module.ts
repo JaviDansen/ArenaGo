@@ -1,9 +1,6 @@
 import { Module } from "@nestjs/common";
-import { NoopStaffCallPublisher, StaffCallPublisher } from "./staff-call-publisher";
+import { PushNotificationsModule } from "../push-notifications/push-notifications.module";
 
-/** Único ponto de substituição do adaptador para PARTICIPANTE-02, sem importar módulos Staff. */
-@Module({
-  providers: [{ provide: StaffCallPublisher, useClass: NoopStaffCallPublisher }],
-  exports: [StaffCallPublisher],
-})
+/** Porta preservada; reexporta a instância única do provider de notificações. */
+@Module({ imports: [PushNotificationsModule], exports: [PushNotificationsModule] })
 export class StaffCallPublicationModule {}

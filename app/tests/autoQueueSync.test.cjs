@@ -8,7 +8,7 @@ const { loadModule, createParticipantUiStubs, createParticipantThemeStub, nodes,
 // ============================================================================
 
 test('queueAlertService: dispara vibração única para nova chamada quando aplicativo está ativo', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -41,7 +41,7 @@ test('queueAlertService: dispara vibração única para nova chamada quando apli
 });
 
 test('queueAlertService (Cenário 4): chamada recebida enquanto o aplicativo está em segundo plano NÃO vibra', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -68,7 +68,7 @@ test('queueAlertService (Cenário 4): chamada recebida enquanto o aplicativo est
 });
 
 test('queueAlertService (Cenário 5): retomada sem vibração retroativa para chamada ocorrida no segundo plano', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -112,7 +112,7 @@ test('queueAlertService (Cenário 5): retomada sem vibração retroativa para ch
 });
 
 test('queueAlertService (Cenário 6): nova chamada legítima após retomada dispara vibração', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -140,7 +140,7 @@ test('queueAlertService (Cenário 6): nova chamada legítima após retomada disp
 });
 
 test('queueAlertService (Cenário 7): ausência de vibrações duplicadas em chamadas repetidas', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -170,7 +170,7 @@ test('queueAlertService (Cenário 7): ausência de vibrações duplicadas em cha
 });
 
 test('queueAlertService: NÃO vibra para chamadas preexistentes na carga inicial (reabertura/reconexão)', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -194,7 +194,7 @@ test('queueAlertService: NÃO vibra para chamadas preexistentes na carga inicial
 });
 
 test('queueAlertService: logout ou troca de conta impede alerta de sessão anterior e isola chaves', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -1735,7 +1735,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
   global.clearInterval = () => {};
 
   try {
-    const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+    const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
       if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
       return require(name);
     }).exports;
@@ -1841,7 +1841,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
       }
       if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
-        return { createQueueAlertManager };
+        return { createQueueAlertManager, sharedCallAlertMemory: createCallAlertMemory() };
       }
       return require(name);
     }).exports.default;
@@ -2076,7 +2076,7 @@ function createArenaAuditRig({ initialRead } = {}) {
     listeners.add(listener);
     return { remove: () => listeners.delete(listener) };
   } };
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', require).exports;
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', require).exports;
   const loaded = loadModule('screens/arena/RealArenaScreen.js', name => {
     if (name === 'react') return {
       useRef: initial => {
@@ -2122,7 +2122,7 @@ function createArenaAuditRig({ initialRead } = {}) {
       describeParticipationActionError: error => error.message,
     };
     if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
-    if (name === '../../services/queueAlertService') return { createQueueAlertManager };
+    if (name === '../../services/queueAlertService') return { createQueueAlertManager, sharedCallAlertMemory: createCallAlertMemory() };
     return require(name);
   });
   loaded.context.setInterval = (fn, ms) => {

@@ -190,6 +190,15 @@ const arenaState = (body = catalogBody(), extra = {}) => ({
   ...service.parseArenaExperiences(body, EVENT), currentQueueEntry: null, pendingIntent: null, ...extra,
 });
 
+test('P02-B retirada pendente bloqueia Sair da Arena e mantém ação contextual de recuperação', () => {
+  const state = arenaState(catalogBody(), { currentQueueEntry: {
+    id: ST_A, experienceId: EXP_A, experienceName: 'Experiência A', status: 'waiting', position: 1,
+  }, pendingWithdrawal: { userId: USER, participationId: PARTICIPATION, queueEntryId: ST_A, key: ST_B } });
+  const h = render(state);
+  assert.equal(h.buttons('Sair da Arena')[0].props.disabled, true);
+  assert.equal(h.buttons('Conferir saída desta fila').length, 1);
+});
+
 test('P02-A Minha Arena exibe totais reais e estações sem confundir disponibilidade com ocupação', () => {
   const h = render(arenaState());
   assert.ok(h.texts.includes('2 pessoas aguardando'), 'espera preservada');

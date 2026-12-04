@@ -71,6 +71,13 @@
       "when": 1796385600000,
       "tag": "0010_admin_totp_enrollment",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796385600001,
+      "tag": "0011_push_installations",
+      "breakpoints": true
     }
   ]
 }
