@@ -15,23 +15,24 @@ export function formatEntryCallTimestamp(calledAt, options = {}) {
   const parsedMs = Date.parse(calledAt);
   if (!Number.isFinite(parsedMs)) return null;
   const date = new Date(parsedMs);
-  let formatted = null;
-  try {
-    const formatter = new Intl.DateTimeFormat('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      ...(options?.timeZone ? { timeZone: options.timeZone } : {}),
-    });
-    const candidate = formatter.format(date);
-    if (/^\d{2}:\d{2}$/.test(candidate)) formatted = candidate;
-  } catch {
-    formatted = null;
+  const timeZone = typeof options?.timeZone === 'string' ? options.timeZone.trim() : '';
+  if (timeZone) {
+    try {
+      const formatter = new Intl.DateTimeFormat('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone,
+      });
+      const candidate = formatter.format(date);
+      if (/^\d{2}:\d{2}$/.test(candidate)) {
+        return `Chamado às ${candidate}`;
+      }
+    } catch {
+      // Fuso ausente ou inválido: usa fallback explícito em UTC, sem horário local silencioso.
+    }
   }
-  if (!formatted) {
-    formatted = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-  }
-  return `Chamado às ${formatted}`;
+  return `Chamado às ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} (UTC)`;
 }
 
 function EntryUserTile() {
@@ -176,8 +177,11 @@ export function EntryCurrentCallCard({
   onMarkAbsent,
   onRemoveFromQueue,
   getNow,
+  timeZone = null,
 }) {
-  const timestampLabel = pendingCall ? formatEntryCallTimestamp(pendingCall.calledAt) : null;
+  const timestampLabel = pendingCall
+    ? formatEntryCallTimestamp(pendingCall.calledAt, timeZone ? { timeZone } : {})
+    : null;
   const showConfirmUnavailableNote = Boolean(
     pendingCall && !disabled && !canConfirm && (canMarkAbsent || canRemove),
   );

@@ -22,7 +22,11 @@ export class StaffQueriesController {
   @Header("Cache-Control", "no-store")
   async events(@CurrentUserId() userId: string) {
     const events = await this.queries.listEvents(userId);
-    return { events: events.map(({ id, name, status, effectivePhase }) => ({ id, name, status, effectivePhase })) };
+    return {
+      events: events.map(({ id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt }) => ({
+        id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt,
+      })),
+    };
   }
 
   @Get(":eventId/experiences")

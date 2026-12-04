@@ -288,6 +288,9 @@ function describeDialog(kind) {
 
 export function StationConfirmModal({ visible, dialog, verifying = false, onConfirm, onCancel }) {
   const meta = describeDialog(dialog?.action?.kind);
+  const participantLabel = ['complete', 'absent', 'remove_called'].includes(dialog?.action?.kind)
+    ? dialog?.observed?.pending?.displayName ?? null
+    : null;
   return (
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onCancel}>
       <SafeAreaView style={styles.modalSafe} edges={['top', 'right', 'bottom', 'left']}>
@@ -301,6 +304,12 @@ export function StationConfirmModal({ visible, dialog, verifying = false, onConf
               showsVerticalScrollIndicator
             >
               <Text style={styles.modalTitle} accessibilityRole="header">{meta.title}</Text>
+              {participantLabel ? (
+                <View style={styles.modalParticipantBox}>
+                  <Text style={styles.modalParticipantCaption}>Participante selecionado</Text>
+                  <Text style={styles.modalParticipantName}>{participantLabel}</Text>
+                </View>
+              ) : null}
               <Text style={styles.modalText}>{meta.description}</Text>
               <Text style={styles.modalNote}>
                   {verifying ? 'Verificando a estação. Cancele e atualize se a conexão falhar.'
@@ -426,6 +435,10 @@ const styles = StyleSheet.create({
   modalScroll: { flexGrow: 0, flexShrink: 1 },
   modalScrollContent: { padding: 20, gap: 12 },
   modalTitle: { color: c.text, fontSize: 19, lineHeight: 25, fontWeight: '700' },
+  modalParticipantBox: { backgroundColor: '#1E152E', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10,
+    borderWidth: 1, borderColor: 'rgba(196, 118, 237, 0.35)', gap: 2 },
+  modalParticipantCaption: { color: c.muted, fontSize: 12, lineHeight: 16 },
+  modalParticipantName: { color: c.text, fontSize: 16, lineHeight: 22, fontWeight: '700', flexShrink: 1 },
   modalText: { color: c.muted, fontSize: 15, lineHeight: 22 },
   modalNote: { color: '#FCD34D', fontSize: 13, lineHeight: 19 },
   disabled: { opacity: 0.45 },

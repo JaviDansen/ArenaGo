@@ -25,7 +25,8 @@ const stations = { eventId, experienceQueues: [{ experienceId, waitingCount: 3 }
 const queue = { eventId, experienceId, observedAt: at, waitingCount: 3,
   acceptingNewEntries: false, canCallWaitingEntries: true, firstWaitingQueueEntryId: id(6) };
 let stationResult: StaffStationsResult, queueResult: StaffQueueResult, experienceResult: StaffExperiencesResult, failure: Error | undefined;
-let eventResults: Array<{ id: string; name: string; status: "open"; effectivePhase: "not_ready" }> = [];
+let eventResults: Array<{ id: string; name: string; timezone: string; status: string; effectivePhase: string;
+  startsAt: string; effectiveClosedAt: string | null }> = [];
 const calls: unknown[][] = [];
 @Module({ controllers: [StaffQueriesController], providers: [SessionAuthGuard,
   { provide: AuthService, useValue: { authenticateBearerToken: async (token: string) => {
@@ -69,11 +70,22 @@ test("descoberta HTTP exige sessão e usa somente o usuário autenticado", async
   problem(await supertest(app.getHttpServer()).get("/api/v1/staff/events"), 401, "MISSING_ACCESS_TOKEN");
   problem(await get("/api/v1/staff/events").set("Authorization", "Bearer invalid"), 401, "INVALID_ACCESS_TOKEN");
   assert.equal(calls.length, 0);
-  eventResults = [{ id: eventId, name: "Arena", status: "open", effectivePhase: "not_ready" }];
+  const startsAt = "2026-11-03T14:00:00.000001Z", effectiveClosedAt = "2026-11-03T16:00:00.000002Z";
+  eventResults = [
+    { id: eventId, name: "Arena", timezone: "America/Sao_Paulo", status: "open", effectivePhase: "not_ready",
+      startsAt, effectiveClosedAt: null },
+    { id: id(8), name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
+      startsAt, effectiveClosedAt },
+  ];
   Object.assign(eventResults[0], { userId: id(9), accessCode: "PRIVATE" });
   const r = await get("/api/v1/staff/events").query({ userId: id(9) });
   assert.equal(r.status, 200); assert.equal(r.headers["cache-control"], "no-store");
-  assert.deepEqual(r.body, { events: [{ id: eventId, name: "Arena", status: "open", effectivePhase: "not_ready" }] });
+  assert.deepEqual(r.body, { events: [
+    { id: eventId, name: "Arena", timezone: "America/Sao_Paulo", status: "open", effectivePhase: "not_ready",
+      startsAt, effectiveClosedAt: null },
+    { id: id(8), name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
+      startsAt, effectiveClosedAt },
+  ] });
   assert.deepEqual(calls, [["events", userId]]);
 });
 test("descoberta HTTP retorna lista vazia sem concessões", async () => {
