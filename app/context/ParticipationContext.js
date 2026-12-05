@@ -3,6 +3,11 @@ import { AppState } from 'react-native';
 import { useAuth } from './AuthContext';
 import { createParticipationStore } from '../services/participationService';
 import { createEventAdmissionStore } from '../services/eventAdmissionService';
+import { createExternalCallAlertObserver } from '../services/queueAlertService';
+
+/** PARTICIPANTE-02 (§6): observador de chamada externa por store, sem hooks adicionais no provider. */
+const externalCallObservers = new WeakMap();
+const isActiveApp = () => (AppState?.currentState ? AppState.currentState === 'active' : true);
 
 export const ParticipationContext = createContext(null);
 
@@ -23,6 +28,9 @@ export function ParticipationProvider({ children }) {
     });
   }
   const store = storeRef.current;
+  if (!externalCallObservers.has(store) && typeof createExternalCallAlertObserver === 'function') {
+    externalCallObservers.set(store, createExternalCallAlertObserver({ isAppActive: isActiveApp }));
+  }
   const admissionRef = useRef(null);
   if (!admissionRef.current) {
     admissionRef.current = createEventAdmissionStore({
@@ -42,7 +50,10 @@ export function ParticipationProvider({ children }) {
   const epoch = userId && typeof auth.getSessionEpoch === 'function' ? auth.getSessionEpoch() : null;
 
   useEffect(() => {
-    const stopParticipation = store.subscribe(setSnapshot);
+    const stopParticipation = store.subscribe((next) => {
+      setSnapshot(next);
+      try { externalCallObservers.get(store)?.observeSnapshot(next); } catch { /* alerta nunca afeta o estado */ }
+    });
     const stopAdmission = admissionStore.subscribe(setAdmissionSnapshot);
     return () => { stopParticipation(); stopAdmission(); };
   }, [store, admissionStore]);
@@ -59,7 +70,10 @@ export function ParticipationProvider({ children }) {
     if (previous === 'background' || previous === 'inactive') store.suspend();
     const subscription = AppState.addEventListener('change', next => {
       if (next === 'active' && previous !== 'active') void store.resume();
-      else if (next === 'background' || next === 'inactive') store.suspend();
+      else if (next === 'background' || next === 'inactive') {
+        externalCallObservers.get(store)?.markResuming();
+        store.suspend();
+      }
       previous = next;
     });
     return () => subscription.remove();

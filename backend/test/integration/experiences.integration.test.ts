@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../../src/database/schema";
+import { CallNextService } from "../../src/events/call-next.service";
+import { CompleteService } from "../../src/events/complete.service";
 import { EventsService } from "../../src/events/events.service";
 import { ExperiencesService } from "../../src/events/experiences.service";
 import type { EventExperiencesResult } from "../../src/events/experiences.types";
@@ -15,11 +17,14 @@ import { assertSafeTestDatabase } from "./test-db-guard";
 const urls = ["DATABASE_URL", "DATABASE_DIRECT_URL", "EVENTS_TEST_DATABASE_URL"].map((name) => {
   const value = assertSafeTestDatabase(process.env[name]);
   const url = new URL(value);
-  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test") {
-    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test.`);
+  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test"
+    || url.search || url.hash) {
+    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test, sem parâmetros.`);
   }
   return value;
 });
+// PARTICIPANTE-02: mesma exigência das suítes E07 — as três fontes precisam ser idênticas.
+if (urls.some((value) => value !== urls[0])) throw new Error("As três URLs explícitas precisam ser idênticas.");
 const servicePool = new Pool({ connectionString: urls[2], application_name: `arena-e06-${randomUUID()}`, max: 3 });
 const fixturePool = new Pool({ connectionString: urls[2], max: 3 });
 const database = drizzle(servicePool, { schema });
@@ -27,6 +32,14 @@ const service = new ExperiencesService(database, new EventsService(database));
 const ids = { events: [] as string[], users: [] as string[], versions: [] as string[] };
 const personalNames = new Map<string, string>();
 const orders = new Map<string, number>();
+// Operações Staff reais (PARTICIPANTE-02 Bloco A), sem reconstruir chamada ou conclusão.
+const caller = new CallNextService(database);
+const completion = new CompleteService(database);
+
+before(async () => {
+  // Confirmar o banco real antes de criar qualquer fixture.
+  assert.equal((await fixturePool.query("SELECT current_database() AS name")).rows[0].name, "arenago_events_test");
+});
 
 after(async () => {
   const errors: unknown[] = [];
@@ -54,6 +67,8 @@ async function cleanup(): Promise<void> {
     await client.query("DELETE FROM stations s USING experiences e WHERE s.experience_id=e.id AND e.event_id=ANY($1::uuid[])", [ids.events]);
     await client.query("DELETE FROM experiences WHERE event_id=ANY($1::uuid[])", [ids.events]);
     await client.query("DELETE FROM user_roles WHERE event_id=ANY($1::uuid[])", [ids.events]);
+    // Intenções criadas pelas operações Staff reais dos cenários P02-A; somente atores das fixtures.
+    await client.query("DELETE FROM idempotency_operations WHERE actor_user_id=ANY($1::uuid[])", [ids.users]);
     await client.query("DELETE FROM events WHERE id=ANY($1::uuid[])", [ids.events]);
     await client.query("DELETE FROM users WHERE id=ANY($1::uuid[])", [ids.users]);
     await client.query("DELETE FROM questionnaire_versions WHERE id=ANY($1::uuid[])", [ids.versions]);
@@ -469,4 +484,100 @@ test("P02-A concluídos contam sessões completed por estação; demais estados,
   assert.deepEqual(state.experiences[1].stations, []);
   assert.equal(JSON.stringify(state).includes(otherExperience), false);
   assert.equal(await persistedState(), before, "A leitura não altera sessões, filas ou contadores.");
+});
+
+// PARTICIPANTE-02 Bloco A — complementos da auditoria (04/12): operações Staff reais, sem fixture de sessão.
+async function realCall(a: { eventId: string; staffId: string }, experienceId: string, stationId: string) {
+  const result = await caller.callNext({ eventId: a.eventId, staffUserId: a.staffId, experienceId, stationId,
+    idempotencyKey: randomUUID(), expiresAt: new Date("2099-01-01") });
+  assert.ok(result.kind === "created", JSON.stringify(result));
+  return result.serviceSession.id;
+}
+function completeIntent(a: { eventId: string; staffId: string }, serviceSessionId: string) {
+  return { eventId: a.eventId, staffUserId: a.staffId, serviceSessionId, idempotencyKey: randomUUID(), expiresAt: new Date("2099-01-01") };
+}
+async function counters(a: { userId: string; eventId: string }) {
+  const [experience] = requireState(await service.getEventExperiences(a.userId, a.eventId)).experiences;
+  const stationSum = experience.stations.reduce((total, station) => total + station.completedCount, 0);
+  assert.equal(experience.completedCount, stationSum, "Total da experiência = soma das estações.");
+  return { waiting: experience.waitingCount, completed: experience.completedCount, station: experience.stations[0].completedCount };
+}
+async function intentions(staffId: string, idempotencyKey: string) {
+  return (await fixturePool.query(`SELECT count(*)::int AS n FROM idempotency_operations
+    WHERE actor_user_id=$1 AND operation='complete_service_session' AND idempotency_key=$2`, [staffId, idempotencyKey])).rows[0].n as number;
+}
+
+test("P02-A conclusão real pela E07.5 soma uma vez; replay idempotente e nova chave não aumentam o contador", async () => {
+  const a = await createContext();
+  const experienceId = await addExperience(a.eventId);
+  const stationId = await addStation(experienceId);
+  await addEntry(a.eventId, experienceId, "waiting");
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 0, station: 0 });
+
+  const serviceSessionId = await realCall(a, experienceId, stationId);
+  // Chamada pending ainda não é atendimento concluído.
+  assert.deepEqual(await counters(a), { waiting: 0, completed: 0, station: 0 });
+
+  const request = completeIntent(a, serviceSessionId);
+  const first = await completion.complete(request);
+  assert.equal(first.kind, "completed", JSON.stringify(first));
+  assert.deepEqual(await counters(a), { waiting: 0, completed: 1, station: 1 });
+  assert.equal(await intentions(a.staffId, request.idempotencyKey), 1);
+
+  const before = await persistedState();
+  // Replay sequencial e replays simultâneos da mesma intenção devolvem a resposta histórica.
+  assert.deepEqual(await completion.complete(request), { ...first, kind: "replay" });
+  for (const result of await Promise.all([completion.complete(request), completion.complete(request)])) {
+    assert.deepEqual(result, { ...first, kind: "replay" });
+  }
+  // Nova intenção para a mesma sessão não conclui de novo.
+  const other = completeIntent(a, serviceSessionId);
+  assert.deepEqual(await completion.complete(other), { kind: "service_not_pending" });
+  assert.equal(await intentions(a.staffId, other.idempotencyKey), 0);
+
+  assert.equal(await intentions(a.staffId, request.idempotencyKey), 1);
+  assert.equal(await persistedState(), before, "Replay e nova chave não alteram sessões, filas ou participações.");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.deepEqual(await counters(a), { waiting: 0, completed: 1, station: 1 });
+  }
+});
+
+test("P02-A conclusão confirmada durante o snapshot do catálogo: leitura corrente consistente, seguinte inclui", async () => {
+  const a = await createContext();
+  const experienceId = await addExperience(a.eventId);
+  const stationId = await addStation(experienceId);
+  // Uma conclusão anterior real e uma chamada pending real; uma pessoa continua aguardando.
+  await addEntry(a.eventId, experienceId, "waiting");
+  const earlier = await realCall(a, experienceId, stationId);
+  assert.equal((await completion.complete(completeIntent(a, earlier))).kind, "completed");
+  await addEntry(a.eventId, experienceId, "waiting");
+  await addEntry(a.eventId, experienceId, "waiting");
+  const pendingSession = await realCall(a, experienceId, stationId);
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 1, station: 1 });
+
+  const events = new EventsService(database);
+  const evaluate = events.evaluateEventAvailabilityById.bind(events);
+  let committed = false;
+  events.evaluateEventAvailabilityById = async (...args) => {
+    // O snapshot REPEATABLE READ já foi fixado pela verificação de titularidade.
+    const result = await completion.complete(completeIntent(a, pendingSession));
+    assert.equal(result.kind, "completed", JSON.stringify(result));
+    const persisted = await fixturePool.query("SELECT status FROM service_sessions WHERE id=$1", [pendingSession]);
+    assert.equal(persisted.rows[0].status, "completed", "A conclusão precisa estar confirmada antes da consulta do catálogo.");
+    committed = true;
+    return evaluate(...args);
+  };
+  const during = requireState(await new ExperiencesService(database, events).getEventExperiences(a.userId, a.eventId));
+  assert.equal(committed, true);
+  const [current] = during.experiences;
+  // Leitura corrente: o estado anterior inteiro, sem mistura de antes/depois.
+  assert.equal(current.completedCount, 1);
+  assert.equal(current.stations[0].completedCount, 1);
+  assert.equal(current.waitingCount, 1);
+  assert.equal(current.stations[0].available, true);
+  assert.equal(during.acceptingNewQueueEntries, true);
+
+  // Leitura seguinte: a conclusão aparece uma única vez, na estação e no total.
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 2, station: 2 });
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 2, station: 2 });
 });

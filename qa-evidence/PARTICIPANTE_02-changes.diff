@@ -1,14 +1,75 @@
+diff --git a/app/context/ParticipationContext.js b/app/context/ParticipationContext.js
+index b6971ea..dce23f7 100644
+--- a/app/context/ParticipationContext.js
++++ b/app/context/ParticipationContext.js
+@@ -3,6 +3,11 @@ import { AppState } from 'react-native';
+ import { useAuth } from './AuthContext';
+ import { createParticipationStore } from '../services/participationService';
+ import { createEventAdmissionStore } from '../services/eventAdmissionService';
++import { createExternalCallAlertObserver } from '../services/queueAlertService';
++
++/** PARTICIPANTE-02 (§6): observador de chamada externa por store, sem hooks adicionais no provider. */
++const externalCallObservers = new WeakMap();
++const isActiveApp = () => (AppState?.currentState ? AppState.currentState === 'active' : true);
+ 
+ export const ParticipationContext = createContext(null);
+ 
+@@ -23,6 +28,9 @@ export function ParticipationProvider({ children }) {
+     });
+   }
+   const store = storeRef.current;
++  if (!externalCallObservers.has(store) && typeof createExternalCallAlertObserver === 'function') {
++    externalCallObservers.set(store, createExternalCallAlertObserver({ isAppActive: isActiveApp }));
++  }
+   const admissionRef = useRef(null);
+   if (!admissionRef.current) {
+     admissionRef.current = createEventAdmissionStore({
+@@ -42,7 +50,10 @@ export function ParticipationProvider({ children }) {
+   const epoch = userId && typeof auth.getSessionEpoch === 'function' ? auth.getSessionEpoch() : null;
+ 
+   useEffect(() => {
+-    const stopParticipation = store.subscribe(setSnapshot);
++    const stopParticipation = store.subscribe((next) => {
++      setSnapshot(next);
++      try { externalCallObservers.get(store)?.observeSnapshot(next); } catch { /* alerta nunca afeta o estado */ }
++    });
+     const stopAdmission = admissionStore.subscribe(setAdmissionSnapshot);
+     return () => { stopParticipation(); stopAdmission(); };
+   }, [store, admissionStore]);
+@@ -59,7 +70,10 @@ export function ParticipationProvider({ children }) {
+     if (previous === 'background' || previous === 'inactive') store.suspend();
+     const subscription = AppState.addEventListener('change', next => {
+       if (next === 'active' && previous !== 'active') void store.resume();
+-      else if (next === 'background' || next === 'inactive') store.suspend();
++      else if (next === 'background' || next === 'inactive') {
++        externalCallObservers.get(store)?.markResuming();
++        store.suspend();
++      }
+       previous = next;
+     });
+     return () => subscription.remove();
 diff --git a/app/screens/arena/RealArenaScreen.js b/app/screens/arena/RealArenaScreen.js
-index 6532a54..d82f8a6 100644
+index 6532a54..d6d4b21 100644
 --- a/app/screens/arena/RealArenaScreen.js
 +++ b/app/screens/arena/RealArenaScreen.js
-@@ -13,12 +13,43 @@ import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '.
- import { createQueueAlertManager } from '../../services/queueAlertService';
+@@ -6,19 +6,51 @@ import { ActivityIndicator, Alert, AppState, Image, ScrollView, StyleSheet, Text
+ 
+ import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
+ import { useAuth } from '../../context/AuthContext';
+-import { createArenaQueueCoordinator, describeArenaError } from '../../services/arenaQueueService';
+-import { defaultArenaQueueIntentStorage } from '../../services/arenaQueueIntentStorage';
++import { createArenaQueueCoordinator, describeArenaError, QUEUE_LEFT_NEUTRAL_MESSAGE,
++  QUEUE_WITHDRAWN_MESSAGE } from '../../services/arenaQueueService';
++import { defaultArenaQueueIntentStorage, defaultArenaWithdrawalIntentStorage } from '../../services/arenaQueueIntentStorage';
+ import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
+ import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '../../services/participationHistoryService';
+-import { createQueueAlertManager } from '../../services/queueAlertService';
++import { createQueueAlertManager, sharedCallAlertMemory } from '../../services/queueAlertService';
  import { colors, radii, spacing, typography } from '../../theme';
  import participantColors from '../../theme/participantColors';
 -import { formatExperienceCount, formatQueuePosition, formatWaitingCount } from '../../utils/arenaQueuePresentation';
-+import { formatCompletedCount, formatExperienceCount, formatQueuePosition, formatStationLine, formatStationSummary,
-+  formatWaitingCount } from '../../utils/arenaQueuePresentation';
++import { formatCompletedCount, formatConfirmedAt, formatExperienceCount, formatQueuePosition, formatStationLine,
++  formatStationSummary, formatWaitingCount } from '../../utils/arenaQueuePresentation';
  
  // Variações locais violeta da R01; não alteram o tema dos demais módulos.
  const arenaPalette = { surface: '#191326', secondary: '#181626', selected: participantColors.selected,
@@ -47,17 +108,211 @@ index 6532a54..d82f8a6 100644
  /** Tela real de participação ativa. Sem alterações de domínio feitas em estado React. */
  export default function RealArenaScreen({ participation, refreshParticipation, onOpenEvaluation }) {
    const auth = useAuth();
-@@ -246,6 +277,9 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+@@ -115,9 +147,12 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+       getIdentity: () => {
+         const a = authRef.current;
+         return a?.isAuthenticated && a.user?.id
+-          ? { userId: a.user.id, epoch: typeof a.getSessionEpoch === 'function' ? a.getSessionEpoch() : null }
++          ? { userId: a.user.id, sessionId: a.sessionId ?? null,
++            epoch: typeof a.getSessionEpoch === 'function' ? a.getSessionEpoch() : null }
+           : null;
+       },
++      // PARTICIPANTE-02 (§6): memória única do app; trocar de tela não repete a vibração da mesma ocorrência.
++      memory: sharedCallAlertMemory,
+       isAppActive: () => (typeof AppState !== 'undefined' && AppState.currentState ? AppState.currentState === 'active' : true),
+       vibrate: () => {
+         try {
+@@ -133,6 +168,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+   const coordinator = useMemo(() => createArenaQueueCoordinator({
+     client,
+     storage: defaultArenaQueueIntentStorage,
++    withdrawalStorage: defaultArenaWithdrawalIntentStorage,
+     createKey: () => Crypto.randomUUID(),
+     isCurrent: () => mountedRef.current && focused.current && lastSessionKeyRef.current === sessionKey
+       && authRef.current?.isAuthenticated === true && authRef.current?.user?.id === userId
+@@ -175,7 +211,8 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+         stateRef.current = next;
+         setState(next);
+         setReadError(null);
+-        setNotice(null);
++        // PARTICIPANTE-02 (C-15): saída pendente cuja entrada sumiu → feedback neutro, nunca "sucesso".
++        setNotice(next.withdrawalOutcome === 'entry_gone' ? QUEUE_LEFT_NEUTRAL_MESSAGE : null);
+         setSyncStale(false);
+         const isInitial = !initialReadDoneRef.current;
+         initialReadDoneRef.current = true;
+@@ -246,6 +283,9 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
          stateRef.current = next;
          setState(next);
          setReadError(null);
 +        // PARTICIPANTE-02 (G1): como em `refresh`, uma leitura oficial encerra avisos anteriores.
 +        // Sem isso, o aviso de ingresso reaparecia quando a fila sumia após conclusão/ausência.
-+        setNotice(null);
++        setNotice(next.withdrawalOutcome === 'entry_gone' ? QUEUE_LEFT_NEUTRAL_MESSAGE : null);
          setLoading(false);
          setSyncStale(false);
          const isInitial = !initialReadDoneRef.current;
-@@ -585,10 +619,17 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+@@ -321,6 +361,31 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+     };
+   }, [refresh, syncSilent]));
+ 
++  /**
++   * PARTICIPANTE-02 (§3): só um estado relido oficialmente após a operação substitui o exibido e encerra
++   * o aviso de desatualização. Sem releitura (`state: null`), o último estado confirmado permanece na
++   * tela marcado como desatualizado, com a recuperação segura de "Tentar novamente".
++   */
++  const applyOperationState = (result) => {
++    if (!result.state) {
++      if (result.kind !== 'busy' && stateRef.current) setSyncStale(true);
++      return;
++    }
++    readSeqRef.current += 1;
++    stateRef.current = result.state;
++    setState(result.state);
++    setSyncStale(false);
++    const isInitial = !initialReadDoneRef.current;
++    initialReadDoneRef.current = true;
++    alertManagerRef.current?.checkAndAlert({
++      queueEntry: result.state.currentQueueEntry,
++      participationId,
++      isInitial,
++      // O resultado pode vir de uma escrita iniciada antes da suspensão.
++      isResuming: resumingFromBackgroundRef.current,
++    });
++  };
++
+   const join = async (experienceId) => {
+     if (busyRef.current || !focused.current || !sameSession() || loading || !state) return;
+     // Invalida leituras automáticas (polling) anteriores que ainda estejam pendentes
+@@ -344,25 +409,13 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+       ) {
+         return;
+       }
+-      if (result.state) {
+-        readSeqRef.current += 1;
+-        stateRef.current = result.state;
+-        setState(result.state);
+-        setSyncStale(false);
+-        const isInitial = !initialReadDoneRef.current;
+-        initialReadDoneRef.current = true;
+-        alertManagerRef.current?.checkAndAlert({
+-          queueEntry: result.state.currentQueueEntry,
+-          participationId,
+-          isInitial,
+-          // O resultado pode vir de uma escrita iniciada antes da suspensão.
+-          isResuming: resumingFromBackgroundRef.current,
+-        });
+-      }
++      applyOperationState(result);
+       if (result.kind === 'confirmed') setNotice('Entrada na fila confirmada pelo servidor.');
+       else if (result.kind === 'already') setNotice('Você já possui uma entrada na fila.');
+       else if (result.kind === 'pending_other') setError('Há outra tentativa de fila pendente nesta conta. Nenhuma nova entrada foi enviada.');
++      else if (result.kind === 'pending_withdrawal') setError('Há uma saída de fila aguardando confirmação. Confira antes de entrar em outra fila.');
+       else if (result.kind === 'closed') setError('Esta experiência não está mais aceitando entradas.');
++      else if (result.kind === 'busy') return;
+       else setError(result.message || 'Entrada não confirmada. Atualize e repita somente com a mesma chave.');
+     } catch (err) {
+       if (sameSession() && operationRef.current === operation && focused.current
+@@ -374,8 +427,56 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+     }
+   };
+ 
++  /** C-15: envia a retirada da entrada exata. Chamada apenas por ação explícita (botão/confirmação). */
++  const sendWithdrawal = async (queueEntryId) => {
++    if (busyRef.current || !focused.current || !sameSession() || !stateRef.current) return;
++    readSeqRef.current += 1;
++    activeReadSeqRef.current = 0;
++    activeReadFocusGenRef.current = 0;
++    busyRef.current = true;
++    const operation = {};
++    operationRef.current = operation;
++    setBusy(true);
++    setError(null);
++    setNotice(null);
++    const generation = focusGeneration.current;
++    try {
++      const result = await coordinator.withdraw(context, queueEntryId);
++      if (!focused.current || operationRef.current !== operation || !sameSession()
++        || focusGeneration.current !== generation || finishedRef.current) return;
++      applyOperationState(result);
++      if (result.kind === 'withdrawn') setNotice(QUEUE_WITHDRAWN_MESSAGE);
++      else if (result.kind === 'entry_gone') setNotice(QUEUE_LEFT_NEUTRAL_MESSAGE);
++      else if (result.kind === 'pending_join') setError('Há uma entrada na fila aguardando confirmação. Confira antes de sair.');
++      else if (result.kind === 'busy') return;
++      else setError(result.message || 'Saída da fila não confirmada. Confira antes de tentar novamente.');
++    } catch (err) {
++      if (sameSession() && operationRef.current === operation && focused.current
++        && focusGeneration.current === generation) setError(describeArenaError(err));
++    } finally {
++      if (releaseOperation(operation) && focused.current && focusGeneration.current !== generation) void refresh();
++    }
++  };
++
++  const withdraw = () => {
++    const current = stateRef.current?.currentQueueEntry;
++    if (!current || busyRef.current || finishedRef.current || loading || stateRef.current?.pendingIntent) return;
++    // Recuperação de resultado incerto: mesma intenção e mesma chave, sem nova confirmação.
++    if (stateRef.current?.pendingWithdrawal?.queueEntryId === current.id) {
++      void sendWithdrawal(current.id);
++      return;
++    }
++    const message = current.status === 'called'
++      ? 'Você foi chamado para uma estação. Ao desistir, sua chamada poderá ser cancelada. Você continua na Arena.'
++      : 'Você continua na Arena e, quando estiver apto, poderá entrar em outra fila.';
++    Alert.alert('Sair desta fila?', message, [
++      { text: 'Continuar na fila', style: 'cancel' },
++      { text: 'Sair desta fila', style: 'destructive', onPress: () => { void sendWithdrawal(current.id); } },
++    ]);
++  };
++
+   const finish = () => {
+-    if (busyRef.current || finishedRef.current || loading || state?.pendingIntent) return;
++    if (busyRef.current || finishedRef.current || loading || state?.pendingIntent || state?.pendingWithdrawal) return;
+     Alert.alert('Deseja sair da Arena?', 'Sua participação será encerrada e não poderá ser retomada.', [
+       { text: 'Cancelar', style: 'cancel' },
+       { text: 'Sair da Arena', style: 'destructive', onPress: async () => {
+@@ -425,6 +526,8 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+ 
+   const entry = state?.currentQueueEntry;
+   const pending = state?.pendingIntent;
++  const pendingWithdrawal = entry && state?.pendingWithdrawal?.queueEntryId === entry.id ? state.pendingWithdrawal : null;
++  const confirmedAt = syncStale ? formatConfirmedAt(state?.confirmedAt, participation.eventTimezone) : null;
+   const pendingHere = pending?.participationId === participationId;
+   const hasOtherPending = Boolean(pending && !pendingHere);
+   const lockActions = busy || loading || Boolean(entry) || Boolean(pending);
+@@ -472,7 +575,9 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+           <View style={styles.syncWarningCard} accessibilityRole="alert">
+             <Badge label="INSTÁVEL" variant="warning" size="sm" />
+             <Text style={styles.syncWarningText}>
+-              Conexão instável. Exibindo as últimas informações confirmadas.
++              {confirmedAt
++                ? `Conexão instável. Exibindo as informações confirmadas às ${confirmedAt}.`
++                : 'Conexão instável. Exibindo as últimas informações confirmadas.'}
+             </Text>
+           </View>
+         ) : null}
+@@ -526,6 +631,22 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+                   : 'Sua posição e chamada são atualizadas automaticamente.'}
+               </Text>
+             </View>
++            {pendingWithdrawal ? (
++              <Text style={styles.withdrawPendingText} accessibilityLiveRegion="polite" testID="arena-withdraw-pending">
++                A saída desta fila ainda não foi confirmada. Confira para repetir a mesma solicitação.
++              </Text>
++            ) : null}
++            <Button
++              palette={participantColors}
++              title={pendingWithdrawal ? 'Conferir saída desta fila' : 'Sair desta fila'}
++              variant="ghost"
++              size="sm"
++              textStyle={styles.secondaryActionText}
++              disabled={busy || loading || Boolean(pending)}
++              onPress={withdraw}
++              style={styles.withdrawAction}
++              testID="arena-withdraw-queue"
++            />
+           </Card>
+         ) : null}
+ 
+@@ -585,10 +706,17 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
                      <LineIcon name="queue" color={colors.text.secondary} size={14} />
                      <Text style={styles.waitingText}>{formatWaitingCount(experience.waitingCount)}</Text>
                    </View>
@@ -75,7 +330,26 @@ index 6532a54..d82f8a6 100644
                {!entry && !permitted ? <View style={styles.experienceFooter}>
                  <Text style={styles.experienceStatus}>Entrada na fila encerrada</Text>
                </View> : null}
-@@ -767,6 +808,12 @@ const styles = StyleSheet.create({
+@@ -630,7 +758,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
+             leftIcon={<LineIcon name="door" color="#E58A9D" size={18} />}
+             variant="dangerOutline"
+             size="md"
+-            disabled={busy || loading || finished || Boolean(pending)}
++            disabled={busy || loading || finished || Boolean(pending) || Boolean(state?.pendingWithdrawal)}
+             onPress={finish}
+             style={styles.leaveAction}
+             textStyle={styles.leaveActionText}
+@@ -736,6 +864,9 @@ const styles = StyleSheet.create({
+   autoUpdateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+   autoUpdateText: { ...typography.bodySmall, color: arenaPalette.support, flex: 1 },
+   autoUpdateTextStale: { color: colors.semantic.warning },
++  // PARTICIPANTE-02 (C-15): ação secundária dentro do card da fila, distinta de "Sair da Arena".
++  withdrawAction: { marginTop: spacing.sm, alignSelf: 'center' },
++  withdrawPendingText: { ...typography.bodySmall, color: colors.semantic.warning, marginTop: spacing.sm },
+ 
+   // Experiências
+   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.sm, marginBottom: spacing.sm },
+@@ -767,6 +898,12 @@ const styles = StyleSheet.create({
    statusDotClosed: { backgroundColor: colors.text.disabled },
    experienceStatus: { ...typography.bodySmall, color: colors.text.secondary, flex: 1 },
    experienceDivider: { height: 1, backgroundColor: colors.border.subtle, marginTop: spacing.md },
@@ -88,8 +362,83 @@ index 6532a54..d82f8a6 100644
  
    // Ações
    actionsSection: { marginTop: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border.subtle },
+diff --git a/app/services/arenaQueueIntentStorage.js b/app/services/arenaQueueIntentStorage.js
+index 8ff61fc..10a1a34 100644
+--- a/app/services/arenaQueueIntentStorage.js
++++ b/app/services/arenaQueueIntentStorage.js
+@@ -3,8 +3,16 @@ import * as SecureStore from 'expo-secure-store';
+ 
+ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ 
++const validJoinIntent = (intent) => UUID.test(intent?.participationId ?? '') && UUID.test(intent?.experienceId ?? '')
++  && UUID.test(intent?.key ?? '');
++/** PARTICIPANTE-02 (C-15): a retirada fica presa à entrada exata que o participante viu na tela. */
++const validWithdrawalIntent = (intent) => UUID.test(intent?.participationId ?? '') && UUID.test(intent?.queueEntryId ?? '')
++  && UUID.test(intent?.key ?? '');
++
+ /** Armazena apenas userId/participationId/experienceId/chave de idempotência, nunca tokens. */
+-export function createArenaQueueIntentStorage({ platformOS = Platform.OS, secureStore = SecureStore } = {}) {
++export function createArenaQueueIntentStorage({ platformOS = Platform.OS, secureStore = SecureStore,
++  prefix = 'arenago.queue.intent', isValid = validJoinIntent, label = 'fila',
++  unavailable = 'A entrada na fila foi bloqueada.' } = {}) {
+   const webValues = new Map();
+   let serial = Promise.resolve();
+   const run = (job) => {
+@@ -14,13 +22,13 @@ export function createArenaQueueIntentStorage({ platformOS = Platform.OS, secure
+   };
+   const keyFor = (userId) => {
+     if (typeof userId !== 'string' || !UUID.test(userId)) throw new Error('Usuário inválido para armazenamento da fila.');
+-    return `arenago.queue.intent.${userId.toLowerCase()}`;
++    return `${prefix}.${userId.toLowerCase()}`;
+   };
+   async function secureAvailable() {
+     if (typeof secureStore.getItemAsync !== 'function' || typeof secureStore.setItemAsync !== 'function'
+         || typeof secureStore.deleteItemAsync !== 'function'
+         || (typeof secureStore.isAvailableAsync === 'function' && !(await secureStore.isAvailableAsync()))) {
+-      throw new Error('Armazenamento seguro indisponível. A entrada na fila foi bloqueada.');
++      throw new Error(`Armazenamento seguro indisponível. ${unavailable}`);
+     }
+   }
+   async function read(userId) {
+@@ -29,10 +37,9 @@ export function createArenaQueueIntentStorage({ platformOS = Platform.OS, secure
+     const raw = platformOS === 'web' ? webValues.get(key) ?? null : await secureStore.getItemAsync(key);
+     if (raw === null) return null;
+     let intent;
+-    try { intent = JSON.parse(raw); } catch { throw new Error('Intenção de fila armazenada inválida.'); }
+-    if (!intent || intent.userId !== userId || !UUID.test(intent.participationId ?? '')
+-        || !UUID.test(intent.experienceId ?? '') || !UUID.test(intent.key ?? '')) {
+-      throw new Error('Intenção de fila armazenada inválida.');
++    try { intent = JSON.parse(raw); } catch { throw new Error(`Intenção de ${label} armazenada inválida.`); }
++    if (!intent || intent.userId !== userId || !isValid(intent)) {
++      throw new Error(`Intenção de ${label} armazenada inválida.`);
+     }
+     return intent;
+   }
+@@ -40,9 +47,8 @@ export function createArenaQueueIntentStorage({ platformOS = Platform.OS, secure
+     get(userId) { return run(() => read(userId)); },
+     set(intent) {
+       return run(async () => {
+-        if (!intent || !UUID.test(intent.userId ?? '') || !UUID.test(intent.participationId ?? '')
+-          || !UUID.test(intent.experienceId ?? '') || !UUID.test(intent.key ?? '')) {
+-          throw new Error('Intenção de fila inválida.');
++        if (!intent || !UUID.test(intent.userId ?? '') || !isValid(intent)) {
++          throw new Error(`Intenção de ${label} inválida.`);
+         }
+         const key = keyFor(intent.userId), raw = JSON.stringify(intent);
+         if (platformOS === 'web') webValues.set(key, raw);
+@@ -61,4 +67,10 @@ export function createArenaQueueIntentStorage({ platformOS = Platform.OS, secure
+   };
+ }
+ 
++export function createArenaWithdrawalIntentStorage(options = {}) {
++  return createArenaQueueIntentStorage({ ...options, prefix: 'arenago.queue.withdrawal',
++    isValid: validWithdrawalIntent, label: 'saída da fila', unavailable: 'A saída da fila foi bloqueada.' });
++}
++
+ export const defaultArenaQueueIntentStorage = createArenaQueueIntentStorage();
++export const defaultArenaWithdrawalIntentStorage = createArenaWithdrawalIntentStorage();
 diff --git a/app/services/arenaQueueService.js b/app/services/arenaQueueService.js
-index cfe95ea..044ea0e 100644
+index cfe95ea..e0f3b2c 100644
 --- a/app/services/arenaQueueService.js
 +++ b/app/services/arenaQueueService.js
 @@ -3,12 +3,45 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
@@ -165,7 +514,7 @@ index cfe95ea..044ea0e 100644
  }
  
  export function parseArenaQueue(body, participationId) {
-@@ -43,6 +90,7 @@ export function parseArenaQueue(body, participationId) {
+@@ -43,16 +90,34 @@ export function parseArenaQueue(body, participationId) {
      experienceName: entry.experienceName, status: entry.status,
      position: entry.status === 'waiting' ? entry.position : null,
      stationLabel: entry.status === 'called' ? entry.serviceSession.station.label : null,
@@ -173,403 +522,424 @@ index cfe95ea..044ea0e 100644
      serviceSessionId: entry.status === 'called' ? entry.serviceSession.id : null };
  }
  
-diff --git a/app/utils/arenaQueuePresentation.js b/app/utils/arenaQueuePresentation.js
-index 740f64c..08a7fe3 100644
---- a/app/utils/arenaQueuePresentation.js
-+++ b/app/utils/arenaQueuePresentation.js
-@@ -22,3 +22,36 @@ export function formatExperienceCount(count) {
-   if (!isCount(count)) return null;
-   return `${count} ${count === 1 ? 'experiência' : 'experiências'}`;
- }
++function optionalInstant(value, message) {
++  if (value === undefined) return null;
++  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw invalid(message);
++  return value;
++}
 +
 +/**
-+ * PARTICIPANTE-02: atendimentos concluídos do evento (sessões `completed` informadas pelo servidor).
-+ * Não são conquistas do titular. Ausente ou inválido → null (métrica oculta, nunca "0" inventado).
++ * Catálogo e fila são lidos em paralelo, cada um com seu próprio instante oficial. `confirmedAt` é o
++ * MAIS ANTIGO dos dois: só ele comprova a atualidade do conjunto exibido. Sem os dois instantes → null,
++ * para nunca apresentar o horário do catálogo como prova da fila (PARTICIPANTE-02, §3).
 + */
-+export function formatCompletedCount(count) {
-+  if (!isCount(count)) return null;
-+  return `${count} ${count === 1 ? 'atendimento concluído' : 'atendimentos concluídos'}`;
-+}
-+
-+/** Disponibilidade configurada pela equipe; não significa "livre agora" nem "ocupada". */
-+export function formatStationAvailability(available) {
-+  if (typeof available !== 'boolean') return null;
-+  return available ? 'Disponível' : 'Indisponível';
-+}
-+
-+/** "Estação A · Disponível · 5 concluídos"; sem contagem real, só nome e disponibilidade. */
-+export function formatStationLine(station) {
-+  const availability = formatStationAvailability(station?.available);
-+  if (typeof station?.label !== 'string' || !availability) return null;
-+  const parts = [station.label, availability];
-+  if (isCount(station.completedCount)) {
-+    parts.push(`${station.completedCount} ${station.completedCount === 1 ? 'concluído' : 'concluídos'}`);
-+  }
-+  return parts.join(' · ');
-+}
-+
-+/** Resumo compacto para quando a pessoa já está em uma fila: "2 estações · 1 disponível". */
-+export function formatStationSummary(stations) {
-+  if (!Array.isArray(stations) || stations.length === 0) return null;
-+  const available = stations.filter((station) => station?.available === true).length;
-+  return `${stations.length} ${stations.length === 1 ? 'estação' : 'estações'} · ${available} ${available === 1 ? 'disponível' : 'disponíveis'}`;
-+}
-diff --git a/backend/src/events/experiences.controller.ts b/backend/src/events/experiences.controller.ts
-index 0d92946..1729787 100644
---- a/backend/src/events/experiences.controller.ts
-+++ b/backend/src/events/experiences.controller.ts
-@@ -24,6 +24,8 @@ export class ExperiencesController {
-     return { eventId: result.eventId, observedAt: result.observedAt, acceptingNewQueueEntries: result.acceptingNewQueueEntries,
-       experiences: result.experiences.map(experience => ({ id: experience.id, name: experience.name,
-         acceptingNewQueueEntries: experience.acceptingNewQueueEntries, waitingCount: experience.waitingCount,
--        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available })) })) };
-+        completedCount: experience.completedCount,
-+        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available,
-+          completedCount: station.completedCount })) })) };
-   }
- }
-diff --git a/backend/src/events/experiences.service.ts b/backend/src/events/experiences.service.ts
-index 0d09a79..5beee12 100644
---- a/backend/src/events/experiences.service.ts
-+++ b/backend/src/events/experiences.service.ts
-@@ -14,6 +14,14 @@ interface ExperienceRow extends Record<string, unknown> {
-   stationId: string | null;
-   stationLabel: string | null;
-   stationAvailable: boolean | null;
-+  stationCompletedCount: string | null;
-+}
-+
-+const COUNT = /^\d+$/;
-+/** Contagem PostgreSQL serializada como texto; rejeita valor fora do contrato numérico seguro. */
-+function safeCount(value: unknown, message: string): number {
-+  if (typeof value !== "string" || !COUNT.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(message);
-+  return Number(value);
+ export async function fetchArenaState(client, { participationId, eventId }) {
+   if (!isUuid(participationId) || !isUuid(eventId)) throw invalid('Participação ou evento inválido.');
+   const [catalog, queue] = await Promise.all([
+     client.get(`/events/${eventId}/experiences`, { auth: true }),
+     client.get(`/participations/${participationId}/queue`, { auth: true }),
+   ]);
+-  return { ...parseArenaExperiences(catalog, eventId), currentQueueEntry: parseArenaQueue(queue, participationId) };
++  const parsedCatalog = parseArenaExperiences(catalog, eventId);
++  const currentQueueEntry = parseArenaQueue(queue, participationId);
++  const queueObservedAt = optionalInstant(queue.observedAt, 'O servidor retornou um estado de fila inválido.');
++  const confirmedAt = parsedCatalog.observedAt && queueObservedAt
++    ? (Date.parse(parsedCatalog.observedAt) <= Date.parse(queueObservedAt) ? parsedCatalog.observedAt : queueObservedAt)
++    : null;
++  return { ...parsedCatalog, currentQueueEntry, confirmedAt };
  }
  
- /** Visão operacional interna E06 para participantes ativos; não expõe rota HTTP. */
-@@ -54,20 +62,30 @@ export class ExperiencesService {
- 
-       // Agrupar antes de juntar estações evita multiplicar a contagem por estação.
-       // Consultas em número constante, independentemente do total de experiências.
-+      // PARTICIPANTE-02: conclusões contam sessões `completed` (não pessoas, entradas ou chamadas),
-+      // agregadas por estação antes do join; pending/absent/canceled ficam fora.
-       const result = await tx.execute<ExperienceRow>(sql`
-         WITH waiting_counts AS (
-           SELECT experience_id, count(*)::text AS waiting_count
-           FROM queue_entries
-           WHERE event_id = ${eventId} AND status = 'waiting'
-           GROUP BY experience_id
-+        ), completed_by_station AS (
-+          SELECT ss.station_id, count(*)::text AS completed_count
-+          FROM service_sessions ss
-+          JOIN experiences ex ON ex.id = ss.experience_id
-+          WHERE ex.event_id = ${eventId} AND ss.status = 'completed'
-+          GROUP BY ss.station_id
-         )
-         SELECT e.id, e.name, e.queue_accepting_entries AS "queueAcceptingEntries",
-           COALESCE(q.waiting_count, '0') AS "waitingCount",
-           s.id AS "stationId", s.label AS "stationLabel",
--          (s.availability = 'available') AS "stationAvailable"
-+          (s.availability = 'available') AS "stationAvailable",
-+          CASE WHEN s.id IS NULL THEN NULL ELSE COALESCE(c.completed_count, '0') END AS "stationCompletedCount"
-         FROM experiences e
-         LEFT JOIN waiting_counts q ON q.experience_id = e.id
-         LEFT JOIN stations s ON s.experience_id = e.id
-+        LEFT JOIN completed_by_station c ON c.station_id = s.id
-         WHERE e.event_id = ${eventId}
-         ORDER BY e.id ASC, s.id ASC
-       `);
-@@ -76,23 +94,30 @@ export class ExperiencesService {
-       for (const row of result.rows) {
-         let experience = experiences.get(row.id);
-         if (!experience) {
--          if (!/^\d+$/.test(row.waitingCount) || !Number.isSafeInteger(Number(row.waitingCount))) {
--            throw new Error("A contagem da fila interna excede o contrato numérico seguro ou é inválida.");
--          }
-           experience = {
-             id: row.id,
-             name: row.name,
-             acceptingNewQueueEntries: false,
--            waitingCount: Number(row.waitingCount),
-+            waitingCount: safeCount(row.waitingCount, "A contagem da fila interna excede o contrato numérico seguro ou é inválida."),
-+            completedCount: 0,
-             stations: [],
-           };
-           experiences.set(row.id, experience);
-         }
-         if (row.stationId !== null) {
-+          const completedCount = safeCount(row.stationCompletedCount,
-+            "A contagem de atendimentos concluídos excede o contrato numérico seguro ou é inválida.");
-+          // Total da experiência = soma das estações: station_id é NOT NULL e a FK composta
-+          // (station_id, experience_id) impede sessão de estação de outra experiência.
-+          if (!Number.isSafeInteger(experience.completedCount + completedCount)) {
-+            throw new Error("A contagem de atendimentos concluídos excede o contrato numérico seguro ou é inválida.");
-+          }
-+          experience.completedCount += completedCount;
-           experience.stations.push({
-             id: row.stationId,
-             label: row.stationLabel!,
-             available: row.stationAvailable === true,
-+            completedCount,
-           });
-           if (availability.eventAcceptingNewEntries && row.queueAcceptingEntries && row.stationAvailable) {
-             experience.acceptingNewQueueEntries = true;
-diff --git a/backend/src/events/experiences.types.ts b/backend/src/events/experiences.types.ts
-index 7ed73fe..218c916 100644
---- a/backend/src/events/experiences.types.ts
-+++ b/backend/src/events/experiences.types.ts
-@@ -3,6 +3,8 @@ export interface ExperienceStationState {
-   id: string;
-   label: string;
-   available: boolean;
-+  /** Sessões `completed` atendidas nesta estação; preserva histórico mesmo indisponível. */
-+  completedCount: number;
+ export function describeArenaError(error) {
+@@ -63,21 +128,57 @@ export function describeArenaError(error) {
+   if (error?.code === 'ALREADY_IN_INTERNAL_QUEUE') return 'Você já está em uma fila. Atualize o estado.';
+   if (error?.code === 'PARTICIPATION_NOT_ACTIVE') return 'Sua participação não está mais ativa. Atualize a Arena.';
+   if (error?.code === 'IDEMPOTENCY_KEY_REUSED') return 'A tentativa não pode ser repetida com outra intenção. Consulte o suporte.';
++  if (error?.code === 'EVENT_OPERATION_ENDED') return 'O período de operação do evento terminou.';
++  if (error?.code === 'IDEMPOTENCY_IN_PROGRESS') return 'A solicitação anterior ainda está em processamento. Confira em instantes.';
+   return 'Não foi possível concluir a operação. Atualize para verificar o estado.';
  }
  
- export interface ExperienceState {
-@@ -11,6 +13,8 @@ export interface ExperienceState {
-   acceptingNewQueueEntries: boolean;
-   /** Somente queue_entries waiting; uma fila compartilhada por todas as estações. */
-   waitingCount: number;
-+  /** Sessões `completed` da experiência (soma das estações); não são pessoas nem conquistas do titular. */
-+  completedCount: number;
-   stations: ExperienceStationState[];
- }
- 
-diff --git a/backend/test/integration/experiences.integration.test.ts b/backend/test/integration/experiences.integration.test.ts
-index b7839c8..409a8cb 100644
---- a/backend/test/integration/experiences.integration.test.ts
-+++ b/backend/test/integration/experiences.integration.test.ts
-@@ -218,13 +218,17 @@ test("E06 múltiplas experiências, fila compartilhada, estados excluídos, ocup
-     assert.equal(state.experiences[1].stations[0].id, completedStation);
-     assert.equal(state.experiences[1].stations[0].label, "Estação");
-     assert.deepEqual(state.experiences[2].stations, []);
-+    // P02-A: pending não conta; a sessão completed da segunda experiência conta uma vez.
-+    assert.deepEqual(state.experiences.map((e) => e.completedCount), [0, 1, 0]);
-+    assert.deepEqual(state.experiences[0].stations.map((s) => s.completedCount), [0, 0]);
-+    assert.equal(state.experiences[1].stations[0].completedCount, 1);
-     assert.ok(state.observedAt.getTime() >= (beforeClock.rows[0].at as Date).getTime() - 1);
-     const afterClock = await fixturePool.query("SELECT clock_timestamp() AS at");
-     assert.ok(state.observedAt.getTime() <= (afterClock.rows[0].at as Date).getTime() + 1);
-     assert.deepEqual(Object.keys(state).sort(), ["acceptingNewQueueEntries", "eventId", "experiences", "kind", "observedAt"]);
-     for (const experience of state.experiences) {
--      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "id", "name", "stations", "waitingCount"]);
--      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "id", "label"]);
-+      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
-+      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "completedCount", "id", "label"]);
-     }
-     const json = JSON.stringify(state);
-     for (const secret of [a.userId, a.staffId, called.participation.userId, otherExperience, "example.test", "hash-privado", "resposta privada", ...personalNames.values()]) {
-@@ -414,3 +418,55 @@ test("E06 autorização e guardas compartilham snapshot; consulta seguinte obser
-   assert.equal(during.experiences[0].id, experienceId);
-   assert.deepEqual(await service.getEventExperiences(a.userId, a.eventId), { kind: "access_denied" });
- });
++/** Feedback neutro: a entrada sumiu, mas nada comprova que foi pela retirada (conclusão, ausência, remoção…). */
++export const QUEUE_LEFT_NEUTRAL_MESSAGE = 'Você não está mais nesta fila.';
++export const QUEUE_WITHDRAWN_MESSAGE = 'Você saiu da fila e continua na Arena. Quando quiser, entre em outra fila.';
 +
-+// PARTICIPANTE-02 Bloco A — preparado; execução somente em campanha PostgreSQL autorizada.
-+test("P02-A concluídos contam sessões completed por estação; demais estados, outro evento e espera não interferem", async () => {
-+  const a = await createContext();
-+  const [experienceA, experienceB] = [randomUUID(), randomUUID()].sort();
-+  await addExperience(a.eventId, experienceA, "Just Dance");
-+  await addExperience(a.eventId, experienceB, "VR sem estação");
-+  const [stationA, stationB] = [randomUUID(), randomUUID()].sort();
-+  await addStation(experienceA, true, stationA, "Estação A");
-+  await addStation(experienceA, false, stationB, "Estação B");
-+  const session = async (stationId: string, status: "completed" | "absent" | "canceled" | "pending", participantName?: string) => {
-+    const entry = await addEntry(a.eventId, experienceA, status === "pending" ? "called" : "closed", participantName);
-+    await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,
-+        resolved_at,resolved_by_user_id,cancel_reason)
-+      VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6,
-+        CASE WHEN $6::varchar='pending' THEN NULL ELSE clock_timestamp() END,
-+        CASE WHEN $6::varchar='pending' THEN NULL ELSE $5::uuid END,
-+        CASE WHEN $6::varchar='canceled' THEN 'fixture_canceled' END)`,
-+      [randomUUID(), entry.id, experienceA, stationId, a.staffId, status]);
-+    return entry;
++/** Respostas da retirada que encerram a intenção sem que a retirada tenha ocorrido. */
++const WITHDRAWAL_REJECTED = new Set(['QUEUE_ENTRY_NOT_CURRENT', 'PARTICIPATION_NOT_ACTIVE', 'EVENT_OPERATION_ENDED',
++  'RESOURCE_NOT_FOUND', 'IDEMPOTENCY_REQUEST_CONFLICT']);
++
++/** Somente o corpo oficial (ou seu replay idempotente) comprova a retirada daquela entrada exata. */
++function isOfficialWithdrawal(body, participationId, queueEntryId) {
++  return Boolean(body) && body.participationId === participationId && body.queueEntryId === queueEntryId
++    && body.status === 'closed';
++}
++
++/** Armazenamento volátil usado apenas quando nenhum armazenamento persistente foi injetado (testes). */
++function createVolatileIntentStorage() {
++  const values = new Map();
++  return {
++    async get(userId) { return values.get(userId) ?? null; },
++    async set(intent) { values.set(intent.userId, { ...intent }); },
++    async clear(userId, expectedKey) { if (values.get(userId)?.key === expectedKey) values.delete(userId); },
 +  };
-+  // Mesma pessoa com duas passagens legítimas concluídas conta duas sessões (não pessoas únicas).
-+  const repeated = await session(stationA, "completed", "Repetida P02");
-+  await fixturePool.query("UPDATE participations SET current_queue_entry_id=NULL WHERE id=$1", [repeated.participation.id]);
-+  const secondEntry = randomUUID();
-+  await fixturePool.query(`INSERT INTO queue_entries(id,participation_id,event_id,experience_id,queue_order,status,entered_at,closed_at,close_reason)
-+    VALUES($1,$2,$3,$4,$5,'closed',clock_timestamp(),clock_timestamp(),'fixture_completed')`,
-+    [secondEntry, repeated.participation.id, a.eventId, experienceA, 1000]);
-+  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
-+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), secondEntry, experienceA, stationA, a.staffId]);
-+  await session(stationB, "completed"); // estação hoje indisponível preserva histórico
-+  await session(stationA, "absent");
-+  await session(stationA, "canceled");
-+  await session(stationA, "pending");
-+  for (let i = 0; i < 3; i += 1) await addEntry(a.eventId, experienceA, "waiting");
-+  const other = await createContext();
-+  const otherExperience = await addExperience(other.eventId);
-+  const otherStation = await addStation(otherExperience);
-+  const otherEntry = await addEntry(other.eventId, otherExperience, "closed");
-+  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
-+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), otherEntry.id, otherExperience, otherStation, other.staffId]);
++}
 +
-+  const before = await persistedState();
-+  const state = requireState(await service.getEventExperiences(a.userId, a.eventId));
-+  assert.deepEqual(state.experiences.map((e) => [e.id, e.waitingCount, e.completedCount]),
-+    [[experienceA, 3, 3], [experienceB, 0, 0]]);
-+  assert.deepEqual(state.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
-+    [[stationA, true, 2], [stationB, false, 1]]);
-+  assert.deepEqual(state.experiences[1].stations, []);
-+  assert.equal(JSON.stringify(state).includes(otherExperience), false);
-+  assert.equal(await persistedState(), before, "A leitura não altera sessões, filas ou contadores.");
-+});
-diff --git a/backend/test/unit/experiences-http.test.ts b/backend/test/unit/experiences-http.test.ts
-index 452ba44..500c63a 100644
---- a/backend/test/unit/experiences-http.test.ts
-+++ b/backend/test/unit/experiences-http.test.ts
-@@ -20,8 +20,8 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
- const eventId = id(1), userId = id(2), at = new Date("2026-11-03T15:00:00.000Z");
- const route = `/api/v1/events/${eventId}/experiences`;
- const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
--  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3,
--  stations: [{ id: id(4), label: "Estação", available: true }],
-+  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5,
-+  stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
- }] };
- let result: EventExperiencesResult, failure: Error | undefined;
- const calls: string[][] = [];
-@@ -96,6 +96,19 @@ test("E08.3 HTTP preserva contagens e disponibilidade do serviço sem recalcular
-   const r = await get(); assert.equal(r.status, 200); assert.deepEqual(r.body, JSON.parse(JSON.stringify(state)));
-   assert.deepEqual(result, before); assert.equal(calls.length, 1);
- });
-+test("P02-A HTTP serializa completedCount da experiência e de cada estação, inclusive zero, sem recalcular", async () => {
-+  reset();
-+  const state = structuredClone(success);
-+  state.experiences[0].completedCount = 0; state.experiences[0].stations[0].completedCount = 0;
-+  state.experiences[0].stations.push({ id: id(6), label: "Estação B", available: false, completedCount: Number.MAX_SAFE_INTEGER });
-+  result = { kind: "ok", ...state };
-+  const r = await get(); assert.equal(r.status, 200);
-+  assert.equal(r.body.experiences[0].completedCount, 0, "zero é valor legítimo e não é omitido");
-+  assert.deepEqual(r.body.experiences[0].stations.map((s: { completedCount: number }) => s.completedCount), [0, Number.MAX_SAFE_INTEGER]);
-+  assert.deepEqual(Object.keys(r.body.experiences[0]).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
-+  assert.deepEqual(Object.keys(r.body.experiences[0].stations[1]).sort(), ["available", "completedCount", "id", "label"]);
-+  assert.equal(r.body.experiences[0].stations[1].available, false, "indisponível preserva histórico");
-+});
- test("E08.3 Nest resolve controller, serviço E06 e EventsService reais sob tsx", async () => {
-   const variables = ["STAFF_IDEMPOTENCY_TTL_SECONDS", "PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"];
-   const original = variables.map(name => process.env[name]); for (const name of variables) process.env[name] = "60";
-diff --git a/backend/test/unit/experiences.test.ts b/backend/test/unit/experiences.test.ts
-index 9bc2b1c..8f94992 100644
---- a/backend/test/unit/experiences.test.ts
-+++ b/backend/test/unit/experiences.test.ts
-@@ -15,6 +15,7 @@ const observedAt = new Date("2026-10-29T15:00:00Z");
- const baseRow = {
-   id: "experience-a", name: "Just Dance", queueAcceptingEntries: true,
-   waitingCount: "3", stationId: "station-a", stationLabel: "Estação A", stationAvailable: true,
-+  stationCompletedCount: "5",
- };
+ /**
+  * Coordena intenção persistida antes de POST, validação de estado antes do POST e reconciliação
+  * por GET depois dele. Se a resposta for incerta, preserva a mesma chave para um retry seguro.
+  * A storage é sempre por userId (nunca tokens). A validação de titularidade é do backend.
++ *
++ * PARTICIPANTE-02 (Bloco B): ingresso e retirada compartilham uma única operação em voo (exclusão
++ * mútua). Os resultados distinguem `state` (relido oficialmente após a operação; null se a releitura
++ * falhou) de `lastKnown` (estado anterior, nunca apresentado como confirmado depois da operação).
+  */
+-export function createArenaQueueCoordinator({ client, storage, createKey, isCurrent = () => true }) {
++export function createArenaQueueCoordinator({ client, storage, withdrawalStorage, createKey, isCurrent = () => true }) {
+   let flight = null;
++  const withdrawals = withdrawalStorage ?? createVolatileIntentStorage();
+   const requireContext = (c) => {
+     if (!isUuid(c?.userId) || !isUuid(c?.eventId) || !isUuid(c?.participationId))
+       throw invalid('Contexto de participação inválido.');
+   };
+   const alive = () => { if (!isCurrent()) throw invalid('A sessão foi alterada. Atualize a Arena.'); };
++  const busy = () => Promise.resolve({ kind: 'busy', state: null, lastKnown: null });
++  function track(kind, target, pending) {
++    flight = { kind, target, promise: pending };
++    return pending.finally(() => { if (flight?.promise === pending) flight = null; });
++  }
  
- function fixture(options: {
-@@ -74,15 +75,17 @@ function fixture(options: {
- test("E06 agrupa estações sem multiplicar fila; contrato seguro e transação somente leitura", async () => {
-   const { service, queries, availabilityCalls } = fixture({ rows: [
-     baseRow,
--    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false },
--    { ...baseRow, id: "experience-b", name: "VR", stationId: null, stationLabel: null, stationAvailable: null, waitingCount: "0" },
-+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false, stationCompletedCount: "3" },
-+    { ...baseRow, id: "experience-b", name: "VR", stationId: null, stationLabel: null, stationAvailable: null, waitingCount: "0",
-+      stationCompletedCount: null },
-   ] });
-   assert.deepEqual(await service.getEventExperiences(userId, eventId), {
-     kind: "ok", eventId, observedAt, acceptingNewQueueEntries: true,
-     experiences: [
--      { id: "experience-a", name: "Just Dance", acceptingNewQueueEntries: true, waitingCount: 3,
--        stations: [{ id: "station-a", label: "Estação A", available: true }, { id: "station-b", label: "Estação B", available: false }] },
--      { id: "experience-b", name: "VR", acceptingNewQueueEntries: false, waitingCount: 0, stations: [] },
-+      { id: "experience-a", name: "Just Dance", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 8,
-+        stations: [{ id: "station-a", label: "Estação A", available: true, completedCount: 5 },
-+          { id: "station-b", label: "Estação B", available: false, completedCount: 3 }] },
-+      { id: "experience-b", name: "VR", acceptingNewQueueEntries: false, waitingCount: 0, completedCount: 0, stations: [] },
-     ],
-   });
-   assert.equal(availabilityCalls(), 1);
-@@ -92,7 +95,7 @@ test("E06 agrupa estações sem multiplicar fila; contrato seguro e transação
-   assert.match(queries[2].text, /status = 'waiting'/);
-   assert.match(queries[2].text, /GROUP BY experience_id/);
-   assert.match(queries[2].text, /ORDER BY e.id ASC, s.id ASC/);
--  assert.deepEqual(queries[2].params, [eventId, eventId]);
-+  assert.deepEqual(queries[2].params, [eventId, eventId, eventId]);
-   assert.equal(queries.at(-1)?.text, "commit");
-   assert.equal(queries.some((q) => /\b(update|insert|delete|for update|for share)\b/i.test(q.text)), false);
- });
-@@ -174,3 +177,74 @@ test("E06 rejeita relógio e contagem inválidos, sem devolver informação enga
-     assert.equal(queries.at(-1)?.text, "rollback");
+   async function read(context) {
+     requireContext(context);
+@@ -96,16 +197,35 @@ export function createArenaQueueCoordinator({ client, storage, createKey, isCurr
+       alive();
+       intent = null;
+     }
+-    return { ...state, pendingIntent: intent };
++    let withdrawal = await withdrawals.get(context.userId);
++    alive();
++    if (withdrawal && (!isUuid(withdrawal.participationId) || !isUuid(withdrawal.queueEntryId)
++      || !isUuid(withdrawal.key) || withdrawal.userId !== context.userId)) {
++      throw invalid('Existe uma saída de fila local inválida. Atualize antes de qualquer operação.');
++    }
++    let withdrawalOutcome = null;
++    // A intenção só vale para a entrada exata. Entrada que deixou de ser a corrente (ou intenção de outra
++    // participação desta conta) encerra a intenção SEM afirmar sucesso: a causa pode ser conclusão,
++    // ausência, remoção, encerramento ou a própria retirada.
++    if (withdrawal && (withdrawal.participationId !== context.participationId
++        || state.currentQueueEntry?.id !== withdrawal.queueEntryId)) {
++      await withdrawals.clear(context.userId, withdrawal.key);
++      alive();
++      if (withdrawal.participationId === context.participationId) withdrawalOutcome = 'entry_gone';
++      withdrawal = null;
++    }
++    return { ...state, pendingIntent: intent, pendingWithdrawal: withdrawal, withdrawalOutcome };
    }
- });
-+
-+// PARTICIPANTE-02 Bloco A — atendimentos concluídos por experiência e estação.
-+
-+test("P02-A contagem de concluídos usa somente sessões completed, agregadas por estação antes do join", async () => {
-+  const { service, queries } = fixture();
-+  assert.ok((await service.getEventExperiences(userId, eventId)).kind === "ok");
-+  const catalog = queries[2].text;
-+  assert.match(catalog, /completed_by_station AS \(/);
-+  assert.match(catalog, /FROM service_sessions ss/);
-+  assert.match(catalog, /ss\.status = 'completed'/);
-+  assert.match(catalog, /ex\.event_id = \$2/, "restrita às experiências do evento solicitado");
-+  assert.match(catalog, /GROUP BY ss\.station_id/);
-+  assert.match(catalog, /LEFT JOIN completed_by_station c ON c\.station_id = s\.id/);
-+  assert.doesNotMatch(catalog, /'pending'|'absent'|'canceled'|DISTINCT|participation_id|user_id/,
-+    "não conta pendências, ausências, cancelamentos nem pessoas únicas");
-+  assert.equal(queries.filter((q) => /service_sessions/.test(q.text)).length, 1, "sem consulta adicional (sem N+1)");
-+  assert.equal(queries.some((q) => /\b(update|insert|delete|for update|for share)\b/i.test(q.text)), false);
-+});
-+
-+test("P02-A zero é legítimo; estação indisponível preserva histórico; experiência sem estação soma zero", async () => {
-+  const { service } = fixture({ rows: [
-+    { ...baseRow, stationCompletedCount: "0" },
-+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false, stationCompletedCount: "7" },
-+    { ...baseRow, id: "experience-b", name: "Nova", stationId: null, stationLabel: null, stationAvailable: null,
-+      waitingCount: "0", stationCompletedCount: null },
-+  ] });
-+  const result = await service.getEventExperiences(userId, eventId);
-+  assert.ok(result.kind === "ok");
-+  assert.equal(result.experiences[0].completedCount, 7);
-+  assert.deepEqual(result.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
-+    [["station-a", true, 0], ["station-b", false, 7]]);
-+  assert.equal(result.experiences[0].waitingCount, 3, "waitingCount não muda de semântica");
-+  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", acceptingNewQueueEntries: false,
-+    waitingCount: 0, completedCount: 0, stations: [] });
-+  const serialized = JSON.parse(JSON.stringify(result));
-+  assert.equal(serialized.experiences[0].stations[0].completedCount, 0);
-+});
-+
-+test("P02-A total da experiência é a soma exata das estações, isolado por experiência", async () => {
-+  const { service } = fixture({ rows: [
-+    { ...baseRow, stationCompletedCount: "2" },
-+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationCompletedCount: "4" },
-+    { ...baseRow, id: "experience-b", name: "VR", stationId: "station-c", stationLabel: "Estação C", stationCompletedCount: "1" },
-+  ] });
-+  const result = await service.getEventExperiences(userId, eventId);
-+  assert.ok(result.kind === "ok");
-+  assert.deepEqual(result.experiences.map((e) => e.completedCount), [6, 1]);
-+  for (const experience of result.experiences) {
-+    assert.equal(experience.completedCount, experience.stations.reduce((sum, s) => sum + s.completedCount, 0));
+ 
+   function join(context, experienceId) {
+-    if (flight) return flight;
++    if (flight) return flight.kind === 'join' ? flight.promise : busy();
+     const pending = (async () => {
+       requireContext(context);
+       if (!isUuid(experienceId)) throw invalid('Experiência inválida.');
+       const before = await read(context);
+       if (before.currentQueueEntry) return { kind: 'already', state: before };
++      // Retirada com resultado desconhecido bloqueia qualquer ingresso até ser conferida.
++      if (before.pendingWithdrawal) return { kind: 'pending_withdrawal', state: before };
+       const currentIntent = before.pendingIntent;
+       if (currentIntent && (currentIntent.participationId !== context.participationId
+           || currentIntent.experienceId !== experienceId)) {
+@@ -141,13 +261,64 @@ export function createArenaQueueCoordinator({ client, storage, createKey, isCurr
+       if (after?.currentQueueEntry?.experienceId === experienceId) {
+         return { kind: 'confirmed', state: after };
+       }
+-      return { kind: 'unconfirmed', state: after ?? before,
++      // PARTICIPANTE-02 (§3): sem releitura oficial, `state` é null; `before` nunca volta como confirmado.
++      return { kind: 'unconfirmed', state: after, lastKnown: before,
+         message: apiError ? describeArenaError(apiError) :
+           'Não foi possível confirmar a entrada. Confira o estado antes de tentar novamente.' };
+     })();
+-    flight = pending;
+-    return pending.finally(() => { if (flight === pending) flight = null; });
++    return track('join', experienceId, pending);
 +  }
-+});
 +
-+test("P02-A contagem de concluídos inválida, ausente em estação ou fora do inteiro seguro aborta sem informação enganosa", async () => {
-+  for (const stationCompletedCount of ["-1", "1.5", "9007199254740992", "garbage", null, undefined]) {
-+    const { service, queries } = fixture({ rows: [{ ...baseRow, stationCompletedCount }] });
-+    await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/, String(stationCompletedCount));
-+    assert.equal(queries.at(-1)?.text, "rollback");
++  /**
++   * C-15: retirada voluntária da entrada corrente EXATA, iniciada só por ação explícita. Nunca é
++   * repetida automaticamente; um resultado desconhecido mantém a intenção e a chave para a recuperação.
++   */
++  function withdraw(context, queueEntryId) {
++    if (flight) return flight.kind === 'withdraw' && flight.target === queueEntryId ? flight.promise : busy();
++    const pending = (async () => {
++      requireContext(context);
++      if (!isUuid(queueEntryId)) throw invalid('Entrada de fila inválida.');
++      const before = await read(context);
++      if (before.pendingIntent) return { kind: 'pending_join', state: before };
++      if (before.currentQueueEntry?.id !== queueEntryId) {
++        // Outra entrada (ou nenhuma) é a corrente: nada é enviado e a entrada nova é preservada.
++        return { kind: 'entry_gone', state: before };
++      }
++      let intent = before.pendingWithdrawal;
++      if (!intent) {
++        const key = createKey();
++        if (!isUuid(key)) throw invalid('Não foi possível criar uma chave de operação segura.');
++        intent = { userId: context.userId, participationId: context.participationId, queueEntryId, key };
++        alive();
++        await withdrawals.set(intent); // Persistir ANTES da chamada de rede.
++      }
++      alive();
++      let body = null;
++      let apiError = null;
++      try {
++        body = await client.post(`/participations/${context.participationId}/queue-entries/${queueEntryId}/withdraw`,
++          undefined, { auth: true, headers: { 'Idempotency-Key': intent.key }, outcomeUnknownOnNetworkError: true });
++      } catch (error) { apiError = error; }
++      alive(); // Resposta de outra sessão/conta não é aplicada.
++      const official = !apiError && isOfficialWithdrawal(body, context.participationId, queueEntryId);
++      const rejected = Boolean(apiError) && WITHDRAWAL_REJECTED.has(apiError.code);
++      if (official || rejected) {
++        await withdrawals.clear(context.userId, intent.key);
++        alive();
++      }
++      let after = null;
++      try { after = await read(context); } catch { /* `state` null: estado anterior fica apenas como último conhecido. */ }
++      if (official) return { kind: 'withdrawn', state: after, lastKnown: before };
++      const gone = after && after.currentQueueEntry?.id !== queueEntryId;
++      if (rejected && apiError.code === 'QUEUE_ENTRY_NOT_CURRENT') return { kind: 'entry_gone', state: after, lastKnown: before };
++      if (rejected) return { kind: 'rejected', state: after, lastKnown: before, message: describeArenaError(apiError) };
++      if (gone) return { kind: 'entry_gone', state: after, lastKnown: before };
++      return { kind: 'unconfirmed', state: after, lastKnown: before,
++        message: apiError ? describeArenaError(apiError)
++          : 'Não foi possível confirmar a saída da fila. Confira antes de tentar novamente; a mesma solicitação será reutilizada.' };
++    })();
++    return track('withdraw', queueEntryId, pending);
+   }
+ 
+-  return { read, join };
++  return { read, join, withdraw };
+ }
+diff --git a/app/services/queueAlertService.js b/app/services/queueAlertService.js
+index 9bf734f..80523b3 100644
+--- a/app/services/queueAlertService.js
++++ b/app/services/queueAlertService.js
+@@ -7,29 +7,105 @@ export function defaultVibrate() {
+   }
+ }
+ 
++/** Limite de ocorrências lembradas: a deduplicação nunca cresce sem limite (PARTICIPANTE-02, §6). */
++export const CALL_ALERT_MEMORY_LIMIT = 200;
++
++/**
++ * Memória de alertas de chamada. Sem React e sem módulos nativos: pode ser compartilhada por todas as
++ * telas e pelas notificações (polling, push em primeiro plano, retomada), para que a mesma ocorrência
++ * nunca vibre duas vezes ao trocar de tela. Conjuntos com ordem de inserção e despejo do mais antigo.
++ */
++export function createCallAlertMemory({ limit = CALL_ALERT_MEMORY_LIMIT } = {}) {
++  const max = Number.isSafeInteger(limit) && limit > 0 ? limit : CALL_ALERT_MEMORY_LIMIT;
++  const alerted = new Set();
++  const initialized = new Set();
++  const remember = (set, key) => {
++    set.delete(key);
++    set.add(key);
++    while (set.size > max) set.delete(set.values().next().value);
++  };
++  return {
++    hasAlerted: (key) => alerted.has(key),
++    markAlerted: (key) => remember(alerted, key),
++    isInitialized: (key) => initialized.has(key),
++    markInitialized: (key) => remember(initialized, key),
++    /** Logout/troca de conta: nenhum contexto anterior sobrevive. */
++    clear() { alerted.clear(); initialized.clear(); },
++    get size() { return alerted.size + initialized.size; },
++  };
++}
++
++/** Instância única do aplicativo (telas, contexto de participação e notificações). */
++export const sharedCallAlertMemory = createCallAlertMemory();
++
++/**
++ * Identidade de uma ocorrência: SOMENTE identificadores oficiais (`serviceSessionId` da chamada para a
++ * estação, `callId` da chamada externa), nunca nome de estação, posição ou experiência. O escopo inclui
++ * conta, sessão (quando conhecida), epoch local e participação.
++ */
++export function callAlertKey(identity, participationId, occurrence) {
++  if (!identity?.userId || identity.epoch === null || identity.epoch === undefined || !participationId) return null;
++  if (!occurrence || !['station', 'external'].includes(occurrence.kind) || typeof occurrence.id !== 'string'
++      || !occurrence.id) return null;
++  return `${identity.userId}:${identity.sessionId ?? '-'}:${identity.epoch}:${participationId}:${occurrence.kind}:${occurrence.id}`;
++}
++
++const participationKey = (identity, participationId) =>
++  `${identity.userId}:${identity.sessionId ?? '-'}:${identity.epoch}:${participationId}`;
++
++/**
++ * Núcleo comum das chamadas externa e interna. Vibra no máximo uma vez por ocorrência; carga inicial,
++ * retomada e segundo plano registram a ocorrência sem vibrar (política aprovada contra vibração
++ * retroativa). O aviso visual da chamada vigente nunca depende deste retorno.
++ */
++export function createCallAlertCoordinator({
++  memory = createCallAlertMemory(),
++  vibrate = defaultVibrate,
++  isAppActive = () => true,
++} = {}) {
++  function observe({ identity, participationId, occurrence, isInitial = false, isResuming = false,
++    suppressVibration = false }) {
++    if (!identity?.userId || identity.epoch === null || identity.epoch === undefined || !participationId) return false;
++    const partKey = participationKey(identity, participationId);
++    if (!occurrence) {
++      if (isInitial) memory.markInitialized(partKey);
++      return false;
++    }
++    const key = callAlertKey(identity, participationId, occurrence);
++    if (!key) return false;
++    const active = typeof isAppActive === 'function' ? isAppActive() : true;
++    if (!active || isInitial || isResuming || suppressVibration || !memory.isInitialized(partKey)) {
++      memory.markInitialized(partKey);
++      memory.markAlerted(key);
++      return false;
++    }
++    if (memory.hasAlerted(key)) return false;
++    memory.markAlerted(key);
++    try {
++      vibrate();
++    } catch {
++      // Aviso visual preservado mesmo se vibração falhar
++    }
++    return true;
 +  }
-+  const { service, queries } = fixture({ rows: [
-+    { ...baseRow, stationCompletedCount: String(Number.MAX_SAFE_INTEGER) },
-+    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationCompletedCount: "1" },
-+  ] });
-+  await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/, "soma acima do inteiro seguro");
-+  assert.equal(queries.at(-1)?.text, "rollback");
-+});
++  return { observe, memory };
++}
 +
-+test("P02-A acesso negado continua sem consultar contagens", async () => {
-+  const { service, queries } = fixture({ access: false });
-+  assert.deepEqual(await service.getEventExperiences(userId, eventId), { kind: "access_denied" });
-+  assert.equal(queries.some((q) => /service_sessions/.test(q.text)), false);
-+});
+ /**
+  * Gerenciador de alertas locais para novas chamadas na fila da Arena.
+  * Garante uma única vibração por nova chamada, sem repetições periódicas,
+  * sem vibração em segundo plano, sem vibração retroativa ao retomar do segundo plano
+  * e com isolamento estrito por usuário, sessão e participação.
++ * PARTICIPANTE-02: `memory` compartilhada evita nova vibração da mesma ocorrência ao trocar de tela.
+  */
+ export function createQueueAlertManager({
+   getIdentity,
+   vibrate = defaultVibrate,
+   isAppActive = () => true,
++  memory = createCallAlertMemory(),
+ } = {}) {
+-  const alertedCallKeys = new Set();
+-  const initializedParticipations = new Set();
+-
+-  function buildCallKey(identity, participationId, queueEntry) {
+-    const sessionId = queueEntry.serviceSessionId || queueEntry.stationLabel || queueEntry.id;
+-    return `${identity.userId}:${identity.epoch}:${participationId}:${queueEntry.id}:${sessionId}`;
+-  }
+-
+-  function reset() {
+-    alertedCallKeys.clear();
+-    initializedParticipations.clear();
+-  }
++  const core = createCallAlertCoordinator({ memory, vibrate, isAppActive });
++  const identityNow = () => (typeof getIdentity === 'function' ? getIdentity() : null);
+ 
+   function checkAndAlert({
+     queueEntry,
+@@ -38,59 +114,51 @@ export function createQueueAlertManager({
+     isResuming = false,
+     suppressVibration = false,
+   }) {
+-    if (!queueEntry || queueEntry.status !== 'called' || !participationId) {
+-      if (isInitial && participationId) {
+-        const id = typeof getIdentity === 'function' ? getIdentity() : null;
+-        if (id?.userId && id.epoch !== null && id.epoch !== undefined) {
+-          initializedParticipations.add(`${id.userId}:${id.epoch}:${participationId}`);
+-        }
+-      }
+-      return false;
+-    }
+-
+-    const identity = typeof getIdentity === 'function' ? getIdentity() : null;
+-    if (!identity?.userId || identity.epoch === null || identity.epoch === undefined) {
+-      return false;
+-    }
+-
+-    const partSessionKey = `${identity.userId}:${identity.epoch}:${participationId}`;
+-    const callKey = buildCallKey(identity, participationId, queueEntry);
+-    const active = typeof isAppActive === 'function' ? isAppActive() : true;
+-
+-    // Se a chamada foi detectada enquanto o aplicativo estava em segundo plano:
+-    // registramos a chave para evitar alerta retroativo quando o app for reaberto,
+-    // mas não efetuamos vibração.
+-    if (!active) {
+-      initializedParticipations.add(partSessionKey);
+-      alertedCallKeys.add(callKey);
+-      return false;
+-    }
+-
+-    // Se é carga inicial, conferência inicial desta participação, retorno do segundo plano
+-    // (retomada) ou supressão solicitada: registramos a chamada sem produzir vibração.
+-    if (isInitial || isResuming || suppressVibration || !initializedParticipations.has(partSessionKey)) {
+-      initializedParticipations.add(partSessionKey);
+-      alertedCallKeys.add(callKey);
+-      return false;
+-    }
+-
+-    // Se esta chamada já foi alertada nesta sessão/participação, não vibrar novamente
+-    if (alertedCallKeys.has(callKey)) {
+-      return false;
+-    }
+-
+-    alertedCallKeys.add(callKey);
+-    try {
+-      vibrate();
+-    } catch {
+-      // Aviso visual preservado mesmo se vibração falhar
+-    }
+-    return true;
++    const identity = identityNow();
++    const called = queueEntry?.status === 'called' && typeof queueEntry.serviceSessionId === 'string'
++      && queueEntry.serviceSessionId;
++    return core.observe({ identity, participationId, isInitial, isResuming, suppressVibration,
++      occurrence: called ? { kind: 'station', id: queueEntry.serviceSessionId } : null });
+   }
+ 
+   return {
+     checkAndAlert,
+-    reset,
+-    hasAlerted(callKey) { return alertedCallKeys.has(callKey); },
++    reset() { memory.clear(); },
++    hasAlerted(callKey) { return memory.hasAlerted(callKey); },
++  };
++}
++
++/**
++ * Chamada externa (fila de entrada): observa os snapshots oficiais da participação. Somente
++ * `externalEntryCall.status === 'pending'` com `callId` oficial; o recebimento não equivale à
++ * confirmação de entrada pelo Staff.
++ */
++export function createExternalCallAlertObserver({ memory = sharedCallAlertMemory, vibrate = defaultVibrate,
++  isAppActive = () => true } = {}) {
++  const core = createCallAlertCoordinator({ memory, vibrate, isAppActive });
++  let resuming = false;
++  const seen = new Set();
++  return {
++    observeSnapshot(snapshot) {
++      if (!snapshot || snapshot.status !== 'ready' || !snapshot.userId || snapshot.epoch === null
++          || snapshot.epoch === undefined) return false;
++      const participation = snapshot.participation;
++      if (!participation?.id) return false;
++      const identity = { userId: snapshot.userId, epoch: snapshot.epoch, sessionId: snapshot.sessionId ?? null };
++      const call = participation.status === 'waiting' && participation.externalEntryCall?.status === 'pending'
++        && participation.externalEntryCall.participationId === participation.id
++        ? participation.externalEntryCall : null;
++      const scope = participationKey(identity, participation.id);
++      const isInitial = !seen.has(scope);
++      seen.add(scope);
++      if (seen.size > CALL_ALERT_MEMORY_LIMIT) seen.delete(seen.values().next().value);
++      const isResuming = resuming;
++      resuming = false;
++      return core.observe({ identity, participationId: participation.id, isInitial, isResuming,
++        occurrence: call ? { kind: 'external', id: call.callId } : null });
++    },
++    /** Saída para segundo plano: a próxima leitura não vibra retroativamente. */
++    markResuming() { resuming = true; },
++    reset() { seen.clear(); resuming = false; },
+   };
+ }
 diff --git a/app/tests/participante02Catalogo.test.cjs b/app/tests/participante02Catalogo.test.cjs
 new file mode 100644
 index 0000000..a0aa661
@@ -886,12 +1256,652 @@ index 0000000..a0aa661
 +    global.clearInterval = originalClearInterval;
 +  }
 +});
+diff --git a/app/utils/arenaQueuePresentation.js b/app/utils/arenaQueuePresentation.js
+index 740f64c..c977a7c 100644
+--- a/app/utils/arenaQueuePresentation.js
++++ b/app/utils/arenaQueuePresentation.js
+@@ -22,3 +22,55 @@ export function formatExperienceCount(count) {
+   if (!isCount(count)) return null;
+   return `${count} ${count === 1 ? 'experiência' : 'experiências'}`;
+ }
++
++/**
++ * PARTICIPANTE-02: atendimentos concluídos do evento (sessões `completed` informadas pelo servidor).
++ * Não são conquistas do titular. Ausente ou inválido → null (métrica oculta, nunca "0" inventado).
++ */
++export function formatCompletedCount(count) {
++  if (!isCount(count)) return null;
++  return `${count} ${count === 1 ? 'atendimento concluído' : 'atendimentos concluídos'}`;
++}
++
++/** Disponibilidade configurada pela equipe; não significa "livre agora" nem "ocupada". */
++export function formatStationAvailability(available) {
++  if (typeof available !== 'boolean') return null;
++  return available ? 'Disponível' : 'Indisponível';
++}
++
++/** "Estação A · Disponível · 5 concluídos"; sem contagem real, só nome e disponibilidade. */
++export function formatStationLine(station) {
++  const availability = formatStationAvailability(station?.available);
++  if (typeof station?.label !== 'string' || !availability) return null;
++  const parts = [station.label, availability];
++  if (isCount(station.completedCount)) {
++    parts.push(`${station.completedCount} ${station.completedCount === 1 ? 'concluído' : 'concluídos'}`);
++  }
++  return parts.join(' · ');
++}
++
++/** Resumo compacto para quando a pessoa já está em uma fila: "2 estações · 1 disponível". */
++export function formatStationSummary(stations) {
++  if (!Array.isArray(stations) || stations.length === 0) return null;
++  const available = stations.filter((station) => station?.available === true).length;
++  return `${stations.length} ${stations.length === 1 ? 'estação' : 'estações'} · ${available} ${available === 1 ? 'disponível' : 'disponíveis'}`;
++}
++
++/**
++ * PARTICIPANTE-02 (§3): horário da última observação confirmada ("14:32"), exibido somente junto do
++ * aviso de desatualização. Usa o fuso do evento quando informado; sem ele, o do aparelho. Fuso informado
++ * mas desconhecido cai em UTC explícito ("14:32 UTC"), nunca no do aparelho silenciosamente.
++ */
++export function formatConfirmedAt(iso, timeZone) {
++  if (typeof iso !== 'string') return null;
++  const ms = Date.parse(iso);
++  if (!Number.isFinite(ms)) return null;
++  const options = { hour: '2-digit', minute: '2-digit', hour12: false };
++  let zone = null;
++  if (typeof timeZone === 'string' && timeZone.trim()) {
++    try { new Intl.DateTimeFormat('pt-BR', { timeZone }).format(0); zone = timeZone; } catch { zone = 'UTC'; }
++  }
++  const time = new Intl.DateTimeFormat('pt-BR', zone ? { ...options, timeZone: zone } : options)
++    .format(new Date(ms)).replace(/^24:/, '00:');
++  return zone === 'UTC' && timeZone !== 'UTC' ? `${time} UTC` : time;
++}
+diff --git a/backend/src/app.module.ts b/backend/src/app.module.ts
+index 983117c..db84474 100644
+--- a/backend/src/app.module.ts
++++ b/backend/src/app.module.ts
+@@ -10,6 +10,7 @@ import { GamesModule } from "./games/games.module";
+ import { ProfileModule } from "./profile/profile.module";
+ import { AdminRoleManagementModule } from "./auth/admin-role-management.module";
+ import { ParticipationsModule } from "./participations/participations.module";
++import { PushNotificationsModule } from "./push-notifications/push-notifications.module";
+ 
+ @Module({
+   imports: [
+@@ -21,6 +22,7 @@ import { ParticipationsModule } from "./participations/participations.module";
+     GamesModule,
+     ProfileModule,
+     AdminRoleManagementModule,
++    PushNotificationsModule.forConfig(),
+   ],
+   providers: [
+     {
+diff --git a/backend/src/events/experiences.controller.ts b/backend/src/events/experiences.controller.ts
+index 0d92946..1729787 100644
+--- a/backend/src/events/experiences.controller.ts
++++ b/backend/src/events/experiences.controller.ts
+@@ -24,6 +24,8 @@ export class ExperiencesController {
+     return { eventId: result.eventId, observedAt: result.observedAt, acceptingNewQueueEntries: result.acceptingNewQueueEntries,
+       experiences: result.experiences.map(experience => ({ id: experience.id, name: experience.name,
+         acceptingNewQueueEntries: experience.acceptingNewQueueEntries, waitingCount: experience.waitingCount,
+-        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available })) })) };
++        completedCount: experience.completedCount,
++        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available,
++          completedCount: station.completedCount })) })) };
+   }
+ }
+diff --git a/backend/src/events/experiences.service.ts b/backend/src/events/experiences.service.ts
+index 0d09a79..5beee12 100644
+--- a/backend/src/events/experiences.service.ts
++++ b/backend/src/events/experiences.service.ts
+@@ -14,6 +14,14 @@ interface ExperienceRow extends Record<string, unknown> {
+   stationId: string | null;
+   stationLabel: string | null;
+   stationAvailable: boolean | null;
++  stationCompletedCount: string | null;
++}
++
++const COUNT = /^\d+$/;
++/** Contagem PostgreSQL serializada como texto; rejeita valor fora do contrato numérico seguro. */
++function safeCount(value: unknown, message: string): number {
++  if (typeof value !== "string" || !COUNT.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(message);
++  return Number(value);
+ }
+ 
+ /** Visão operacional interna E06 para participantes ativos; não expõe rota HTTP. */
+@@ -54,20 +62,30 @@ export class ExperiencesService {
+ 
+       // Agrupar antes de juntar estações evita multiplicar a contagem por estação.
+       // Consultas em número constante, independentemente do total de experiências.
++      // PARTICIPANTE-02: conclusões contam sessões `completed` (não pessoas, entradas ou chamadas),
++      // agregadas por estação antes do join; pending/absent/canceled ficam fora.
+       const result = await tx.execute<ExperienceRow>(sql`
+         WITH waiting_counts AS (
+           SELECT experience_id, count(*)::text AS waiting_count
+           FROM queue_entries
+           WHERE event_id = ${eventId} AND status = 'waiting'
+           GROUP BY experience_id
++        ), completed_by_station AS (
++          SELECT ss.station_id, count(*)::text AS completed_count
++          FROM service_sessions ss
++          JOIN experiences ex ON ex.id = ss.experience_id
++          WHERE ex.event_id = ${eventId} AND ss.status = 'completed'
++          GROUP BY ss.station_id
+         )
+         SELECT e.id, e.name, e.queue_accepting_entries AS "queueAcceptingEntries",
+           COALESCE(q.waiting_count, '0') AS "waitingCount",
+           s.id AS "stationId", s.label AS "stationLabel",
+-          (s.availability = 'available') AS "stationAvailable"
++          (s.availability = 'available') AS "stationAvailable",
++          CASE WHEN s.id IS NULL THEN NULL ELSE COALESCE(c.completed_count, '0') END AS "stationCompletedCount"
+         FROM experiences e
+         LEFT JOIN waiting_counts q ON q.experience_id = e.id
+         LEFT JOIN stations s ON s.experience_id = e.id
++        LEFT JOIN completed_by_station c ON c.station_id = s.id
+         WHERE e.event_id = ${eventId}
+         ORDER BY e.id ASC, s.id ASC
+       `);
+@@ -76,23 +94,30 @@ export class ExperiencesService {
+       for (const row of result.rows) {
+         let experience = experiences.get(row.id);
+         if (!experience) {
+-          if (!/^\d+$/.test(row.waitingCount) || !Number.isSafeInteger(Number(row.waitingCount))) {
+-            throw new Error("A contagem da fila interna excede o contrato numérico seguro ou é inválida.");
+-          }
+           experience = {
+             id: row.id,
+             name: row.name,
+             acceptingNewQueueEntries: false,
+-            waitingCount: Number(row.waitingCount),
++            waitingCount: safeCount(row.waitingCount, "A contagem da fila interna excede o contrato numérico seguro ou é inválida."),
++            completedCount: 0,
+             stations: [],
+           };
+           experiences.set(row.id, experience);
+         }
+         if (row.stationId !== null) {
++          const completedCount = safeCount(row.stationCompletedCount,
++            "A contagem de atendimentos concluídos excede o contrato numérico seguro ou é inválida.");
++          // Total da experiência = soma das estações: station_id é NOT NULL e a FK composta
++          // (station_id, experience_id) impede sessão de estação de outra experiência.
++          if (!Number.isSafeInteger(experience.completedCount + completedCount)) {
++            throw new Error("A contagem de atendimentos concluídos excede o contrato numérico seguro ou é inválida.");
++          }
++          experience.completedCount += completedCount;
+           experience.stations.push({
+             id: row.stationId,
+             label: row.stationLabel!,
+             available: row.stationAvailable === true,
++            completedCount,
+           });
+           if (availability.eventAcceptingNewEntries && row.queueAcceptingEntries && row.stationAvailable) {
+             experience.acceptingNewQueueEntries = true;
+diff --git a/backend/src/events/experiences.types.ts b/backend/src/events/experiences.types.ts
+index 7ed73fe..218c916 100644
+--- a/backend/src/events/experiences.types.ts
++++ b/backend/src/events/experiences.types.ts
+@@ -3,6 +3,8 @@ export interface ExperienceStationState {
+   id: string;
+   label: string;
+   available: boolean;
++  /** Sessões `completed` atendidas nesta estação; preserva histórico mesmo indisponível. */
++  completedCount: number;
+ }
+ 
+ export interface ExperienceState {
+@@ -11,6 +13,8 @@ export interface ExperienceState {
+   acceptingNewQueueEntries: boolean;
+   /** Somente queue_entries waiting; uma fila compartilhada por todas as estações. */
+   waitingCount: number;
++  /** Sessões `completed` da experiência (soma das estações); não são pessoas nem conquistas do titular. */
++  completedCount: number;
+   stations: ExperienceStationState[];
+ }
+ 
+diff --git a/backend/src/staff-notifications/staff-call-publication.module.ts b/backend/src/staff-notifications/staff-call-publication.module.ts
+index 6ee1f4f..188029b 100644
+--- a/backend/src/staff-notifications/staff-call-publication.module.ts
++++ b/backend/src/staff-notifications/staff-call-publication.module.ts
+@@ -1,9 +1,46 @@
+-import { Module } from "@nestjs/common";
++import { Inject, Injectable, Module, type OnApplicationShutdown } from "@nestjs/common";
++import { DatabaseModule } from "../database/database.module";
++import { ExpoPushTransport } from "../push-notifications/expo-push.transport";
++import { loadPushConfig, PUSH_CONFIG, type PushConfig } from "../push-notifications/push-config";
++import { PushStaffCallPublisher } from "../push-notifications/push-call-publisher";
++import { PushDispatcher } from "../push-notifications/push-dispatcher";
++import { PushInstallationsService } from "../push-notifications/push-installations.service";
++import { PushReceiptTracker } from "../push-notifications/push-receipts";
+ import { NoopStaffCallPublisher, StaffCallPublisher } from "./staff-call-publisher";
+ 
+-/** Único ponto de substituição do adaptador para PARTICIPANTE-02, sem importar módulos Staff. */
++/** Encerra timers do transporte real; com `none` não há nada a encerrar. */
++@Injectable()
++class PushPublicationLifecycle implements OnApplicationShutdown {
++  constructor(@Inject(StaffCallPublisher) private readonly publisher: StaffCallPublisher) {}
++  onApplicationShutdown(): void {
++    if (this.publisher instanceof PushStaffCallPublisher) this.publisher.shutdown();
++  }
++}
++
++/**
++ * Único ponto de substituição do adaptador para PARTICIPANTE-02, sem importar módulos Staff.
++ * `PUSH_PROVIDER=none` (padrão) mantém o publicador no-op; `expo` liga o adaptador real.
++ */
+ @Module({
+-  providers: [{ provide: StaffCallPublisher, useClass: NoopStaffCallPublisher }],
++  imports: [DatabaseModule],
++  providers: [
++    { provide: PUSH_CONFIG, useFactory: () => loadPushConfig() },
++    NoopStaffCallPublisher,
++    PushInstallationsService,
++    {
++      provide: StaffCallPublisher,
++      inject: [PUSH_CONFIG, NoopStaffCallPublisher, PushInstallationsService],
++      useFactory: (config: PushConfig, noop: NoopStaffCallPublisher, installations: PushInstallationsService) => {
++        if (config.provider !== "expo" || !config.expoAccessToken) return noop;
++        const transport = new ExpoPushTransport(config.expoAccessToken, config.timeoutMs);
++        const receipts = new PushReceiptTracker(transport, installations, { delayMs: config.receiptDelayMs,
++          maxAgeMs: config.receiptMaxAgeMs, limit: config.receiptLimit, intervalMs: config.receiptIntervalMs });
++        receipts.start();
++        return new PushStaffCallPublisher(new PushDispatcher(transport, installations, receipts, config), receipts);
++      },
++    },
++    PushPublicationLifecycle,
++  ],
+   exports: [StaffCallPublisher],
+ })
+ export class StaffCallPublicationModule {}
+diff --git a/backend/test/integration/experiences.integration.test.ts b/backend/test/integration/experiences.integration.test.ts
+index b7839c8..9698162 100644
+--- a/backend/test/integration/experiences.integration.test.ts
++++ b/backend/test/integration/experiences.integration.test.ts
+@@ -1,9 +1,11 @@
+ import assert from "node:assert/strict";
+ import { randomUUID } from "node:crypto";
+-import { after, test } from "node:test";
++import { after, before, test } from "node:test";
+ import { drizzle } from "drizzle-orm/node-postgres";
+ import { Pool } from "pg";
+ import * as schema from "../../src/database/schema";
++import { CallNextService } from "../../src/events/call-next.service";
++import { CompleteService } from "../../src/events/complete.service";
+ import { EventsService } from "../../src/events/events.service";
+ import { ExperiencesService } from "../../src/events/experiences.service";
+ import type { EventExperiencesResult } from "../../src/events/experiences.types";
+@@ -15,11 +17,14 @@ import { assertSafeTestDatabase } from "./test-db-guard";
+ const urls = ["DATABASE_URL", "DATABASE_DIRECT_URL", "EVENTS_TEST_DATABASE_URL"].map((name) => {
+   const value = assertSafeTestDatabase(process.env[name]);
+   const url = new URL(value);
+-  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test") {
+-    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test.`);
++  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test"
++    || url.search || url.hash) {
++    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test, sem parâmetros.`);
+   }
+   return value;
+ });
++// PARTICIPANTE-02: mesma exigência das suítes E07 — as três fontes precisam ser idênticas.
++if (urls.some((value) => value !== urls[0])) throw new Error("As três URLs explícitas precisam ser idênticas.");
+ const servicePool = new Pool({ connectionString: urls[2], application_name: `arena-e06-${randomUUID()}`, max: 3 });
+ const fixturePool = new Pool({ connectionString: urls[2], max: 3 });
+ const database = drizzle(servicePool, { schema });
+@@ -27,6 +32,14 @@ const service = new ExperiencesService(database, new EventsService(database));
+ const ids = { events: [] as string[], users: [] as string[], versions: [] as string[] };
+ const personalNames = new Map<string, string>();
+ const orders = new Map<string, number>();
++// Operações Staff reais (PARTICIPANTE-02 Bloco A), sem reconstruir chamada ou conclusão.
++const caller = new CallNextService(database);
++const completion = new CompleteService(database);
++
++before(async () => {
++  // Confirmar o banco real antes de criar qualquer fixture.
++  assert.equal((await fixturePool.query("SELECT current_database() AS name")).rows[0].name, "arenago_events_test");
++});
+ 
+ after(async () => {
+   const errors: unknown[] = [];
+@@ -54,6 +67,8 @@ async function cleanup(): Promise<void> {
+     await client.query("DELETE FROM stations s USING experiences e WHERE s.experience_id=e.id AND e.event_id=ANY($1::uuid[])", [ids.events]);
+     await client.query("DELETE FROM experiences WHERE event_id=ANY($1::uuid[])", [ids.events]);
+     await client.query("DELETE FROM user_roles WHERE event_id=ANY($1::uuid[])", [ids.events]);
++    // Intenções criadas pelas operações Staff reais dos cenários P02-A; somente atores das fixtures.
++    await client.query("DELETE FROM idempotency_operations WHERE actor_user_id=ANY($1::uuid[])", [ids.users]);
+     await client.query("DELETE FROM events WHERE id=ANY($1::uuid[])", [ids.events]);
+     await client.query("DELETE FROM users WHERE id=ANY($1::uuid[])", [ids.users]);
+     await client.query("DELETE FROM questionnaire_versions WHERE id=ANY($1::uuid[])", [ids.versions]);
+@@ -218,13 +233,17 @@ test("E06 múltiplas experiências, fila compartilhada, estados excluídos, ocup
+     assert.equal(state.experiences[1].stations[0].id, completedStation);
+     assert.equal(state.experiences[1].stations[0].label, "Estação");
+     assert.deepEqual(state.experiences[2].stations, []);
++    // P02-A: pending não conta; a sessão completed da segunda experiência conta uma vez.
++    assert.deepEqual(state.experiences.map((e) => e.completedCount), [0, 1, 0]);
++    assert.deepEqual(state.experiences[0].stations.map((s) => s.completedCount), [0, 0]);
++    assert.equal(state.experiences[1].stations[0].completedCount, 1);
+     assert.ok(state.observedAt.getTime() >= (beforeClock.rows[0].at as Date).getTime() - 1);
+     const afterClock = await fixturePool.query("SELECT clock_timestamp() AS at");
+     assert.ok(state.observedAt.getTime() <= (afterClock.rows[0].at as Date).getTime() + 1);
+     assert.deepEqual(Object.keys(state).sort(), ["acceptingNewQueueEntries", "eventId", "experiences", "kind", "observedAt"]);
+     for (const experience of state.experiences) {
+-      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "id", "name", "stations", "waitingCount"]);
+-      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "id", "label"]);
++      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
++      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "completedCount", "id", "label"]);
+     }
+     const json = JSON.stringify(state);
+     for (const secret of [a.userId, a.staffId, called.participation.userId, otherExperience, "example.test", "hash-privado", "resposta privada", ...personalNames.values()]) {
+@@ -414,3 +433,151 @@ test("E06 autorização e guardas compartilham snapshot; consulta seguinte obser
+   assert.equal(during.experiences[0].id, experienceId);
+   assert.deepEqual(await service.getEventExperiences(a.userId, a.eventId), { kind: "access_denied" });
+ });
++
++// PARTICIPANTE-02 Bloco A — preparado; execução somente em campanha PostgreSQL autorizada.
++test("P02-A concluídos contam sessões completed por estação; demais estados, outro evento e espera não interferem", async () => {
++  const a = await createContext();
++  const [experienceA, experienceB] = [randomUUID(), randomUUID()].sort();
++  await addExperience(a.eventId, experienceA, "Just Dance");
++  await addExperience(a.eventId, experienceB, "VR sem estação");
++  const [stationA, stationB] = [randomUUID(), randomUUID()].sort();
++  await addStation(experienceA, true, stationA, "Estação A");
++  await addStation(experienceA, false, stationB, "Estação B");
++  const session = async (stationId: string, status: "completed" | "absent" | "canceled" | "pending", participantName?: string) => {
++    const entry = await addEntry(a.eventId, experienceA, status === "pending" ? "called" : "closed", participantName);
++    await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,
++        resolved_at,resolved_by_user_id,cancel_reason)
++      VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6,
++        CASE WHEN $6::varchar='pending' THEN NULL ELSE clock_timestamp() END,
++        CASE WHEN $6::varchar='pending' THEN NULL ELSE $5::uuid END,
++        CASE WHEN $6::varchar='canceled' THEN 'fixture_canceled' END)`,
++      [randomUUID(), entry.id, experienceA, stationId, a.staffId, status]);
++    return entry;
++  };
++  // Mesma pessoa com duas passagens legítimas concluídas conta duas sessões (não pessoas únicas).
++  const repeated = await session(stationA, "completed", "Repetida P02");
++  await fixturePool.query("UPDATE participations SET current_queue_entry_id=NULL WHERE id=$1", [repeated.participation.id]);
++  const secondEntry = randomUUID();
++  await fixturePool.query(`INSERT INTO queue_entries(id,participation_id,event_id,experience_id,queue_order,status,entered_at,closed_at,close_reason)
++    VALUES($1,$2,$3,$4,$5,'closed',clock_timestamp(),clock_timestamp(),'fixture_completed')`,
++    [secondEntry, repeated.participation.id, a.eventId, experienceA, 1000]);
++  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
++    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), secondEntry, experienceA, stationA, a.staffId]);
++  await session(stationB, "completed"); // estação hoje indisponível preserva histórico
++  await session(stationA, "absent");
++  await session(stationA, "canceled");
++  await session(stationA, "pending");
++  for (let i = 0; i < 3; i += 1) await addEntry(a.eventId, experienceA, "waiting");
++  const other = await createContext();
++  const otherExperience = await addExperience(other.eventId);
++  const otherStation = await addStation(otherExperience);
++  const otherEntry = await addEntry(other.eventId, otherExperience, "closed");
++  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
++    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), otherEntry.id, otherExperience, otherStation, other.staffId]);
++
++  const before = await persistedState();
++  const state = requireState(await service.getEventExperiences(a.userId, a.eventId));
++  assert.deepEqual(state.experiences.map((e) => [e.id, e.waitingCount, e.completedCount]),
++    [[experienceA, 3, 3], [experienceB, 0, 0]]);
++  assert.deepEqual(state.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
++    [[stationA, true, 2], [stationB, false, 1]]);
++  assert.deepEqual(state.experiences[1].stations, []);
++  assert.equal(JSON.stringify(state).includes(otherExperience), false);
++  assert.equal(await persistedState(), before, "A leitura não altera sessões, filas ou contadores.");
++});
++
++// PARTICIPANTE-02 Bloco A — complementos da auditoria (04/12): operações Staff reais, sem fixture de sessão.
++async function realCall(a: { eventId: string; staffId: string }, experienceId: string, stationId: string) {
++  const result = await caller.callNext({ eventId: a.eventId, staffUserId: a.staffId, experienceId, stationId,
++    idempotencyKey: randomUUID(), expiresAt: new Date("2099-01-01") });
++  assert.ok(result.kind === "created", JSON.stringify(result));
++  return result.serviceSession.id;
++}
++function completeIntent(a: { eventId: string; staffId: string }, serviceSessionId: string) {
++  return { eventId: a.eventId, staffUserId: a.staffId, serviceSessionId, idempotencyKey: randomUUID(), expiresAt: new Date("2099-01-01") };
++}
++async function counters(a: { userId: string; eventId: string }) {
++  const [experience] = requireState(await service.getEventExperiences(a.userId, a.eventId)).experiences;
++  const stationSum = experience.stations.reduce((total, station) => total + station.completedCount, 0);
++  assert.equal(experience.completedCount, stationSum, "Total da experiência = soma das estações.");
++  return { waiting: experience.waitingCount, completed: experience.completedCount, station: experience.stations[0].completedCount };
++}
++async function intentions(staffId: string, idempotencyKey: string) {
++  return (await fixturePool.query(`SELECT count(*)::int AS n FROM idempotency_operations
++    WHERE actor_user_id=$1 AND operation='complete_service_session' AND idempotency_key=$2`, [staffId, idempotencyKey])).rows[0].n as number;
++}
++
++test("P02-A conclusão real pela E07.5 soma uma vez; replay idempotente e nova chave não aumentam o contador", async () => {
++  const a = await createContext();
++  const experienceId = await addExperience(a.eventId);
++  const stationId = await addStation(experienceId);
++  await addEntry(a.eventId, experienceId, "waiting");
++  assert.deepEqual(await counters(a), { waiting: 1, completed: 0, station: 0 });
++
++  const serviceSessionId = await realCall(a, experienceId, stationId);
++  // Chamada pending ainda não é atendimento concluído.
++  assert.deepEqual(await counters(a), { waiting: 0, completed: 0, station: 0 });
++
++  const request = completeIntent(a, serviceSessionId);
++  const first = await completion.complete(request);
++  assert.equal(first.kind, "completed", JSON.stringify(first));
++  assert.deepEqual(await counters(a), { waiting: 0, completed: 1, station: 1 });
++  assert.equal(await intentions(a.staffId, request.idempotencyKey), 1);
++
++  const before = await persistedState();
++  // Replay sequencial e replays simultâneos da mesma intenção devolvem a resposta histórica.
++  assert.deepEqual(await completion.complete(request), { ...first, kind: "replay" });
++  for (const result of await Promise.all([completion.complete(request), completion.complete(request)])) {
++    assert.deepEqual(result, { ...first, kind: "replay" });
++  }
++  // Nova intenção para a mesma sessão não conclui de novo.
++  const other = completeIntent(a, serviceSessionId);
++  assert.deepEqual(await completion.complete(other), { kind: "service_not_pending" });
++  assert.equal(await intentions(a.staffId, other.idempotencyKey), 0);
++
++  assert.equal(await intentions(a.staffId, request.idempotencyKey), 1);
++  assert.equal(await persistedState(), before, "Replay e nova chave não alteram sessões, filas ou participações.");
++  for (let attempt = 0; attempt < 2; attempt += 1) {
++    assert.deepEqual(await counters(a), { waiting: 0, completed: 1, station: 1 });
++  }
++});
++
++test("P02-A conclusão confirmada durante o snapshot do catálogo: leitura corrente consistente, seguinte inclui", async () => {
++  const a = await createContext();
++  const experienceId = await addExperience(a.eventId);
++  const stationId = await addStation(experienceId);
++  // Uma conclusão anterior real e uma chamada pending real; uma pessoa continua aguardando.
++  await addEntry(a.eventId, experienceId, "waiting");
++  const earlier = await realCall(a, experienceId, stationId);
++  assert.equal((await completion.complete(completeIntent(a, earlier))).kind, "completed");
++  await addEntry(a.eventId, experienceId, "waiting");
++  await addEntry(a.eventId, experienceId, "waiting");
++  const pendingSession = await realCall(a, experienceId, stationId);
++  assert.deepEqual(await counters(a), { waiting: 1, completed: 1, station: 1 });
++
++  const events = new EventsService(database);
++  const evaluate = events.evaluateEventAvailabilityById.bind(events);
++  let committed = false;
++  events.evaluateEventAvailabilityById = async (...args) => {
++    // O snapshot REPEATABLE READ já foi fixado pela verificação de titularidade.
++    const result = await completion.complete(completeIntent(a, pendingSession));
++    assert.equal(result.kind, "completed", JSON.stringify(result));
++    const persisted = await fixturePool.query("SELECT status FROM service_sessions WHERE id=$1", [pendingSession]);
++    assert.equal(persisted.rows[0].status, "completed", "A conclusão precisa estar confirmada antes da consulta do catálogo.");
++    committed = true;
++    return evaluate(...args);
++  };
++  const during = requireState(await new ExperiencesService(database, events).getEventExperiences(a.userId, a.eventId));
++  assert.equal(committed, true);
++  const [current] = during.experiences;
++  // Leitura corrente: o estado anterior inteiro, sem mistura de antes/depois.
++  assert.equal(current.completedCount, 1);
++  assert.equal(current.stations[0].completedCount, 1);
++  assert.equal(current.waitingCount, 1);
++  assert.equal(current.stations[0].available, true);
++  assert.equal(during.acceptingNewQueueEntries, true);
++
++  // Leitura seguinte: a conclusão aparece uma única vez, na estação e no total.
++  assert.deepEqual(await counters(a), { waiting: 1, completed: 2, station: 2 });
++  assert.deepEqual(await counters(a), { waiting: 1, completed: 2, station: 2 });
++});
+diff --git a/backend/test/unit/experiences-http.test.ts b/backend/test/unit/experiences-http.test.ts
+index 452ba44..500c63a 100644
+--- a/backend/test/unit/experiences-http.test.ts
++++ b/backend/test/unit/experiences-http.test.ts
+@@ -20,8 +20,8 @@ const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")
+ const eventId = id(1), userId = id(2), at = new Date("2026-11-03T15:00:00.000Z");
+ const route = `/api/v1/events/${eventId}/experiences`;
+ const success = { eventId, observedAt: at, acceptingNewQueueEntries: true, experiences: [{
+-  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3,
+-  stations: [{ id: id(4), label: "Estação", available: true }],
++  id: id(3), name: "Experiência", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 5,
++  stations: [{ id: id(4), label: "Estação", available: true, completedCount: 5 }],
+ }] };
+ let result: EventExperiencesResult, failure: Error | undefined;
+ const calls: string[][] = [];
+@@ -96,6 +96,19 @@ test("E08.3 HTTP preserva contagens e disponibilidade do serviço sem recalcular
+   const r = await get(); assert.equal(r.status, 200); assert.deepEqual(r.body, JSON.parse(JSON.stringify(state)));
+   assert.deepEqual(result, before); assert.equal(calls.length, 1);
+ });
++test("P02-A HTTP serializa completedCount da experiência e de cada estação, inclusive zero, sem recalcular", async () => {
++  reset();
++  const state = structuredClone(success);
++  state.experiences[0].completedCount = 0; state.experiences[0].stations[0].completedCount = 0;
++  state.experiences[0].stations.push({ id: id(6), label: "Estação B", available: false, completedCount: Number.MAX_SAFE_INTEGER });
++  result = { kind: "ok", ...state };
++  const r = await get(); assert.equal(r.status, 200);
++  assert.equal(r.body.experiences[0].completedCount, 0, "zero é valor legítimo e não é omitido");
++  assert.deepEqual(r.body.experiences[0].stations.map((s: { completedCount: number }) => s.completedCount), [0, Number.MAX_SAFE_INTEGER]);
++  assert.deepEqual(Object.keys(r.body.experiences[0]).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
++  assert.deepEqual(Object.keys(r.body.experiences[0].stations[1]).sort(), ["available", "completedCount", "id", "label"]);
++  assert.equal(r.body.experiences[0].stations[1].available, false, "indisponível preserva histórico");
++});
+ test("E08.3 Nest resolve controller, serviço E06 e EventsService reais sob tsx", async () => {
+   const variables = ["STAFF_IDEMPOTENCY_TTL_SECONDS", "PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS"];
+   const original = variables.map(name => process.env[name]); for (const name of variables) process.env[name] = "60";
+diff --git a/backend/test/unit/experiences.test.ts b/backend/test/unit/experiences.test.ts
+index 9bc2b1c..8f94992 100644
+--- a/backend/test/unit/experiences.test.ts
++++ b/backend/test/unit/experiences.test.ts
+@@ -15,6 +15,7 @@ const observedAt = new Date("2026-10-29T15:00:00Z");
+ const baseRow = {
+   id: "experience-a", name: "Just Dance", queueAcceptingEntries: true,
+   waitingCount: "3", stationId: "station-a", stationLabel: "Estação A", stationAvailable: true,
++  stationCompletedCount: "5",
+ };
+ 
+ function fixture(options: {
+@@ -74,15 +75,17 @@ function fixture(options: {
+ test("E06 agrupa estações sem multiplicar fila; contrato seguro e transação somente leitura", async () => {
+   const { service, queries, availabilityCalls } = fixture({ rows: [
+     baseRow,
+-    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false },
+-    { ...baseRow, id: "experience-b", name: "VR", stationId: null, stationLabel: null, stationAvailable: null, waitingCount: "0" },
++    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false, stationCompletedCount: "3" },
++    { ...baseRow, id: "experience-b", name: "VR", stationId: null, stationLabel: null, stationAvailable: null, waitingCount: "0",
++      stationCompletedCount: null },
+   ] });
+   assert.deepEqual(await service.getEventExperiences(userId, eventId), {
+     kind: "ok", eventId, observedAt, acceptingNewQueueEntries: true,
+     experiences: [
+-      { id: "experience-a", name: "Just Dance", acceptingNewQueueEntries: true, waitingCount: 3,
+-        stations: [{ id: "station-a", label: "Estação A", available: true }, { id: "station-b", label: "Estação B", available: false }] },
+-      { id: "experience-b", name: "VR", acceptingNewQueueEntries: false, waitingCount: 0, stations: [] },
++      { id: "experience-a", name: "Just Dance", acceptingNewQueueEntries: true, waitingCount: 3, completedCount: 8,
++        stations: [{ id: "station-a", label: "Estação A", available: true, completedCount: 5 },
++          { id: "station-b", label: "Estação B", available: false, completedCount: 3 }] },
++      { id: "experience-b", name: "VR", acceptingNewQueueEntries: false, waitingCount: 0, completedCount: 0, stations: [] },
+     ],
+   });
+   assert.equal(availabilityCalls(), 1);
+@@ -92,7 +95,7 @@ test("E06 agrupa estações sem multiplicar fila; contrato seguro e transação
+   assert.match(queries[2].text, /status = 'waiting'/);
+   assert.match(queries[2].text, /GROUP BY experience_id/);
+   assert.match(queries[2].text, /ORDER BY e.id ASC, s.id ASC/);
+-  assert.deepEqual(queries[2].params, [eventId, eventId]);
++  assert.deepEqual(queries[2].params, [eventId, eventId, eventId]);
+   assert.equal(queries.at(-1)?.text, "commit");
+   assert.equal(queries.some((q) => /\b(update|insert|delete|for update|for share)\b/i.test(q.text)), false);
+ });
+@@ -174,3 +177,74 @@ test("E06 rejeita relógio e contagem inválidos, sem devolver informação enga
+     assert.equal(queries.at(-1)?.text, "rollback");
+   }
+ });
++
++// PARTICIPANTE-02 Bloco A — atendimentos concluídos por experiência e estação.
++
++test("P02-A contagem de concluídos usa somente sessões completed, agregadas por estação antes do join", async () => {
++  const { service, queries } = fixture();
++  assert.ok((await service.getEventExperiences(userId, eventId)).kind === "ok");
++  const catalog = queries[2].text;
++  assert.match(catalog, /completed_by_station AS \(/);
++  assert.match(catalog, /FROM service_sessions ss/);
++  assert.match(catalog, /ss\.status = 'completed'/);
++  assert.match(catalog, /ex\.event_id = \$2/, "restrita às experiências do evento solicitado");
++  assert.match(catalog, /GROUP BY ss\.station_id/);
++  assert.match(catalog, /LEFT JOIN completed_by_station c ON c\.station_id = s\.id/);
++  assert.doesNotMatch(catalog, /'pending'|'absent'|'canceled'|DISTINCT|participation_id|user_id/,
++    "não conta pendências, ausências, cancelamentos nem pessoas únicas");
++  assert.equal(queries.filter((q) => /service_sessions/.test(q.text)).length, 1, "sem consulta adicional (sem N+1)");
++  assert.equal(queries.some((q) => /\b(update|insert|delete|for update|for share)\b/i.test(q.text)), false);
++});
++
++test("P02-A zero é legítimo; estação indisponível preserva histórico; experiência sem estação soma zero", async () => {
++  const { service } = fixture({ rows: [
++    { ...baseRow, stationCompletedCount: "0" },
++    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationAvailable: false, stationCompletedCount: "7" },
++    { ...baseRow, id: "experience-b", name: "Nova", stationId: null, stationLabel: null, stationAvailable: null,
++      waitingCount: "0", stationCompletedCount: null },
++  ] });
++  const result = await service.getEventExperiences(userId, eventId);
++  assert.ok(result.kind === "ok");
++  assert.equal(result.experiences[0].completedCount, 7);
++  assert.deepEqual(result.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
++    [["station-a", true, 0], ["station-b", false, 7]]);
++  assert.equal(result.experiences[0].waitingCount, 3, "waitingCount não muda de semântica");
++  assert.deepEqual(result.experiences[1], { id: "experience-b", name: "Nova", acceptingNewQueueEntries: false,
++    waitingCount: 0, completedCount: 0, stations: [] });
++  const serialized = JSON.parse(JSON.stringify(result));
++  assert.equal(serialized.experiences[0].stations[0].completedCount, 0);
++});
++
++test("P02-A total da experiência é a soma exata das estações, isolado por experiência", async () => {
++  const { service } = fixture({ rows: [
++    { ...baseRow, stationCompletedCount: "2" },
++    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationCompletedCount: "4" },
++    { ...baseRow, id: "experience-b", name: "VR", stationId: "station-c", stationLabel: "Estação C", stationCompletedCount: "1" },
++  ] });
++  const result = await service.getEventExperiences(userId, eventId);
++  assert.ok(result.kind === "ok");
++  assert.deepEqual(result.experiences.map((e) => e.completedCount), [6, 1]);
++  for (const experience of result.experiences) {
++    assert.equal(experience.completedCount, experience.stations.reduce((sum, s) => sum + s.completedCount, 0));
++  }
++});
++
++test("P02-A contagem de concluídos inválida, ausente em estação ou fora do inteiro seguro aborta sem informação enganosa", async () => {
++  for (const stationCompletedCount of ["-1", "1.5", "9007199254740992", "garbage", null, undefined]) {
++    const { service, queries } = fixture({ rows: [{ ...baseRow, stationCompletedCount }] });
++    await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/, String(stationCompletedCount));
++    assert.equal(queries.at(-1)?.text, "rollback");
++  }
++  const { service, queries } = fixture({ rows: [
++    { ...baseRow, stationCompletedCount: String(Number.MAX_SAFE_INTEGER) },
++    { ...baseRow, stationId: "station-b", stationLabel: "Estação B", stationCompletedCount: "1" },
++  ] });
++  await assert.rejects(service.getEventExperiences(userId, eventId), /contagem/, "soma acima do inteiro seguro");
++  assert.equal(queries.at(-1)?.text, "rollback");
++});
++
++test("P02-A acesso negado continua sem consultar contagens", async () => {
++  const { service, queries } = fixture({ access: false });
++  assert.deepEqual(await service.getEventExperiences(userId, eventId), { kind: "access_denied" });
++  assert.equal(queries.some((q) => /service_sessions/.test(q.text)), false);
++});
 diff --git a/docs/PARTICIPANTE_02_IMPLEMENTACAO.md b/docs/PARTICIPANTE_02_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000..921937b
+index 0000000..709285e
 --- /dev/null
 +++ b/docs/PARTICIPANTE_02_IMPLEMENTACAO.md
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,720 @@
 +# ArenaGO — PARTICIPANTE-02 — Relatório de implementação
 +
 +**Responsável:** Heliom (Frontend e Backend) · **Coordenação:** responsável principal do ArenaGO
@@ -901,6 +1911,8 @@ index 0000000..921937b
 +## 1. Rodada 1 — Bloco A + correção do aviso obsoleto (03/12/2026)
 +
 +**Estado:** planejamento registrado antes de alterar código (§1–§4); implementação concluída (§5–§6); **validação automatizada interna executada em 03/12 com autorização do Heliom** (§7.2). Integração PostgreSQL e homologação física pendentes. Blocos B e C **não iniciados**, por decisão do responsável.
++
++**Atualização 04/12/2026:** auditoria independente sobre `52f62a0`: Bloco A aprovado na revisão estática, **GO condicionado para validação**. Complementos pedidos preparados no §8: cobertura PostgreSQL (2 testes novos, **não executados**) e procedimento da campanha. Campanha PostgreSQL e conferência no aparelho pendentes.
 +
 +### 1.1 Autorização e limites desta rodada
 +
@@ -1057,6 +2069,199 @@ index 0000000..921937b
 +### 7.4 Parecer da rodada
 +
 +**Bloco A — implementado e aprovado na validação automatizada interna (§7.2).** Pendentes para o aceite do bloco: integração PostgreSQL autorizada do agregado (`experiences*.integration.test.ts`) e conferência no aparelho. Blocos B e C não iniciados.
++
++## 8. Rodada 1 — complementos pedidos na auditoria independente (04/12/2026)
++
++### 8.1 Parecer recebido e limites
++
++A auditoria independente foi feita diretamente sobre `52f62a0d0c6276cf814a81888f28644900a0660f`. Ela aprovou na revisão estática o Bloco A, a consulta dos contadores, o parser, a serialização HTTP e a G1, e confirmou que o erro de lint vem do commit administrativo `757eb777`. Esse arquivo **não foi alterado**. Parecer: **GO condicionado para a validação do Bloco A**.
++
++Nesta rodada houve só complementação da cobertura e preparação da campanha. Não houve início dos Blocos B ou C, acesso a banco, migration, instalação de dependências, merge, nova campanha de testes nem mudança visual (a apresentação compacta das estações aguarda a conferência no aparelho). Nenhuma lógica de produção foi alterada: o único arquivo de código modificado é a suíte de integração.
++
++### 8.2 Cobertura PostgreSQL — relação com as evidências existentes
++
++| Cenário pedido | Evidência existente | Relação com o contador | Decisão |
++|---|---|---|---|
++| Conclusão efetiva, replay idempotente, contador não aumenta de novo | `complete.integration.test.ts`, **"E07.5 retry sequencial/concorrente retorna uma única conclusão"**: corrida real com bloqueio (`held`/`race`), o segundo pedido recebe `replay` idêntico, e `assertCompleted` confere uma única intenção `completed` e a sessão `completed` | **Indireta.** Prova que só existe uma linha `completed` em `service_sessions`, a mesma que a CTE `completed_by_station` conta. **Não lê** o catálogo nem `completedCount` | Coberto só em parte → **teste novo** |
++| Idem, nova chave na mesma sessão | `complete.integration.test.ts`, **"E07.5 chaves diferentes concorrentes não sobrescrevem resolução vencedora"** e **"E07.5 completed/absent/canceled nunca são concluídos por uma nova intenção"** | Indireta: o segundo pedido recebe `service_not_pending`, sem efeito | Incorporado ao teste novo |
++| Conclusão durante o snapshot do catálogo | `experiences.integration.test.ts`, **"E06 snapshot conserva disponibilidade, estações e fila apesar de commit entre as leituras"** | **Nenhuma.** O commit concorrente muda estação, Staff, fila e `queue_accepting_entries`, mas nenhuma `service_session` | Não coberto → **teste novo** |
++| Contagem por status, estação, outro evento | `experiences.integration.test.ts`, **"P02-A concluídos contam sessões completed por estação…"** (rodada 1) | Direta, mas com sessões criadas por fixture SQL | Mantido; complementado pelos testes novos com operações reais |
++
++### 8.3 Cenários preparados (não executados)
++
++Arquivo: `backend/test/integration/experiences.integration.test.ts`. Os testes usam os serviços reais `CallNextService` (E07.4) e `CompleteService` (E07.5), instanciados com o mesmo pool do serviço. As entradas de fila usam a fixture existente `addEntry`. Nenhuma operação Staff foi reconstruída.
++
++**P02-A conclusão real pela E07.5 soma uma vez; replay idempotente e nova chave não aumentam o contador**
++1. Uma pessoa aguardando → catálogo `waiting 1, completed 0`.
++2. `callNext` real → sessão `pending` → catálogo `waiting 0, completed 0` (chamada não é atendimento concluído).
++3. `complete` real → `completed` → catálogo `completed 1` na experiência e na estação; 1 intenção `complete_service_session` para a chave.
++4. Estado persistido salvo; replay sequencial e dois replays simultâneos da mesma intenção → `{ ...primeiro, kind: "replay" }`.
++5. Nova chave na mesma sessão → `service_not_pending`, sem intenção gravada.
++6. Estado persistido idêntico, 1 intenção para a chave original, e duas leituras seguidas do catálogo continuam com `completed 1`.
++
++**P02-A conclusão confirmada durante o snapshot do catálogo: leitura corrente consistente, seguinte inclui**
++1. Uma conclusão real anterior, uma chamada `pending` real e uma pessoa aguardando → `waiting 1, completed 1`.
++2. Mesmo gancho do teste E06 de snapshot: `evaluateEventAvailabilityById` é interceptado. Ele roda **depois** da consulta de titularidade, que fixa o snapshot `REPEATABLE READ`, e **antes** da consulta do catálogo. Nesse intervalo, o `complete` real conclui a chamada pendente em outra conexão. O teste confere no banco que a sessão já está `completed` antes de seguir.
++3. Leitura corrente: o estado anterior inteiro (`completed 1` na estação e no total, `waiting 1`, estação disponível, ingresso aberto). Nada da mudança aparece pela metade.
++4. Leituras seguintes: `completed 2` na estação e no total, `waiting 1`, a conclusão contada uma única vez.
++
++Em toda leitura, o helper `counters` também confere a invariante **total da experiência = soma das estações**.
++
++### 8.4 Ajustes de suporte na mesma suíte
++
++- **Preflight:** além de host, porta e banco, as três URLs precisam ser **idênticas** e sem parâmetros de consulta ou fragmento, como nas suítes E07 e E08.3. Um `before` confirma `current_database() = 'arenago_events_test'` antes da primeira fixture.
++- **Limpeza:** as operações reais gravam `idempotency_operations` (chamada e conclusão). `fk_idempotency_actor` (migration `0005`) referencia `users` sem cascata. Sem a exclusão dessas linhas, o `DELETE FROM users` falharia e toda a limpeza transacional seria revertida. Foi acrescentado `DELETE FROM idempotency_operations WHERE actor_user_id = ANY(<usuários das fixtures>)`, na mesma transação e antes de apagar os usuários. A limpeza continua restrita aos UUIDs gerados pela suíte.
++- A suíte importava `config/environment` antes, por meio de `ExperiencesService`. Os novos imports não acrescentam leitura de configuração nem efeitos.
++
++### 8.5 Verificação estática desta rodada (sem banco)
++
++| Verificação | Resultado |
++|---|---|
++| `tsc -p tsconfig.test.json --noEmit --incremental false` (clone, sem link simbólico) | exit 0 |
++| `eslint test/integration/experiences.integration.test.ts` | exit 0 |
++| `git diff --check` | sem erros |
++| Compatibilidade de `experiences-http.integration.test.ts` (E08.3) com o `completedCount` novo | Compatível: a suíte confere campos específicos, sem comparar o conjunto de chaves. Não foi alterada |
++
++Testes de integração **não executados**. Nenhuma suíte unitária foi reexecutada nesta rodada: os arquivos unitários e de produção não mudaram desde a campanha interna do §7.2.
++
++**Diferenças de ambiente registradas (§7.2):** a campanha interna usou Node `v22.23.5`, inferior ao `>=24.15.0` declarado pelo backend, e o typecheck de testes da cópia exportada usou `--preserveSymlinks`, por causa do link simbólico de `node_modules`. Os dois pontos ficam documentados. A validação formal será feita no ambiente compatível, conforme o AGENTS.md.
++
++### 8.6 Procedimento recomendado para a campanha PostgreSQL do Bloco A
++
++Depende de **autorização explícita** do responsável. A base dedicada da STAFF-05 **não** é substituta, e a guarda da suíte aceita só `127.0.0.1:55432/arenago_events_test`. Ambiente: Node `>=24.15.0`, `backend/` do commit auditado com estes complementos, dependências já instaladas (`npm ci` não faz parte da campanha).
++
++**Passo 0 — destino.** Usar uma instância **local, dedicada e descartável** em `127.0.0.1:55432`. Antes de conectar, identificar de forma independente o processo que escuta a porta (`Get-NetTCPConnection -LocalPort 55432 -State Listen` → `OwningProcess` → `Get-Process`; com container, `docker port <container> 5432/tcp` deve devolver exatamente `127.0.0.1:55432`). Túnel ou proxy invalida a campanha.
++
++**Passo 1 — ambiente da sessão (PowerShell).**
++
++```powershell
++$env:NODE_ENV = 'test'
++$env:DOTENV_CONFIG_PATH = node -p "require('node:os').devNull"
++$env:JWT_SECRET = [guid]::NewGuid().ToString('N')
++$env:JWT_TEMP_SECRET = [guid]::NewGuid().ToString('N')
++$env:STAFF_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:ADMIN_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:EVALUATION_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:DATABASE_URL = 'postgresql://USUARIO:' + $env:POSTGRES_PASSWORD + '@127.0.0.1:55432/arenago_events_test'
++$env:DATABASE_DIRECT_URL = $env:DATABASE_URL
++$env:EVENTS_TEST_DATABASE_URL = $env:DATABASE_URL
++Remove-Item Env:POSTGRES_PASSWORD
++```
++
++Não imprimir as URLs (contêm credencial).
++
++**Passo 2 — preflight somente leitura** (identidade, igualdade das três URLs, banco real, migrations existentes). Interrompe a campanha se qualquer item falhar.
++
++```powershell
++$preflight = @'
++const { Client } = require('pg');
++const journal = require('./drizzle/meta/_journal.json').entries.map(e => String(e.when)).sort();
++(async () => {
++  const names = ['DATABASE_URL', 'DATABASE_DIRECT_URL', 'EVENTS_TEST_DATABASE_URL'];
++  const value = process.env.DATABASE_URL;
++  if (process.env.NODE_ENV !== 'test' || !value || !names.every(n => process.env[n] === value)) throw Error('ambiente/URLs');
++  const url = new URL(value);
++  if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.port !== '55432'
++      || url.pathname !== '/arenago_events_test' || !url.username || url.search || url.hash) throw Error('destino');
++  const client = new Client({ connectionString: value, ssl: false, connectionTimeoutMillis: 2000 });
++  await client.connect();
++  try {
++    await client.query('SET default_transaction_read_only = on');
++    const { rows: [db] } = await client.query(`SELECT current_database() AS name, inet_server_port() AS port,
++      to_regclass('public.service_sessions') IS NOT NULL AND to_regclass('public.idempotency_operations') IS NOT NULL
++        AND to_regclass('public.stations') IS NOT NULL AS schema_ok`);
++    if (db.name !== 'arenago_events_test' || !db.schema_ok) throw Error('banco/schema');
++    const { rows } = await client.query('SELECT created_at::text AS w FROM drizzle.__drizzle_migrations ORDER BY 1');
++    const applied = rows.map(r => r.w).sort();
++    if (JSON.stringify(applied) !== JSON.stringify(journal)) throw Error(`migrations: ${applied.length} aplicadas, ${journal.length} no journal`);
++    console.log(`Destino confirmado; ${applied.length} migrations iguais ao journal (0001–0008).`);
++  } finally { await client.end(); }
++})().catch(e => { console.error('Preflight rejeitado:', e.message); process.exitCode = 1; });
++'@
++$preflight | node -
++if ($LASTEXITCODE -ne 0) { throw 'Interrompa a campanha.' }
++```
++
++A campanha **não executa migrations**. Se a instância for nova e vazia, aplicar as migrations versionadas (`npm run db:migrate`, sem seed) exige **autorização separada**, como no procedimento do ADMIN-03, e o preflight é repetido depois. Um histórico com mais de 8 migrations (por exemplo, `0009`/`0010` de outra frente) também interrompe a campanha até a coordenação (D-11).
++
++**Passo 3 — snapshot dos registros preexistentes** (somente leitura; guardar a saída como `antes`).
++
++```powershell
++$fingerprint = @'
++const { Client } = require('pg');
++const tables = { users: 'id', events: 'id', experiences: 'id', stations: 'id', participations: 'id', queue_entries: 'id',
++  service_sessions: 'id', user_roles: 'id', idempotency_operations: 'id', questionnaire_versions: 'id',
++  participation_profile_snapshots: 'participation_id' };
++(async () => {
++  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: false });
++  await client.connect();
++  try {
++    await client.query('SET default_transaction_read_only = on');
++    const out = {};
++    for (const [t, k] of Object.entries(tables)) {
++      const { rows: [r] } = await client.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(${k}::text, ',' ORDER BY ${k}), '')) AS h FROM ${t}`);
++      out[t] = `${r.n}:${r.h}`;
++    }
++    console.log(JSON.stringify(out));
++  } finally { await client.end(); }
++})().catch(e => { console.error(e.message); process.exitCode = 1; });
++'@
++$antes = $fingerprint | node -
++if ($LASTEXITCODE -ne 0) { throw 'Snapshot inicial falhou.' }
++```
++
++**Passo 4 — execução focada.**
++
++```powershell
++& .\node_modules\.bin\tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-reporter=tap test/integration/experiences.integration.test.ts
++# esperado: 12/12 (9 E06 + 3 P02-A), exit 0
++& .\node_modules\.bin\tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-reporter=tap test/integration/experiences-http.integration.test.ts
++# recomendado (regressão do mapeamento HTTP, inalterado): 23/23, exit 0
++```
++
++Opcional, se o responsável quiser revalidar a evidência citada no §8.2: `test/integration/complete.integration.test.ts` (18 testes E07.5).
++
++**Passo 5 — conferência da limpeza e dos registros preexistentes.**
++
++```powershell
++$depois = $fingerprint | node -
++if ($LASTEXITCODE -ne 0 -or $depois -ne $antes) { throw 'Registros divergentes após a campanha: preservar a instância e diagnosticar antes de qualquer limpeza.' }
++```
++
++Ressalva: a E08.3 sobe o `AppModule`, que pode inserir os jogos canônicos e o questionário inicial quando a instância ainda não os tem (ver ADMIN-06). Para comparar sem essa interferência, tirar o `depois` logo após `experiences.integration.test.ts` e outro após a E08.3. Uma diferença restrita a `questionnaire_versions` na segunda comparação é registrada, nunca limpa.
++
++Fingerprints iguais provam ao mesmo tempo que nenhum registro preexistente (inclusive Admins históricos) foi alterado ou removido e que as fixtures foram totalmente limpas. Em caso de divergência, **não** fazer limpeza manual abrangente: registrar a diferença e decidir com o responsável.
++
++**Passo 6 — encerramento.** Remover as variáveis da sessão (`Remove-Item Env:DATABASE_URL, Env:DATABASE_DIRECT_URL, Env:EVENTS_TEST_DATABASE_URL, Env:JWT_SECRET, Env:JWT_TEMP_SECRET`) e, se a instância foi criada só para a campanha, encerrá-la. Registrar neste relatório os comandos, exits e contagens (aprovados, falhos, ignorados).
++
++### 8.7 Decisões registradas para os próximos blocos (não implementadas)
++
++| Decisão | Registro |
++|---|---|
++| D-02, D-03 | Aprovadas (aplicadas na rodada 1) |
++| D-04 | Direção aprovada: com dados desatualizados, mostrar o horário da última observação confirmada (`observedAt` já preservado no parser) |
++| D-05 | "Sair desta fila" aprovada, com confirmação contextual. **Correção da reconciliação:** o desaparecimento da entrada corrente **não** prova a retirada, porque pode ter ocorrido conclusão, ausência ou remoção concorrente. Só afirmar "você saiu da fila" com resultado oficial do endpoint (`withdrawn`). Sem essa prova, usar feedback neutro ("Sua fila foi atualizada"), sem atribuir causa |
++| D-06 | Ampliação da desistência externa fica para a PARTICIPANTE-03 |
++| D-07 | Direção recomendada: Expo Push com segurança reforçada e `PUSH_PROVIDER` padrão `none`, condicionada à compatibilidade e à infraestrutura |
++| D-08 | Melhor esforço pós-commit aprovado como direção. **A exclusão da consulta de receipts não está aprovada.** Antes do Bloco C, apresentar uma estratégia proporcional para receipts e tokens inválidos |
++| D-09 | Pedido de permissão contextual, sem bloquear o fluxo principal |
++| D-10 | Vínculo por sessão aprovado como direção, mas sessão ativa não garante instalação ativa. Antes de implementar, definir constraints, concorrência, titularidade, transferência de tokens e operações tardias |
++| D-11 | Migrations e numeração dependem de coordenação com Admin e STAFF-06 |
++| D-12 | Alterações compartilhadas serão comunicadas previamente |
++| D-13 | AGENTS.md preservado |
++
++### 8.8 Arquivos modificados nesta rodada
++
++| Arquivo | Alteração |
++|---|---|
++| `backend/test/integration/experiences.integration.test.ts` | preflight reforçado, `current_database()`, limpeza de intenções das fixtures, 2 testes novos `P02-A` (não executados) |
++| `docs/PARTICIPANTE_02_IMPLEMENTACAO.md` | estado e esta seção 8 |
++| `qa-evidence/PARTICIPANTE_02-changes.diff` | regenerado: mesma baseline `86d58af`, mesmos 11 caminhos, agora com os complementos |
++
++### 8.9 Parecer desta rodada
++
++Complementos da auditoria preparados, com verificação estática limpa. O Bloco A continua **aprovado na revisão estática**, com **GO condicionado à campanha PostgreSQL** (§8.6, sob autorização) e à **conferência no aparelho**. Blocos B e C não iniciados.
 +
 +---
 +
@@ -1368,3 +2573,1156 @@ index 0000000..921937b
 +**Correção candidata validada (cópia separada, não aplicada ao repositório).** Uma linha: `setNotice(null)` no ramo de sucesso de `syncSilent` (`RealArenaScreen.js`, após `:248`), espelhando o que `refresh` já faz em `:178`. Sem novo hook e sem mudar a ordem dos `useState`. Resultado: reprodução do G1 + `autoQueueSync`, `participante02aFilaVisual`, `participante02aEventHeader`, `homeFlow`, `homeReturnEvaluation` e `participationActionScreens` = **100/100**, exit 0. A mesma seleção sem a correção (e sem a reprodução) dá 99/99. A suíte completa do App com a correção não foi executada; deve rodar quando a correção entrar no Bloco B.
 +
 +**Não executado:** integração PostgreSQL (não há PostgreSQL no Mac, e exige autorização por campanha), testes em aparelho físico, push e build nativo.
++
++## 9. Rodada 2 — Blocos B e C (05/12/2026)
++
++### 9.1 Publicação do Bloco A
++As complementações do Bloco A (§8) **ainda não estão publicadas**: a branch remota segue em `52f62a0d0c6276cf814a81888f28644900a0660f`. Elas permanecem na working tree e entram neste patch cumulativo junto com B e C. Nenhum staging, commit ou push foi feito (§16).
++
++### 9.2 Bloco B — implementado
++- **C-15, retirada voluntária** (`app/services/arenaQueueService.js`, `withdraw`). Usa o endpoint existente `POST /participations/:participationId/queue-entries/:queueEntryId/withdraw`, sem backend novo. A intenção `{userId, participationId, queueEntryId, key}` é persistida antes do POST (`createArenaWithdrawalIntentStorage`, SecureStore, chave própria). Ingresso e retirada compartilham uma única operação em voo (exclusão mútua). Há revalidação de contexto antes do envio e depois da resposta. Somente o corpo oficial ou o replay comprovam a saída; o resultado incerto mantém a mesma chave; nada é repetido por polling.
++- **Correção da D-05.** Entrada que some sem prova da causa gera o aviso neutro "Você não está mais nesta fila.". Uma entrada nova é preservada. `QUEUE_ENTRY_NOT_CURRENT` também é tratado como neutro. Os códigos de rejeição encerram a intenção sem afirmar sucesso.
++- **Bloqueios cruzados.** Retirada pendente bloqueia ingresso (`pending_withdrawal`) e "Sair da Arena". Ingresso pendente bloqueia retirada (`pending_join`).
++- **Interface** (`RealArenaScreen.js`, sem hooks novos). Ação secundária "Sair desta fila", em estilo *ghost*, dentro do card da fila e distinta de "Sair da Arena". A confirmação contextual diferencia espera e chamado. A recuperação "Conferir saída desta fila" repete a mesma intenção. A identidade visual não mudou.
++- **§3, fallback desatualizado.** `after ?? before` foi removido. Os resultados trazem `state` (relido oficialmente, ou `null`) e `lastKnown`. Sem releitura, a tela mantém o último estado confirmado e liga `syncStale`. `confirmedAt` é o mais antigo entre os instantes oficiais do catálogo e da fila e aparece só junto do aviso de instabilidade.
++  - **Limitação:** nem o catálogo nem a participação expõem o fuso do evento. O horário usa `participation.eventTimezone` quando existir e, caso contrário, o fuso do aparelho. Expor o fuso exigiria alterar a consulta aprovada do Bloco A ou código compartilhado, o que fica para decisão do responsável.
++- **§4.** Revisão sem reconstrução: contadores (Bloco A), chamadas e estados oficiais preservados. A desistência externa continua na PARTICIPANTE-03 (D-06).
++
++### 9.3 Bloco C — implementado
++- **Alertas** (`app/services/queueAlertService.js`). Núcleo único para chamada interna (`serviceSessionId`) e externa (`callId`). A chave reúne conta, sessão, epoch, participação e o id oficial, sem fallback pelo nome da estação. A memória é compartilhada pelo app (`sharedCallAlertMemory`) e limitada a 200 entradas, então trocar de tela não vibra de novo. A chamada externa é observada pelo `subscribe` existente do `ParticipationContext`, sem hook novo. A supressão na carga inicial, na retomada e em segundo plano foi preservada, e o aviso visual continua independente da vibração.
++- **Adaptador da STAFF-PUSH-BRIDGE.** `PushStaffCallPublisher` só enfileira (síncrono, nunca lança). `StaffCallPublicationModule` escolhe o publicador por `PUSH_PROVIDER`; `none`, o padrão, mantém o `NoopStaffCallPublisher`. `staff-call-publisher.ts`, `call-next.service.ts`, `staff-entry-call.service.ts`, transações, locks, replay e idempotência não foram alterados.
++- **Configuração** (`push-config.ts`). `PUSH_PROVIDER=none|expo`; `expo` exige `EXPO_ACCESS_TOKEN` e é **recusado em `NODE_ENV=test`**.
++- **Transporte** (`expo-push.transport.ts`). Expo Push com `fetch` nativo e sem dependência nova. 429 e 5xx são transitórios; os demais 4xx são permanentes. Nada de token em logs.
++- **Despacho** (`push-dispatcher.ts`). Melhor esforço pós-commit, com fila de 500, concorrência 4, timeout de 5 s, 2 retentativas com backoff de 1 s e 4 s e validade de 120 s. Os valores do diagnóstico foram mantidos: o backoff cabe na validade e a fila cobre picos de vários eventos. Há deduplicação limitada a 2000 entradas e revalidação no banco antes de cada tentativa: ocorrência pendente, participação e destinatário, conta ativa, instalação ativa, sessão válida e prazo.
++- **Receipts** (`push-receipts.ts`). Em memória e limitados a 2000. São consultados depois de 60 s, em lotes de 300, e descartados aos 30 min. `DeviceNotRegistered`, vindo do ticket ou do receipt, revoga a instalação **somente se o token ainda for o do ticket** (`token_hash`). A aceitação do ticket não comprova entrega.
++- **Instalações** (`push-installations.service.ts` / `.controller.ts`). `PUT` e `DELETE /me/push-installations/:installationId`.
++  - Titularidade e sessão vêm só do principal autenticado.
++  - Os locks consultivos são ordenados (conta, token) e os índices únicos parciais garantem uma instalação ativa por conta e um token ativo por instalação.
++  - `revalidateMutationSession` roda antes do COMMIT, então um registro tardio de sessão revogada é desfeito.
++  - Instalação de outra conta devolve 404, sem transferência. O mesmo token apresentado por outra conta revoga a anterior (`token_reassigned`).
++  - O `DELETE` só vale para a mesma sessão; um DELETE atrasado não revoga um novo registro. Ele responde sempre 204 e nunca devolve o token.
++  - As rotas só são registradas com `PUSH_PROVIDER=expo`.
++- **Envio elegível.** Só há envio com a instalação ativa **e** a sessão vinculada não revogada nem expirada. Logout online revoga a sessão e corta os envios. No logout offline, a janela residual vai até a sessão expirar ou um novo login revogá-la.
++
++### 9.4 Migration (D-11) — bloqueada por coordenação
++`drizzle-proposals/0010_push_installations.sql` e `drizzle-proposals/push.schema.ts.proposal` ficam **fora** de `backend/drizzle`. Ao colocá-la na pasta ativa, 23 testes de outras frentes falharam: as guardas ADMIN-07 (`admin-event-operations-db-guard.ts`: "oito migrations, de 0001 a 0008"), `schema.test.ts` (26 exportações) e os scripts de homologação Staff (`Journal incompatível`). Não alterei código nem expectativas dessas frentes. Para integrar é preciso: número definitivo (0009 é do Admin), mover o SQL, journal, snapshot, exportação em `schema/index.ts` e atualizar essas guardas junto com as frentes donas.
++
++### 9.5 Pendente nesta rodada (não implementado)
++- **§10, integração de notificações no app:** permissões contextuais, token, renovação, recepção em primeiro e segundo plano, cold start, navegação após consulta oficial e desvinculação centralizada no logout. Está **bloqueada por dependência**: `expo-notifications` não está instalado (proibido instalar sem autorização), e faltam `projectId` EAS, FCM v1, APNs e build de desenvolvimento (§11). Os contratos de backend e o payload (§9.2) já estão prontos para ela.
++- Expo Go ou export Hermes não comprovam push remoto. Não usei notificação local fictícia.
++
++### 9.6 Validação desta rodada (interna, autorizada pelo Heliom; não substitui a campanha formal)
++| Suíte | Resultado |
++|---|---|
++| Backend unitário completo (ambiente sintético) | 1428/1428, antes dos testes novos de push |
++| `test/unit/push-notifications.test.ts` (novo) | 10/10 |
++| `tsc` de produção e de testes; ESLint dos arquivos novos | OK |
++| App: arenaQueue, arenaQueueService, autoQueueSync, activeArena, 02A, 02 catálogo, participationProvider, homeFlow | 107/107 e 90/90 nas suítes afetadas |
++| App completo, qa/regression | **não reexecutados nesta rodada** |
++| `push-installations.integration.test.ts` (novo, 5 cenários) e P02-A do §8 | **preparados, não executados** (PostgreSQL e migration exigem autorização) |
++
++Node `v22.23.5`, inferior ao `>=24.15.0` declarado. A validação formal será feita no ambiente compatível.
+diff --git a/backend/drizzle-proposals/0010_push_installations.sql b/backend/drizzle-proposals/0010_push_installations.sql
+new file mode 100644
+index 0000000..903b72d
+--- /dev/null
++++ b/backend/drizzle-proposals/0010_push_installations.sql
+@@ -0,0 +1,36 @@
++-- PARTICIPANTE-02 (Bloco C) — instalações de push vinculadas à sessão autenticada.
++-- PROPOSTA FORA DE backend/drizzle: as guardas de campanha do Admin (ADMIN-07), o teste de schema e os
++-- scripts de homologação Staff exigem exatamente as migrations 0001–0008 no checkout. Ao integrar
++-- (D-11): definir o número (0009 é do Admin), mover para backend/drizzle, acrescentar journal e snapshot,
++-- exportar push.schema.ts em schema/index.ts e atualizar, em conjunto com as frentes donas, as contagens
++-- dessas guardas. Não aplicar sem autorização específica. Não altera migrations históricas.
++CREATE TABLE public.push_installations (
++  id uuid PRIMARY KEY,
++  user_id uuid NOT NULL,
++  session_id uuid NOT NULL,
++  provider varchar(16) NOT NULL,
++  platform varchar(16) NOT NULL,
++  token varchar(255) NOT NULL,
++  token_hash char(64) NOT NULL,
++  created_at timestamptz NOT NULL,
++  updated_at timestamptz NOT NULL,
++  revoked_at timestamptz,
++  revocation_reason varchar(40),
++  CONSTRAINT fk_push_installations_user FOREIGN KEY(user_id) REFERENCES public.users(id),
++  CONSTRAINT fk_push_installations_session FOREIGN KEY(session_id) REFERENCES public.sessions(id),
++  CONSTRAINT ck_push_installations_provider CHECK(provider IN ('expo')),
++  CONSTRAINT ck_push_installations_platform CHECK(platform IN ('ios','android')),
++  CONSTRAINT ck_push_installations_token CHECK(length(btrim(token)) > 0 AND token_hash ~ '^[0-9a-f]{64}$'),
++  CONSTRAINT ck_push_installations_time CHECK(updated_at >= created_at),
++  CONSTRAINT ck_push_installations_revocation CHECK(
++    (revoked_at IS NULL AND revocation_reason IS NULL) OR
++    (revoked_at IS NOT NULL AND revocation_reason IS NOT NULL AND length(btrim(revocation_reason)) > 0 AND revoked_at >= created_at))
++);
++--> statement-breakpoint
++-- Uma instalação ativa por conta e um token ativo em uma única instalação: garantias finais no banco,
++-- além dos locks consultivos ordenados da operação de registro.
++CREATE UNIQUE INDEX uq_push_installations_active_user ON public.push_installations(user_id) WHERE revoked_at IS NULL;
++--> statement-breakpoint
++CREATE UNIQUE INDEX uq_push_installations_active_token ON public.push_installations(token_hash) WHERE revoked_at IS NULL;
++--> statement-breakpoint
++CREATE INDEX ix_push_installations_session ON public.push_installations(session_id);
+diff --git a/backend/drizzle-proposals/push.schema.ts.proposal b/backend/drizzle-proposals/push.schema.ts.proposal
+new file mode 100644
+index 0000000..3a1a5de
+--- /dev/null
++++ b/backend/drizzle-proposals/push.schema.ts.proposal
+@@ -0,0 +1,42 @@
++import { sql } from "drizzle-orm";
++import { char, check, foreignKey, index, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
++import { sessions } from "./access.schema";
++import { users } from "./identity.schema";
++
++const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
++
++/**
++ * PARTICIPANTE-02 (Bloco C): instalação de push da conta, vinculada à sessão que a registrou.
++ * Elegível para envio somente com instalação ativa E sessão não revogada e não expirada.
++ * Migration provisória `0010_push_installations` (numeração pendente de coordenação, D-11).
++ */
++export const pushInstallations = pgTable(
++  "push_installations",
++  {
++    id: uuid("id").primaryKey(),
++    userId: uuid("user_id").notNull(),
++    sessionId: uuid("session_id").notNull(),
++    provider: varchar("provider", { length: 16 }).notNull(),
++    platform: varchar("platform", { length: 16 }).notNull(),
++    token: varchar("token", { length: 255 }).notNull(),
++    tokenHash: char("token_hash", { length: 64 }).notNull(),
++    createdAt: instant("created_at").notNull(),
++    updatedAt: instant("updated_at").notNull(),
++    revokedAt: instant("revoked_at"),
++    revocationReason: varchar("revocation_reason", { length: 40 }),
++  },
++  (table) => [
++    foreignKey({ name: "fk_push_installations_user", columns: [table.userId], foreignColumns: [users.id] }),
++    foreignKey({ name: "fk_push_installations_session", columns: [table.sessionId], foreignColumns: [sessions.id] }),
++    check("ck_push_installations_provider", sql`${table.provider} IN ('expo')`),
++    check("ck_push_installations_platform", sql`${table.platform} IN ('ios','android')`),
++    check("ck_push_installations_token", sql`length(btrim(${table.token})) > 0 AND ${table.tokenHash} ~ '^[0-9a-f]{64}$'`),
++    check("ck_push_installations_time", sql`${table.updatedAt} >= ${table.createdAt}`),
++    check("ck_push_installations_revocation", sql`(${table.revokedAt} IS NULL AND ${table.revocationReason} IS NULL) OR
++      (${table.revokedAt} IS NOT NULL AND ${table.revocationReason} IS NOT NULL AND length(btrim(${table.revocationReason})) > 0
++        AND ${table.revokedAt} >= ${table.createdAt})`),
++    uniqueIndex("uq_push_installations_active_user").on(table.userId).where(sql`${table.revokedAt} IS NULL`),
++    uniqueIndex("uq_push_installations_active_token").on(table.tokenHash).where(sql`${table.revokedAt} IS NULL`),
++    index("ix_push_installations_session").on(table.sessionId),
++  ],
++);
+diff --git a/backend/src/push-notifications/expo-push.transport.ts b/backend/src/push-notifications/expo-push.transport.ts
+new file mode 100644
+index 0000000..2bf9062
+--- /dev/null
++++ b/backend/src/push-notifications/expo-push.transport.ts
+@@ -0,0 +1,63 @@
++import { PushPermanentError, PushTransientError, type PushMessage, type PushReceipt, type PushTicket,
++  type PushTransport } from "./push-types";
++
++const SEND_URL = "https://exp.host/--/api/v2/push/send";
++const RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
++
++type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal })
++  => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
++
++function record(value: unknown): Record<string, unknown> | null {
++  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
++}
++function detailError(value: Record<string, unknown>): string | null {
++  const details = record(value.details);
++  return typeof details?.error === "string" ? details.error : null;
++}
++
++/**
++ * Transporte Expo Push com access token (segurança reforçada). Sem dependência nova: `fetch` nativo do
++ * Node. Nunca registra o token do aparelho, o access token ou o corpo das respostas.
++ */
++export class ExpoPushTransport implements PushTransport {
++  constructor(private readonly accessToken: string, private readonly timeoutMs: number,
++    private readonly fetchImpl: FetchLike = fetch as unknown as FetchLike) {}
++
++  private async post(url: string, body: unknown): Promise<unknown> {
++    let response: Awaited<ReturnType<FetchLike>>;
++    try {
++      response = await this.fetchImpl(url, {
++        method: "POST",
++        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${this.accessToken}` },
++        body: JSON.stringify(body),
++        signal: AbortSignal.timeout(this.timeoutMs),
++      });
++    } catch (error) {
++      throw new PushTransientError((error as Error)?.name === "TimeoutError" ? "PUSH_TIMEOUT" : "PUSH_NETWORK");
++    }
++    if (response.status === 429 || response.status >= 500) throw new PushTransientError(`PUSH_HTTP_${response.status}`);
++    if (!response.ok) throw new PushPermanentError(`PUSH_HTTP_${response.status}`);
++    try { return await response.json(); } catch { throw new PushTransientError("PUSH_INVALID_RESPONSE"); }
++  }
++
++  async send(message: PushMessage): Promise<PushTicket> {
++    const body = record(await this.post(SEND_URL, [message]));
++    const ticket = Array.isArray(body?.data) ? record(body.data[0]) : null;
++    if (ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id) return { status: "ok", id: ticket.id };
++    if (ticket?.status === "error") return { status: "error", error: detailError(ticket) };
++    throw new PushTransientError("PUSH_INVALID_TICKET");
++  }
++
++  async getReceipts(ids: string[]): Promise<Map<string, PushReceipt>> {
++    const body = record(await this.post(RECEIPTS_URL, { ids }));
++    const data = record(body?.data);
++    const receipts = new Map<string, PushReceipt>();
++    if (!data) return receipts;
++    for (const id of ids) {
++      const receipt = record(data[id]);
++      if (receipt?.status === "ok") receipts.set(id, { status: "ok" });
++      else if (receipt?.status === "error") receipts.set(id, { status: "error", error: detailError(receipt) });
++    }
++    return receipts;
++  }
++}
+diff --git a/backend/src/push-notifications/push-call-publisher.ts b/backend/src/push-notifications/push-call-publisher.ts
+new file mode 100644
+index 0000000..1f94bf2
+--- /dev/null
++++ b/backend/src/push-notifications/push-call-publisher.ts
+@@ -0,0 +1,21 @@
++import { StaffCallPublisher, type StaffCallOccurrence } from "../staff-notifications/staff-call-publisher";
++import type { PushDispatcher } from "./push-dispatcher";
++import type { PushReceiptTracker } from "./push-receipts";
++
++/**
++ * Adaptador da STAFF-PUSH-BRIDGE. Recebe a ocorrência já confirmada (pós-COMMIT) e apenas a enfileira:
++ * retorna imediatamente, nunca lança e não bloqueia a operação Staff. O contrato
++ * `StaffCallOccurrence`/`StaffCallPublisher` é preservado sem alterações.
++ */
++export class PushStaffCallPublisher extends StaffCallPublisher {
++  constructor(private readonly dispatcher: PushDispatcher, private readonly receipts?: PushReceiptTracker) { super(); }
++
++  publish(occurrence: StaffCallOccurrence): void {
++    this.dispatcher.enqueue(occurrence);
++  }
++
++  shutdown(): void {
++    this.dispatcher.stop();
++    this.receipts?.stop();
++  }
++}
+diff --git a/backend/src/push-notifications/push-config.ts b/backend/src/push-notifications/push-config.ts
+new file mode 100644
+index 0000000..922c4c9
+--- /dev/null
++++ b/backend/src/push-notifications/push-config.ts
+@@ -0,0 +1,53 @@
++import { environment } from "../config/environment";
++
++/**
++ * PARTICIPANTE-02 (Bloco C, D-07): provider explícito, `none` por padrão. O transporte real só existe com
++ * `PUSH_PROVIDER=expo` E access token (segurança reforçada do Expo). Em `NODE_ENV=test` o provider real é
++ * recusado: testes automatizados nunca enviam notificações reais (usar transporte simulado).
++ */
++export interface PushConfig {
++  provider: "none" | "expo";
++  expoAccessToken: string | null;
++  /** Ocorrências aguardando envio. 500 cobre um pico de chamadas de vários eventos simultâneos. */
++  queueLimit: number;
++  /** Envios simultâneos ao provedor; 4 limita o uso de sockets sem atrasar chamadas em sequência. */
++  concurrency: number;
++  /** Prazo por requisição ao provedor. */
++  timeoutMs: number;
++  /** Retentativas além da primeira, só para falhas transitórias. */
++  maxRetries: number;
++  /** Validade da ocorrência: depois disso a chamada já foi vista por polling ou perdeu o sentido. */
++  occurrenceTtlMs: number;
++  /** Espera mínima antes de consultar receipts; o Expo os disponibiliza em até alguns minutos. */
++  receiptDelayMs: number;
++  /** Tickets sem receipt após este prazo são descartados (estratégia não durável). */
++  receiptMaxAgeMs: number;
++  /** Tickets acompanhados em memória (limite de recursos). */
++  receiptLimit: number;
++  /** Intervalo da consulta de receipts. */
++  receiptIntervalMs: number;
++}
++
++export const PUSH_CONFIG = Symbol("PUSH_CONFIG");
++
++export const DEFAULT_PUSH_TUNING = {
++  queueLimit: 500,
++  concurrency: 4,
++  timeoutMs: 5_000,
++  maxRetries: 2,
++  occurrenceTtlMs: 120_000,
++  receiptDelayMs: 60_000,
++  receiptMaxAgeMs: 30 * 60_000,
++  receiptLimit: 2_000,
++  receiptIntervalMs: 60_000,
++} as const;
++
++export function loadPushConfig(env: NodeJS.ProcessEnv = process.env, nodeEnv: string = environment.NODE_ENV): PushConfig {
++  const raw = (env.PUSH_PROVIDER ?? "none").trim().toLowerCase();
++  if (raw !== "none" && raw !== "expo") throw new Error("PUSH_PROVIDER deve ser 'none' ou 'expo'.");
++  if (raw === "none") return { provider: "none", expoAccessToken: null, ...DEFAULT_PUSH_TUNING };
++  if (nodeEnv === "test") throw new Error("PUSH_PROVIDER=expo é recusado em NODE_ENV=test: use transporte simulado.");
++  const token = env.EXPO_ACCESS_TOKEN?.trim() ?? "";
++  if (token.length < 20) throw new Error("PUSH_PROVIDER=expo exige EXPO_ACCESS_TOKEN (segurança reforçada do Expo).");
++  return { provider: "expo", expoAccessToken: token, ...DEFAULT_PUSH_TUNING };
++}
+diff --git a/backend/src/push-notifications/push-dispatcher.ts b/backend/src/push-notifications/push-dispatcher.ts
+new file mode 100644
+index 0000000..ea2f712
+--- /dev/null
++++ b/backend/src/push-notifications/push-dispatcher.ts
+@@ -0,0 +1,154 @@
++import { Logger } from "@nestjs/common";
++import type { StaffCallOccurrence } from "../staff-notifications/staff-call-publisher";
++import type { PushConfig } from "./push-config";
++import type { PushReceiptTracker } from "./push-receipts";
++import { callData, occurrenceKey, PUSH_ANDROID_CHANNEL, PUSH_CALL_BODY, PUSH_CALL_TITLE, PushPermanentError,
++  PushTransientError, type PushDeliveryTarget, type PushTransport } from "./push-types";
++
++export interface DeliveryRepository {
++  findDeliveryTarget(occurrence: StaffCallOccurrence): Promise<PushDeliveryTarget | null>;
++  revokeInvalidToken(installationId: string, tokenHash: string): Promise<boolean>;
++}
++
++interface QueuedOccurrence { occurrence: StaffCallOccurrence; key: string; attempts: number; notBefore: number }
++
++const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
++/** Backoff entre tentativas: curto o bastante para caber na validade de 120 s. */
++export const PUSH_BACKOFF_MS = [1_000, 4_000, 10_000] as const;
++/** Ocorrências já aceitas lembradas para deduplicação (memória limitada). */
++export const PUSH_DEDUP_LIMIT = 2_000;
++
++export type DispatchOutcome =
++  | "sent" | "expired" | "not_eligible" | "provider_rejected" | "token_invalid" | "retry_scheduled" | "failed";
++
++function validOccurrence(o: StaffCallOccurrence): boolean {
++  const id = o?.type === "station_called" ? o.serviceSessionId : o?.type === "external_entry_called" ? o.callId : null;
++  return typeof id === "string" && UUID.test(id) && UUID.test(o.eventId ?? "") && UUID.test(o.participationId ?? "")
++    && UUID.test(o.recipientUserId ?? "") && typeof o.calledAt === "string" && Number.isFinite(Date.parse(o.calledAt));
++}
++
++/**
++ * Entrega de melhor esforço pós-commit (D-08), sem outbox. `enqueue` é síncrono e nunca lança: a operação
++ * Staff já confirmada não espera nem é afetada por esta fila. Limitações (documentadas no relatório):
++ * - Não durável: reinício do processo perde a fila e os tickets.
++ * - Entre a última revalidação e a entrega pelo provedor, a chamada pode ser resolvida; o app sempre
++ *   confere o estado oficial antes de apresentar a chamada (§10.3).
++ * - Timeout ambíguo pode gerar notificação duplicada no aparelho; o app deduplica a vibração por ocorrência.
++ */
++export class PushDispatcher {
++  private readonly queue: QueuedOccurrence[] = [];
++  private readonly accepted = new Set<string>();
++  private active = 0;
++  private wakeTimer: NodeJS.Timeout | null = null;
++  private stopped = false;
++  private readonly logger = new Logger("PushDispatcher");
++  /** Observação para testes e diagnóstico; nunca contém token. */
++  onOutcome: (key: string, outcome: DispatchOutcome) => void = () => {};
++
++  constructor(private readonly transport: PushTransport, private readonly repository: DeliveryRepository,
++    private readonly receipts: PushReceiptTracker, private readonly config: Pick<PushConfig,
++      "queueLimit" | "concurrency" | "maxRetries" | "occurrenceTtlMs">,
++    private readonly now: () => number = Date.now) {}
++
++  enqueue(occurrence: StaffCallOccurrence): boolean {
++    try {
++      if (this.stopped || !validOccurrence(occurrence)) return false;
++      const key = occurrenceKey(occurrence);
++      if (this.accepted.has(key)) return false;
++      if (this.queue.length >= this.config.queueLimit) {
++        this.logger.warn("PUSH_QUEUE_FULL");
++        return false;
++      }
++      this.accepted.add(key);
++      while (this.accepted.size > PUSH_DEDUP_LIMIT) this.accepted.delete(this.accepted.values().next().value as string);
++      this.queue.push({ occurrence, key, attempts: 0, notBefore: 0 });
++      this.pump();
++      return true;
++    } catch {
++      return false;
++    }
++  }
++
++  get pending(): number { return this.queue.length + this.active; }
++
++  stop(): void {
++    this.stopped = true;
++    this.queue.length = 0;
++    if (this.wakeTimer) clearTimeout(this.wakeTimer);
++    this.wakeTimer = null;
++  }
++
++  private pump(): void {
++    if (this.stopped) return;
++    const now = this.now();
++    while (this.active < this.config.concurrency) {
++      const index = this.queue.findIndex((item) => item.notBefore <= now);
++      if (index < 0) break;
++      const [item] = this.queue.splice(index, 1);
++      this.active += 1;
++      void this.process(item).finally(() => { this.active -= 1; this.pump(); });
++    }
++    this.scheduleWake();
++  }
++
++  private scheduleWake(): void {
++    if (this.wakeTimer || !this.queue.length || this.active >= this.config.concurrency) return;
++    const next = Math.min(...this.queue.map((item) => item.notBefore));
++    this.wakeTimer = setTimeout(() => { this.wakeTimer = null; this.pump(); }, Math.max(0, next - this.now()));
++    this.wakeTimer.unref?.();
++  }
++
++  private expiresAt(occurrence: StaffCallOccurrence): number {
++    return Date.parse(occurrence.calledAt) + this.config.occurrenceTtlMs;
++  }
++
++  private async process(item: QueuedOccurrence): Promise<void> {
++    const outcome = await this.attempt(item).catch((): DispatchOutcome => "failed");
++    if (outcome === "retry_scheduled") return;
++    this.onOutcome(item.key, outcome);
++  }
++
++  private retry(item: QueuedOccurrence): DispatchOutcome {
++    const delay = PUSH_BACKOFF_MS[Math.min(item.attempts - 1, PUSH_BACKOFF_MS.length - 1)];
++    if (item.attempts > this.config.maxRetries || this.now() + delay >= this.expiresAt(item.occurrence)) {
++      this.logger.warn("PUSH_DELIVERY_ABANDONED");
++      return "failed";
++    }
++    this.queue.push({ ...item, notBefore: this.now() + delay });
++    this.onOutcome(item.key, "retry_scheduled");
++    return "retry_scheduled";
++  }
++
++  private async attempt(item: QueuedOccurrence): Promise<DispatchOutcome> {
++    item.attempts += 1;
++    const remainingMs = this.expiresAt(item.occurrence) - this.now();
++    if (remainingMs <= 0) return "expired";
++    let target: PushDeliveryTarget | null;
++    try {
++      target = await this.repository.findDeliveryTarget(item.occurrence);
++    } catch {
++      return this.retry(item);
++    }
++    if (!target) return "not_eligible";
++    try {
++      const ticket = await this.transport.send({ to: target.token, title: PUSH_CALL_TITLE, body: PUSH_CALL_BODY,
++        data: callData(item.occurrence), priority: "high", sound: "default", channelId: PUSH_ANDROID_CHANNEL,
++        ttl: Math.max(1, Math.floor(remainingMs / 1000)) });
++      if (ticket.status === "ok") {
++        this.receipts.track(ticket.id, target.installationId, target.tokenHash);
++        return "sent";
++      }
++      if (ticket.error === "DeviceNotRegistered") {
++        await this.repository.revokeInvalidToken(target.installationId, target.tokenHash).catch(() => false);
++        return "token_invalid";
++      }
++      if (ticket.error === "MessageRateExceeded") return this.retry(item);
++      this.logger.warn(`PUSH_TICKET_ERROR ${ticket.error ?? "unknown"}`);
++      return "provider_rejected";
++    } catch (error) {
++      if (error instanceof PushTransientError) return this.retry(item);
++      this.logger.warn(error instanceof PushPermanentError ? `PUSH_REJECTED ${error.code}` : "PUSH_SEND_FAILED");
++      return "provider_rejected";
++    }
++  }
++}
+diff --git a/backend/src/push-notifications/push-installations.controller.ts b/backend/src/push-notifications/push-installations.controller.ts
+new file mode 100644
+index 0000000..f53e025
+--- /dev/null
++++ b/backend/src/push-notifications/push-installations.controller.ts
+@@ -0,0 +1,53 @@
++import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Put, Req } from "@nestjs/common";
++import { z } from "zod";
++import { CurrentUserId, RequireSessionAuth } from "../auth/current-user.decorator";
++import { mutationSession } from "../auth/mutation-session";
++import type { AuthenticatedRequest } from "../auth/session-auth.guard";
++import { ProblemException } from "../common/errors/problem.exception";
++import { operationUuid, validateOperationBody, validateOperationParams } from "../common/http/operation-validation";
++import { PushInstallationsService } from "./push-installations.service";
++
++const paramsSchema = z.object({ installationId: operationUuid }).strict();
++/** Formato do token Expo; nunca é devolvido nas respostas nem registrado em logs. */
++const EXPO_TOKEN = /^Expo(?:nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/;
++const bodySchema = z.object({
++  provider: z.literal("expo"),
++  platform: z.enum(["ios", "android"]),
++  token: z.string().max(255).regex(EXPO_TOKEN),
++}).strict();
++
++/**
++ * PARTICIPANTE-02 (Bloco C, §8.1). A conta e a sessão vêm exclusivamente do principal autenticado;
++ * o cliente escolhe apenas o identificador da própria instalação (UUID gerado no aparelho por conta).
++ */
++@Controller("me/push-installations")
++@RequireSessionAuth()
++export class PushInstallationsController {
++  constructor(@Inject(PushInstallationsService) private readonly installations: PushInstallationsService) {}
++
++  /** Idempotente: repetir o mesmo corpo mantém o mesmo estado. Troca de token atualiza a instalação. */
++  @Put(":installationId")
++  @HttpCode(HttpStatus.OK)
++  async register(@CurrentUserId() userId: string, @Param() params: unknown, @Body() body: unknown,
++    @Req() request: AuthenticatedRequest) {
++    const { installationId } = validateOperationParams(paramsSchema, params);
++    const input = validateOperationBody(bodySchema, body, request);
++    const result = await this.installations.register(installationId, input, mutationSession(request, userId));
++    if (result.kind === "registered") return { installationId: result.installationId, status: "active", updatedAt: result.updatedAt };
++    if (result.kind === "not_found") {
++      throw new ProblemException({ status: HttpStatus.NOT_FOUND, code: "RESOURCE_NOT_FOUND", typeSlug: "resource-not-found",
++        title: "Recurso não encontrado", detail: "Recurso não encontrado." });
++    }
++    throw new ProblemException({ status: HttpStatus.CONFLICT, code: "PUSH_INSTALLATION_CONFLICT",
++      typeSlug: "push-installation-conflict", title: "Conflito operacional",
++      detail: "Outro registro desta instalação foi concluído ao mesmo tempo. Repita a solicitação." });
++  }
++
++  /** Sempre 204: não revela se a instalação existe nem a quem pertence. */
++  @Delete(":installationId")
++  @HttpCode(HttpStatus.NO_CONTENT)
++  async unregister(@CurrentUserId() userId: string, @Param() params: unknown, @Req() request: AuthenticatedRequest) {
++    const { installationId } = validateOperationParams(paramsSchema, params);
++    await this.installations.unregister(installationId, mutationSession(request, userId));
++  }
++}
+diff --git a/backend/src/push-notifications/push-installations.service.ts b/backend/src/push-notifications/push-installations.service.ts
+new file mode 100644
+index 0000000..8dc99fe
+--- /dev/null
++++ b/backend/src/push-notifications/push-installations.service.ts
+@@ -0,0 +1,144 @@
++import { createHash } from "node:crypto";
++import { Inject, Injectable } from "@nestjs/common";
++import { sql } from "drizzle-orm";
++import type { NodePgDatabase } from "drizzle-orm/node-postgres";
++import { mutationTransaction, type MutationSession } from "../auth/mutation-session";
++import { DRIZZLE_DATABASE } from "../database/database.module";
++import type * as schema from "../database/schema";
++import type { StaffCallOccurrence } from "../staff-notifications/staff-call-publisher";
++import type { PushDeliveryTarget } from "./push-types";
++
++export interface PushInstallationInput {
++  provider: "expo";
++  platform: "ios" | "android";
++  token: string;
++}
++
++export type RegisterPushInstallationResult =
++  | { kind: "registered"; installationId: string; updatedAt: Date }
++  /** Identificador de outra conta: indistinguível de inexistente; nada é transferido. */
++  | { kind: "not_found" }
++  /** Corrida com outro registro concorrente que venceu a restrição única: pode ser repetido. */
++  | { kind: "conflict" };
++
++export const hashPushToken = (token: string): string => createHash("sha256").update(token, "utf8").digest("hex");
++
++function uniqueViolation(error: unknown): boolean {
++  let current: unknown = error;
++  for (let depth = 0; current && depth < 4; depth += 1) {
++    if ((current as { code?: unknown }).code === "23505") return true;
++    current = (current as { cause?: unknown }).cause;
++  }
++  return false;
++}
++
++/**
++ * Instalações de push da conta autenticada (PARTICIPANTE-02, Bloco C).
++ *
++ * Garantias:
++ * - Titularidade e sessão vêm somente do principal autenticado (`MutationSession`), nunca do corpo.
++ * - Locks consultivos transacionais em ordem fixa (conta, token) serializam registros concorrentes da mesma
++ *   conta ou do mesmo token; os índices únicos parciais são a garantia final (uma instalação ativa por
++ *   conta; um token ativo em uma instalação).
++ * - `revalidateMutationSession` roda antes do COMMIT, com a sessão em FOR SHARE: registro tardio de sessão
++ *   revogada/expirada é desfeito; logout concorrente fica serializado com o registro.
++ * - Instalação de outra conta → `not_found`, sem transferência. Um token reapresentado por outra conta
++ *   revoga a instalação anterior (`token_reassigned`); a instalação antiga nunca muda de dono.
++ */
++@Injectable()
++export class PushInstallationsService {
++  constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>) {}
++
++  async register(installationId: string, input: PushInstallationInput, session: MutationSession): Promise<RegisterPushInstallationResult> {
++    const tokenHash = hashPushToken(input.token);
++    try {
++      return await mutationTransaction(this.database, session, async (tx): Promise<RegisterPushInstallationResult> => {
++        for (const lock of [`arenago.push.user:${session.userId}`, `arenago.push.token:${tokenHash}`].sort()) {
++          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`);
++        }
++        const existing = await tx.execute<{ userId: string }>(sql`
++          SELECT user_id AS "userId" FROM push_installations WHERE id=${installationId}::uuid FOR UPDATE`);
++        if (existing.rows.length && existing.rows[0].userId !== session.userId) return { kind: "not_found" };
++        await tx.execute(sql`UPDATE push_installations SET revoked_at=clock_timestamp(), updated_at=clock_timestamp(),
++            revocation_reason='replaced_by_installation'
++          WHERE user_id=${session.userId}::uuid AND revoked_at IS NULL AND id<>${installationId}::uuid`);
++        await tx.execute(sql`UPDATE push_installations SET revoked_at=clock_timestamp(), updated_at=clock_timestamp(),
++            revocation_reason='token_reassigned'
++          WHERE token_hash=${tokenHash} AND revoked_at IS NULL AND id<>${installationId}::uuid`);
++        const saved = await tx.execute<{ updatedAt: Date }>(existing.rows.length
++          ? sql`UPDATE push_installations SET session_id=${session.sessionId}::uuid, provider=${input.provider},
++                platform=${input.platform}, token=${input.token}, token_hash=${tokenHash}, updated_at=clock_timestamp(),
++                revoked_at=NULL, revocation_reason=NULL
++              WHERE id=${installationId}::uuid AND user_id=${session.userId}::uuid RETURNING updated_at AS "updatedAt"`
++          : sql`INSERT INTO push_installations(id,user_id,session_id,provider,platform,token,token_hash,created_at,updated_at)
++              VALUES(${installationId}::uuid,${session.userId}::uuid,${session.sessionId}::uuid,${input.provider},
++                ${input.platform},${input.token},${tokenHash},clock_timestamp(),clock_timestamp())
++              RETURNING updated_at AS "updatedAt"`);
++        if (saved.rows.length !== 1) throw new Error("Instalação de push não pôde ser gravada.");
++        return { kind: "registered", installationId, updatedAt: new Date(saved.rows[0].updatedAt) };
++      }, { isolationLevel: "read committed" });
++    } catch (error) {
++      if (uniqueViolation(error)) return { kind: "conflict" };
++      throw error;
++    }
++  }
++
++  /**
++   * Desvinculação idempotente e silenciosa. Só a MESMA sessão que registrou desvincula: um DELETE atrasado
++   * de uma sessão anterior nunca revoga o registro feito depois por outra sessão.
++   */
++  async unregister(installationId: string, session: MutationSession): Promise<void> {
++    await mutationTransaction(this.database, session, async (tx) => {
++      await tx.execute(sql`UPDATE push_installations SET revoked_at=clock_timestamp(), updated_at=clock_timestamp(),
++          revocation_reason='unregistered'
++        WHERE id=${installationId}::uuid AND user_id=${session.userId}::uuid AND session_id=${session.sessionId}::uuid
++          AND revoked_at IS NULL`);
++    }, { isolationLevel: "read committed" });
++  }
++
++  /**
++   * Revalidação imediatamente anterior a cada tentativa de envio (§9): ocorrência ainda pendente, mesma
++   * participação e destinatário, conta ativa, instalação ativa e sessão não revogada nem expirada.
++   */
++  async findDeliveryTarget(occurrence: StaffCallOccurrence): Promise<PushDeliveryTarget | null> {
++    const recipient = sql`
++      JOIN users u ON u.id=p.user_id AND u.is_active
++      JOIN push_installations pi ON pi.user_id=p.user_id AND pi.revoked_at IS NULL
++      JOIN sessions se ON se.id=pi.session_id AND se.user_id=pi.user_id AND se.revoked_at IS NULL
++        AND se.expires_at > clock_timestamp()`;
++    const result = occurrence.type === "station_called"
++      ? await this.database.execute<{ installationId: string; token: string; tokenHash: string }>(sql`
++          SELECT pi.id AS "installationId", pi.token, pi.token_hash AS "tokenHash"
++          FROM service_sessions s
++          JOIN queue_entries q ON q.id=s.queue_entry_id
++          JOIN participations p ON p.id=q.participation_id
++          ${recipient}
++          WHERE s.id=${occurrence.serviceSessionId}::uuid AND s.status='pending'
++            AND q.status='called' AND q.event_id=${occurrence.eventId}::uuid
++            AND p.id=${occurrence.participationId}::uuid AND p.user_id=${occurrence.recipientUserId}::uuid
++            AND p.status='active' AND p.current_queue_entry_id=q.id
++          LIMIT 2`)
++      : await this.database.execute<{ installationId: string; token: string; tokenHash: string }>(sql`
++          SELECT pi.id AS "installationId", pi.token, pi.token_hash AS "tokenHash"
++          FROM external_entry_calls c
++          JOIN participations p ON p.id=c.participation_id AND p.event_id=c.event_id
++          ${recipient}
++          WHERE c.id=${occurrence.callId}::uuid AND c.status='pending' AND c.event_id=${occurrence.eventId}::uuid
++            AND p.id=${occurrence.participationId}::uuid AND p.user_id=${occurrence.recipientUserId}::uuid
++            AND p.status='waiting'
++          LIMIT 2`);
++    // Mais de uma linha violaria a instalação única por conta: não enviar a nenhuma.
++    return result.rows.length === 1 ? result.rows[0] : null;
++  }
++
++  /**
++   * Revoga por token inválido (DeviceNotRegistered) SOMENTE se a instalação ainda usa o mesmo token do
++   * ticket: resposta antiga do provedor não desativa token atualizado nem transferido.
++   */
++  async revokeInvalidToken(installationId: string, tokenHash: string): Promise<boolean> {
++    const result = await this.database.execute(sql`UPDATE push_installations SET revoked_at=clock_timestamp(),
++        updated_at=clock_timestamp(), revocation_reason='device_not_registered'
++      WHERE id=${installationId}::uuid AND token_hash=${tokenHash} AND revoked_at IS NULL RETURNING id`);
++    return result.rows.length === 1;
++  }
++}
+diff --git a/backend/src/push-notifications/push-notifications.module.ts b/backend/src/push-notifications/push-notifications.module.ts
+new file mode 100644
+index 0000000..db4c962
+--- /dev/null
++++ b/backend/src/push-notifications/push-notifications.module.ts
+@@ -0,0 +1,24 @@
++import { type DynamicModule, Module } from "@nestjs/common";
++import { AuthModule } from "../auth/auth.module";
++import { DatabaseModule } from "../database/database.module";
++import { loadPushConfig, type PushConfig } from "./push-config";
++import { PushInstallationsController } from "./push-installations.controller";
++import { PushInstallationsService } from "./push-installations.service";
++
++/**
++ * Registro e desvinculação de instalações (§8.1). As rotas só existem com transporte configurado
++ * (`PUSH_PROVIDER=expo`), que também pressupõe a migration de `push_installations` aplicada. Com o padrão
++ * `none`, nenhuma rota nova é exposta e nada novo toca o banco; o app trata 404 como push indisponível.
++ */
++@Module({})
++export class PushNotificationsModule {
++  static forConfig(config: PushConfig = loadPushConfig()): DynamicModule {
++    if (config.provider !== "expo") return { module: PushNotificationsModule };
++    return {
++      module: PushNotificationsModule,
++      imports: [DatabaseModule, AuthModule],
++      controllers: [PushInstallationsController],
++      providers: [PushInstallationsService],
++    };
++  }
++}
+diff --git a/backend/src/push-notifications/push-receipts.ts b/backend/src/push-notifications/push-receipts.ts
+new file mode 100644
+index 0000000..a667989
+--- /dev/null
++++ b/backend/src/push-notifications/push-receipts.ts
+@@ -0,0 +1,84 @@
++import { Logger } from "@nestjs/common";
++import type { PushTransport } from "./push-types";
++
++export interface ReceiptRevoker {
++  revokeInvalidToken(installationId: string, tokenHash: string): Promise<boolean>;
++}
++
++interface TrackedTicket { installationId: string; tokenHash: string; sentAt: number }
++
++/** Lote máximo por consulta (o Expo aceita até 1000 ids; 300 mantém a requisição pequena). */
++export const RECEIPT_BATCH = 300;
++
++/**
++ * Receipts do Expo (§9.1). A aceitação do ticket NÃO comprova a entrega ao aparelho; o receipt informa o
++ * resultado do provedor (APNs/FCM). Estratégia proporcional e NÃO durável: tickets ficam em memória
++ * limitada, são consultados após `delayMs`, e descartados após `maxAgeMs` ou num reinício do processo.
++ * `DeviceNotRegistered` revoga a instalação apenas se ela ainda tem o mesmo token do ticket.
++ */
++export class PushReceiptTracker {
++  private readonly tickets = new Map<string, TrackedTicket>();
++  private timer: NodeJS.Timeout | null = null;
++  private running = false;
++  private readonly logger = new Logger("PushReceipts");
++
++  constructor(private readonly transport: PushTransport, private readonly revoker: ReceiptRevoker,
++    private readonly options: { delayMs: number; maxAgeMs: number; limit: number; intervalMs: number },
++    private readonly now: () => number = Date.now) {}
++
++  track(ticketId: string, installationId: string, tokenHash: string): void {
++    this.tickets.set(ticketId, { installationId, tokenHash, sentAt: this.now() });
++    while (this.tickets.size > this.options.limit) {
++      this.tickets.delete(this.tickets.keys().next().value as string);
++      this.logger.warn("PUSH_RECEIPT_TRACKING_DROPPED");
++    }
++  }
++
++  get size(): number { return this.tickets.size; }
++
++  start(): void {
++    if (this.timer) return;
++    this.timer = setInterval(() => { void this.check(); }, this.options.intervalMs);
++    this.timer.unref?.();
++  }
++
++  stop(): void {
++    if (this.timer) clearInterval(this.timer);
++    this.timer = null;
++  }
++
++  /** Uma consulta por vez; lote limitado; falha do provedor mantém os tickets até a idade máxima. */
++  async check(): Promise<void> {
++    if (this.running) return;
++    this.running = true;
++    try {
++      const now = this.now();
++      for (const [id, ticket] of this.tickets) {
++        if (now - ticket.sentAt > this.options.maxAgeMs) this.tickets.delete(id);
++      }
++      const due = [...this.tickets].filter(([, t]) => now - t.sentAt >= this.options.delayMs).slice(0, RECEIPT_BATCH);
++      if (!due.length) return;
++      let receipts;
++      try {
++        receipts = await this.transport.getReceipts(due.map(([id]) => id));
++      } catch {
++        this.logger.warn("PUSH_RECEIPTS_UNAVAILABLE");
++        return;
++      }
++      for (const [id, ticket] of due) {
++        const receipt = receipts.get(id);
++        if (!receipt) continue; // Ainda não disponível: nova consulta até `maxAgeMs`.
++        this.tickets.delete(id);
++        if (receipt.status === "ok") continue;
++        if (receipt.error === "DeviceNotRegistered") {
++          try { await this.revoker.revokeInvalidToken(ticket.installationId, ticket.tokenHash); }
++          catch { this.logger.warn("PUSH_TOKEN_REVOCATION_FAILED"); }
++        } else {
++          this.logger.warn(`PUSH_RECEIPT_ERROR ${receipt.error ?? "unknown"}`);
++        }
++      }
++    } finally {
++      this.running = false;
++    }
++  }
++}
+diff --git a/backend/src/push-notifications/push-types.ts b/backend/src/push-notifications/push-types.ts
+new file mode 100644
+index 0000000..100ad86
+--- /dev/null
++++ b/backend/src/push-notifications/push-types.ts
+@@ -0,0 +1,70 @@
++import type { StaffCallOccurrence } from "../staff-notifications/staff-call-publisher";
++
++/** Texto genérico (§9.2): sem nomes, estação, posição, tokens ou identificadores de conta. */
++export const PUSH_CALL_TITLE = "ArenaGO";
++export const PUSH_CALL_BODY = "Você tem uma chamada na ArenaGO. Abra o aplicativo para conferir.";
++/** Canal Android criado pelo app antes do registro do token. */
++export const PUSH_ANDROID_CHANNEL = "arenago-calls";
++
++/** Payload mínimo para o app identificar e CONFERIR a ocorrência; o backend continua a fonte de verdade. */
++export interface PushCallData {
++  type: "arenago.call";
++  kind: StaffCallOccurrence["type"];
++  occurrenceId: string;
++  participationId: string;
++  eventId: string;
++}
++
++export function occurrenceId(occurrence: StaffCallOccurrence): string {
++  return occurrence.type === "station_called" ? occurrence.serviceSessionId : occurrence.callId;
++}
++
++export function occurrenceKey(occurrence: StaffCallOccurrence): string {
++  return `${occurrence.type}:${occurrenceId(occurrence)}`;
++}
++
++export function callData(occurrence: StaffCallOccurrence): PushCallData {
++  return { type: "arenago.call", kind: occurrence.type, occurrenceId: occurrenceId(occurrence),
++    participationId: occurrence.participationId, eventId: occurrence.eventId };
++}
++
++/** Destino revalidado imediatamente antes do envio. */
++export interface PushDeliveryTarget {
++  installationId: string;
++  token: string;
++  tokenHash: string;
++}
++
++export interface PushMessage {
++  to: string;
++  title: string;
++  body: string;
++  data: PushCallData;
++  priority: "high";
++  sound: "default";
++  channelId: string;
++  /** Segundos de validade no provedor: nunca além da validade da ocorrência. */
++  ttl: number;
++}
++
++export type PushTicket =
++  | { status: "ok"; id: string }
++  | { status: "error"; error: string | null };
++
++export type PushReceipt = { status: "ok" } | { status: "error"; error: string | null };
++
++/** Falha transitória (rede, prazo, 429, 5xx): pode ser repetida dentro da validade. */
++export class PushTransientError extends Error {
++  constructor(readonly code: string) { super(code); this.name = "PushTransientError"; }
++}
++/** Falha permanente da requisição (credencial, formato): não é repetida. */
++export class PushPermanentError extends Error {
++  constructor(readonly code: string) { super(code); this.name = "PushPermanentError"; }
++}
++
++export interface PushTransport {
++  send(message: PushMessage): Promise<PushTicket>;
++  getReceipts(ids: string[]): Promise<Map<string, PushReceipt>>;
++}
++
++export const PUSH_TRANSPORT = Symbol("PUSH_TRANSPORT");
+diff --git a/backend/test/integration/push-installations.integration.test.ts b/backend/test/integration/push-installations.integration.test.ts
+new file mode 100644
+index 0000000..7dad241
+--- /dev/null
++++ b/backend/test/integration/push-installations.integration.test.ts
+@@ -0,0 +1,112 @@
++// PARTICIPANTE-02 (Bloco C) — PREPARADA, NÃO EXECUTADA. Exige autorização de campanha e a migration
++// proposta `drizzle-proposals/0010_push_installations.sql` aplicada na base dedicada (D-11).
++import assert from "node:assert/strict";
++import { randomUUID } from "node:crypto";
++import { after, before, test } from "node:test";
++import { drizzle } from "drizzle-orm/node-postgres";
++import { Pool } from "pg";
++import * as schema from "../../src/database/schema";
++import { PushInstallationsService } from "../../src/push-notifications/push-installations.service";
++import { assertSafeTestDatabase } from "./test-db-guard";
++
++const urls = ["DATABASE_URL", "DATABASE_DIRECT_URL", "EVENTS_TEST_DATABASE_URL"].map((name) => {
++  const value = assertSafeTestDatabase(process.env[name]);
++  const url = new URL(value);
++  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test" || url.search || url.hash) {
++    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test, sem parâmetros.`);
++  }
++  return value;
++});
++if (urls.some((value) => value !== urls[0])) throw new Error("As três URLs explícitas precisam ser idênticas.");
++const servicePool = new Pool({ connectionString: urls[0], max: 6 });
++const fixturePool = new Pool({ connectionString: urls[0], max: 3 });
++const service = new PushInstallationsService(drizzle(servicePool, { schema }));
++const users: string[] = [];
++const token = (n: string) => `ExponentPushToken[p02${n.replace(/-/g, "").slice(0, 20)}]`;
++
++before(async () => {
++  assert.equal((await fixturePool.query("SELECT current_database() AS name")).rows[0].name, "arenago_events_test");
++  assert.equal((await fixturePool.query("SELECT to_regclass('public.push_installations') IS NOT NULL AS ok")).rows[0].ok, true,
++    "Aplicar a migration proposta (autorização específica) antes desta suíte.");
++});
++after(async () => {
++  try {
++    await fixturePool.query("DELETE FROM push_installations WHERE user_id=ANY($1::uuid[])", [users]);
++    await fixturePool.query("DELETE FROM sessions WHERE user_id=ANY($1::uuid[])", [users]);
++    await fixturePool.query("DELETE FROM users WHERE id=ANY($1::uuid[])", [users]);
++  } finally { await Promise.allSettled([servicePool.end(), fixturePool.end()]); }
++});
++
++async function account() {
++  const userId = randomUUID();
++  await fixturePool.query(`INSERT INTO users(id,name,email,password_hash,email_verified_at,created_at,updated_at)
++    VALUES($1,'P02 push',$2,'hash',clock_timestamp(),clock_timestamp(),clock_timestamp())`, [userId, `${userId}@example.test`]);
++  users.push(userId);
++  return { userId, sessionId: await login(userId) };
++}
++async function login(userId: string) {
++  const sessionId = randomUUID();
++  await fixturePool.query("UPDATE sessions SET revoked_at=clock_timestamp(), revocation_reason='p02_new_login' WHERE user_id=$1 AND revoked_at IS NULL", [userId]);
++  await fixturePool.query(`INSERT INTO sessions(id,user_id,expires_at,last_activity_at,created_at)
++    VALUES($1,$2,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, [sessionId, userId]);
++  return sessionId;
++}
++const active = async (userId: string) => (await fixturePool.query(
++  "SELECT id, session_id AS \"sessionId\", revocation_reason AS reason, revoked_at IS NULL AS active FROM push_installations WHERE user_id=$1 ORDER BY created_at", [userId])).rows;
++
++test("P02-C registro autenticado idempotente, troca de token e uma instalação ativa por conta", async () => {
++  const a = await account();
++  const id = randomUUID(), other = randomUUID();
++  const input = { provider: "expo" as const, platform: "android" as const, token: token(id) };
++  assert.equal((await service.register(id, input, a)).kind, "registered");
++  assert.equal((await service.register(id, input, a)).kind, "registered");
++  assert.equal((await service.register(id, { ...input, token: token(other) }, a)).kind, "registered");
++  assert.equal((await service.register(other, { ...input, token: token(randomUUID()) }, a)).kind, "registered");
++  const rows = await active(a.userId);
++  assert.deepEqual(rows.map((r) => [r.id, r.active, r.reason]), [[id, false, "replaced_by_installation"], [other, true, null]]);
++});
++
++test("P02-C instalação de outra conta não é transferida; mesmo token em outra conta revoga a anterior", async () => {
++  const a = await account(), b = await account();
++  const id = randomUUID(), shared = token(randomUUID());
++  await service.register(id, { provider: "expo", platform: "ios", token: shared }, a);
++  assert.deepEqual(await service.register(id, { provider: "expo", platform: "ios", token: token(randomUUID()) }, b), { kind: "not_found" });
++  const bId = randomUUID();
++  assert.equal((await service.register(bId, { provider: "expo", platform: "ios", token: shared }, b)).kind, "registered");
++  assert.deepEqual((await active(a.userId)).map((r) => [r.id, r.active, r.reason]), [[id, false, "token_reassigned"]]);
++  assert.deepEqual((await active(b.userId)).map((r) => [r.id, r.active]), [[bId, true]]);
++});
++
++test("P02-C registros simultâneos da mesma conta terminam com exatamente uma instalação ativa", async () => {
++  const a = await account();
++  const results = await Promise.all(Array.from({ length: 5 }, () => service.register(randomUUID(),
++    { provider: "expo", platform: "android", token: token(randomUUID()) }, a)));
++  assert.ok(results.every((r) => r.kind === "registered" || r.kind === "conflict"));
++  assert.equal((await active(a.userId)).filter((r) => r.active).length, 1);
++});
++
++test("P02-C sessão revogada: registro tardio é desfeito; DELETE tardio não revoga registro de nova sessão", async () => {
++  const a = await account();
++  const id = randomUUID();
++  await service.register(id, { provider: "expo", platform: "android", token: token(id) }, a);
++  const newSession = await login(a.userId); // logout online + novo login no mesmo aparelho
++  await assert.rejects(service.register(randomUUID(), { provider: "expo", platform: "android", token: token(randomUUID()) }, a), /revogada/);
++  await assert.rejects(service.unregister(id, a), /revogada/);
++  const current = { userId: a.userId, sessionId: newSession };
++  await service.register(id, { provider: "expo", platform: "android", token: token(id) }, current);
++  await service.unregister(id, { userId: a.userId, sessionId: randomUUID() }).catch(() => undefined);
++  assert.deepEqual((await active(a.userId)).map((r) => [r.sessionId, r.active]), [[newSession, true]]);
++  await service.unregister(id, current);
++  await service.unregister(id, current);
++  assert.deepEqual((await active(a.userId)).map((r) => [r.active, r.reason]), [[false, "unregistered"]]);
++});
++
++test("P02-C token inválido: resposta antiga não revoga instalação com token atualizado", async () => {
++  const a = await account();
++  const id = randomUUID(), first = token(randomUUID());
++  await service.register(id, { provider: "expo", platform: "ios", token: first }, a);
++  const { hashPushToken } = await import("../../src/push-notifications/push-installations.service");
++  await service.register(id, { provider: "expo", platform: "ios", token: token(randomUUID()) }, a);
++  assert.equal(await service.revokeInvalidToken(id, hashPushToken(first)), false);
++  assert.equal((await active(a.userId))[0].active, true);
++});
+diff --git a/backend/test/unit/push-notifications.test.ts b/backend/test/unit/push-notifications.test.ts
+new file mode 100644
+index 0000000..3b45b73
+--- /dev/null
++++ b/backend/test/unit/push-notifications.test.ts
+@@ -0,0 +1,170 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { loadPushConfig } from "../../src/push-notifications/push-config";
++import { PushStaffCallPublisher } from "../../src/push-notifications/push-call-publisher";
++import { PushDispatcher, type DispatchOutcome } from "../../src/push-notifications/push-dispatcher";
++import { PushReceiptTracker } from "../../src/push-notifications/push-receipts";
++import { PUSH_CALL_BODY, PushPermanentError, PushTransientError, type PushMessage, type PushReceipt,
++  type PushTicket, type PushTransport } from "../../src/push-notifications/push-types";
++import { ExpoPushTransport } from "../../src/push-notifications/expo-push.transport";
++import type { StaffCallOccurrence } from "../../src/staff-notifications/staff-call-publisher";
++
++const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
++const T0 = Date.parse("2026-12-05T12:00:00.000Z");
++const station = (n = 1, calledAt = new Date(T0).toISOString()): StaffCallOccurrence => ({ type: "station_called",
++  serviceSessionId: U(100 + n), eventId: U(1), participationId: U(2), recipientUserId: U(3), calledAt });
++const external = (): StaffCallOccurrence => ({ type: "external_entry_called", callId: U(200), eventId: U(1),
++  participationId: U(2), recipientUserId: U(3), calledAt: new Date(T0).toISOString() });
++const target = { installationId: U(50), token: "ExponentPushToken[abcdefghij123]", tokenHash: "a".repeat(64) };
++const config = { queueLimit: 500, concurrency: 4, maxRetries: 2, occurrenceTtlMs: 120_000 };
++const flush = async () => { for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r)); };
++
++function harness(sendImpl: (m: PushMessage) => Promise<PushTicket>, findImpl = async () => target as typeof target | null) {
++  let clock = T0;
++  const sent: PushMessage[] = [];
++  const revoked: string[] = [];
++  const outcomes: [string, DispatchOutcome][] = [];
++  const transport: PushTransport = { send: async (m) => { sent.push(m); return sendImpl(m); }, getReceipts: async () => new Map() };
++  const repo = { findDeliveryTarget: findImpl, revokeInvalidToken: async (id: string, h: string) => { revoked.push(`${id}:${h}`); return true; } };
++  const receipts = new PushReceiptTracker(transport, repo, { delayMs: 60_000, maxAgeMs: 1_800_000, limit: 10, intervalMs: 60_000 }, () => clock);
++  const dispatcher = new PushDispatcher(transport, repo, receipts, config, () => clock);
++  dispatcher.onOutcome = (key, outcome) => outcomes.push([key, outcome]);
++  return { dispatcher, receipts, sent, revoked, outcomes, advance: (ms: number) => { clock += ms; } };
++}
++
++test("PUSH config: none é o padrão; expo exige access token e é recusado em NODE_ENV=test", () => {
++  assert.equal(loadPushConfig({}, "production").provider, "none");
++  assert.throws(() => loadPushConfig({ PUSH_PROVIDER: "fcm" }, "production"), /none' ou 'expo/);
++  assert.throws(() => loadPushConfig({ PUSH_PROVIDER: "expo" }, "production"), /EXPO_ACCESS_TOKEN/);
++  assert.throws(() => loadPushConfig({ PUSH_PROVIDER: "expo", EXPO_ACCESS_TOKEN: "x".repeat(40) }, "test"), /recusado/);
++  const real = loadPushConfig({ PUSH_PROVIDER: "expo", EXPO_ACCESS_TOKEN: "x".repeat(40) }, "production");
++  assert.deepEqual([real.provider, real.queueLimit, real.concurrency, real.timeoutMs, real.maxRetries, real.occurrenceTtlMs],
++    ["expo", 500, 4, 5000, 2, 120000]);
++});
++
++test("PUSH publicação: retorna imediatamente, revalida e envia texto genérico com payload mínimo", async () => {
++  const h = harness(async () => ({ status: "ok", id: "ticket-1" }));
++  const publisher = new PushStaffCallPublisher(h.dispatcher);
++  assert.equal(publisher.publish(station()), undefined);
++  await flush();
++  assert.equal(h.sent.length, 1);
++  const [message] = h.sent;
++  assert.equal(message.body, PUSH_CALL_BODY);
++  assert.deepEqual(Object.keys(message.data).sort(), ["eventId", "kind", "occurrenceId", "participationId", "type"]);
++  assert.equal(message.data.occurrenceId, U(101));
++  assert.equal(JSON.stringify(message.data).includes(U(3)), false, "destinatário não vai no payload");
++  assert.equal(message.ttl, 120);
++  assert.equal(h.receipts.size, 1);
++  assert.deepEqual(h.outcomes, [["station_called:" + U(101), "sent"]]);
++});
++
++test("PUSH deduplicação: a mesma ocorrência não é enviada duas vezes; nova chamada legítima é", async () => {
++  const h = harness(async () => ({ status: "ok", id: "t" }));
++  assert.equal(h.dispatcher.enqueue(station(1)), true);
++  assert.equal(h.dispatcher.enqueue(station(1)), false);
++  assert.equal(h.dispatcher.enqueue(station(2)), true);
++  assert.equal(h.dispatcher.enqueue(external()), true);
++  await flush();
++  assert.deepEqual(h.sent.map((m) => m.data.occurrenceId), [U(101), U(102), U(200)]);
++});
++
++test("PUSH revalidação: ocorrência resolvida, sem instalação ou sessão revogada não envia", async () => {
++  const h = harness(async () => ({ status: "ok", id: "t" }), async () => null);
++  h.dispatcher.enqueue(station());
++  await flush();
++  assert.equal(h.sent.length, 0);
++  assert.deepEqual(h.outcomes.map(([, o]) => o), ["not_eligible"]);
++});
++
++test("PUSH validade: chamada antiga não é enviada", async () => {
++  const h = harness(async () => ({ status: "ok", id: "t" }));
++  h.dispatcher.enqueue(station(1, new Date(T0 - 121_000).toISOString()));
++  await flush();
++  assert.equal(h.sent.length, 0);
++  assert.deepEqual(h.outcomes.map(([, o]) => o), ["expired"]);
++});
++
++test("PUSH falhas transitórias: duas retentativas com backoff; permanentes não repetem", async (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  let calls = 0;
++  const h = harness(async () => { calls += 1; throw new PushTransientError("PUSH_HTTP_503"); });
++  h.dispatcher.enqueue(station());
++  await flush();
++  for (const ms of [1_000, 4_000]) { h.advance(ms); t.mock.timers.tick(ms); await flush(); }
++  assert.equal(calls, 3, "primeira tentativa + 2 retentativas");
++  assert.equal(h.outcomes.at(-1)?.[1], "failed");
++  const p = harness(async () => { throw new PushPermanentError("PUSH_HTTP_401"); });
++  p.dispatcher.enqueue(station());
++  await flush();
++  assert.equal(p.sent.length, 1);
++  assert.deepEqual(p.outcomes.map(([, o]) => o), ["provider_rejected"]);
++});
++
++test("PUSH fila limitada e falha do repositório não afetam quem publica", async () => {
++  const h = harness(async () => new Promise<PushTicket>(() => {}), async () => target);
++  const small = new PushDispatcher({ send: async () => new Promise<PushTicket>(() => {}), getReceipts: async () => new Map() },
++    { findDeliveryTarget: async () => target, revokeInvalidToken: async () => true }, h.receipts,
++    { ...config, queueLimit: 1, concurrency: 1 }, () => T0);
++  assert.equal(small.enqueue(station(1)), true);
++  await flush();
++  assert.equal(small.enqueue(station(2)), true);
++  assert.equal(small.enqueue(station(3)), false, "fila cheia descarta sem lançar");
++  assert.equal(small.enqueue({ type: "station_called" } as unknown as StaffCallOccurrence), false);
++  const broken = new PushStaffCallPublisher({ enqueue: () => { throw new Error("x"); } } as unknown as PushDispatcher);
++  assert.throws(() => broken.publish(station()), /x/, "o adaptador real nunca lança; a ponte ainda isola (publishCommittedStaffCall)");
++  small.stop();
++});
++
++test("PUSH ticket DeviceNotRegistered revoga só a instalação com o mesmo token", async () => {
++  const h = harness(async () => ({ status: "error", error: "DeviceNotRegistered" }));
++  h.dispatcher.enqueue(station());
++  await flush();
++  assert.deepEqual(h.revoked, [`${target.installationId}:${target.tokenHash}`]);
++  assert.deepEqual(h.outcomes.map(([, o]) => o), ["token_invalid"]);
++});
++
++test("PUSH receipts: consulta após o atraso, revoga token inválido com hash do ticket, descarta antigos", async () => {
++  let clock = T0;
++  const asked: string[][] = [];
++  const revoked: string[] = [];
++  const answers = new Map<string, PushReceipt>([["a", { status: "ok" }], ["b", { status: "error", error: "DeviceNotRegistered" }]]);
++  const transport: PushTransport = { send: async () => ({ status: "ok", id: "x" }),
++    getReceipts: async (ids) => { asked.push(ids); return new Map(ids.filter((id) => answers.has(id)).map((id) => [id, answers.get(id)!])); } };
++  const tracker = new PushReceiptTracker(transport, { revokeInvalidToken: async (i, h) => { revoked.push(`${i}:${h}`); return true; } },
++    { delayMs: 60_000, maxAgeMs: 600_000, limit: 3, intervalMs: 60_000 }, () => clock);
++  tracker.track("a", "inst-a", "h-a"); tracker.track("b", "inst-b", "h-b"); tracker.track("c", "inst-c", "h-c");
++  await tracker.check();
++  assert.equal(asked.length, 0, "antes do atraso não consulta");
++  clock += 60_000;
++  await tracker.check();
++  assert.deepEqual(asked, [["a", "b", "c"]]);
++  assert.deepEqual(revoked, ["inst-b:h-b"]);
++  assert.equal(tracker.size, 1, "c segue aguardando o receipt");
++  clock += 600_001;
++  await tracker.check();
++  assert.equal(tracker.size, 0, "ticket sem receipt expira (estratégia não durável)");
++  tracker.track("d", "i", "h"); tracker.track("e", "i", "h"); tracker.track("f", "i", "h"); tracker.track("g", "i", "h");
++  assert.equal(tracker.size, 3, "memória limitada");
++});
++
++test("PUSH transporte Expo: access token, timeout e classificação sem vazar token", async () => {
++  const seen: { url: string; auth: string; body: unknown }[] = [];
++  const reply = (status: number, body: unknown) => async (url: string, init: { headers: Record<string, string>; body: string }) => {
++    seen.push({ url, auth: init.headers.Authorization, body: JSON.parse(init.body) });
++    return { ok: status < 300, status, json: async () => body };
++  };
++  const ok = new ExpoPushTransport("secret-token-123456789", 5000, reply(200, { data: [{ status: "ok", id: "tk" }] }));
++  const message = { to: target.token, title: "ArenaGO", body: PUSH_CALL_BODY, data: { type: "arenago.call" as const,
++    kind: "station_called" as const, occurrenceId: U(1), participationId: U(2), eventId: U(3) }, priority: "high" as const,
++    sound: "default" as const, channelId: "arenago-calls", ttl: 60 };
++  assert.deepEqual(await ok.send(message), { status: "ok", id: "tk" });
++  assert.equal(seen[0].auth, "Bearer secret-token-123456789");
++  await assert.rejects(new ExpoPushTransport("t".repeat(20), 5000, reply(503, {})).send(message), PushTransientError);
++  await assert.rejects(new ExpoPushTransport("t".repeat(20), 5000, reply(429, {})).send(message), PushTransientError);
++  await assert.rejects(new ExpoPushTransport("t".repeat(20), 5000, reply(401, {})).send(message), PushPermanentError);
++  const failing = new ExpoPushTransport("t".repeat(20), 5000, async () => { throw Object.assign(new Error("x"), { name: "TimeoutError" }); });
++  await assert.rejects(failing.send(message), (e: unknown) => e instanceof PushTransientError && !String((e as Error).message).includes(target.token));
++  const receipts = await new ExpoPushTransport("t".repeat(20), 5000,
++    reply(200, { data: { r1: { status: "error", details: { error: "DeviceNotRegistered" } } } })).getReceipts(["r1", "r2"]);
++  assert.deepEqual([...receipts], [["r1", { status: "error", error: "DeviceNotRegistered" }]]);
++});

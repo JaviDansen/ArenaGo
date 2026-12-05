@@ -55,3 +55,22 @@ export function formatStationSummary(stations) {
   const available = stations.filter((station) => station?.available === true).length;
   return `${stations.length} ${stations.length === 1 ? 'estação' : 'estações'} · ${available} ${available === 1 ? 'disponível' : 'disponíveis'}`;
 }
+
+/**
+ * PARTICIPANTE-02 (§3): horário da última observação confirmada ("14:32"), exibido somente junto do
+ * aviso de desatualização. Usa o fuso do evento quando informado; sem ele, o do aparelho. Fuso informado
+ * mas desconhecido cai em UTC explícito ("14:32 UTC"), nunca no do aparelho silenciosamente.
+ */
+export function formatConfirmedAt(iso, timeZone) {
+  if (typeof iso !== 'string') return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const options = { hour: '2-digit', minute: '2-digit', hour12: false };
+  let zone = null;
+  if (typeof timeZone === 'string' && timeZone.trim()) {
+    try { new Intl.DateTimeFormat('pt-BR', { timeZone }).format(0); zone = timeZone; } catch { zone = 'UTC'; }
+  }
+  const time = new Intl.DateTimeFormat('pt-BR', zone ? { ...options, timeZone: zone } : options)
+    .format(new Date(ms)).replace(/^24:/, '00:');
+  return zone === 'UTC' && timeZone !== 'UTC' ? `${time} UTC` : time;
+}

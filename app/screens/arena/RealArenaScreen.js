@@ -6,15 +6,16 @@ import { ActivityIndicator, Alert, AppState, Image, ScrollView, StyleSheet, Text
 
 import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { createArenaQueueCoordinator, describeArenaError } from '../../services/arenaQueueService';
-import { defaultArenaQueueIntentStorage } from '../../services/arenaQueueIntentStorage';
+import { createArenaQueueCoordinator, describeArenaError, QUEUE_LEFT_NEUTRAL_MESSAGE,
+  QUEUE_WITHDRAWN_MESSAGE } from '../../services/arenaQueueService';
+import { defaultArenaQueueIntentStorage, defaultArenaWithdrawalIntentStorage } from '../../services/arenaQueueIntentStorage';
 import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
 import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '../../services/participationHistoryService';
-import { createQueueAlertManager } from '../../services/queueAlertService';
+import { createQueueAlertManager, sharedCallAlertMemory } from '../../services/queueAlertService';
 import { colors, radii, spacing, typography } from '../../theme';
 import participantColors from '../../theme/participantColors';
-import { formatCompletedCount, formatExperienceCount, formatQueuePosition, formatStationLine, formatStationSummary,
-  formatWaitingCount } from '../../utils/arenaQueuePresentation';
+import { formatCompletedCount, formatConfirmedAt, formatExperienceCount, formatQueuePosition, formatStationLine,
+  formatStationSummary, formatWaitingCount } from '../../utils/arenaQueuePresentation';
 
 // Variações locais violeta da R01; não alteram o tema dos demais módulos.
 const arenaPalette = { surface: '#191326', secondary: '#181626', selected: participantColors.selected,
@@ -146,9 +147,12 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
       getIdentity: () => {
         const a = authRef.current;
         return a?.isAuthenticated && a.user?.id
-          ? { userId: a.user.id, epoch: typeof a.getSessionEpoch === 'function' ? a.getSessionEpoch() : null }
+          ? { userId: a.user.id, sessionId: a.sessionId ?? null,
+            epoch: typeof a.getSessionEpoch === 'function' ? a.getSessionEpoch() : null }
           : null;
       },
+      // PARTICIPANTE-02 (§6): memória única do app; trocar de tela não repete a vibração da mesma ocorrência.
+      memory: sharedCallAlertMemory,
       isAppActive: () => (typeof AppState !== 'undefined' && AppState.currentState ? AppState.currentState === 'active' : true),
       vibrate: () => {
         try {
@@ -164,6 +168,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const coordinator = useMemo(() => createArenaQueueCoordinator({
     client,
     storage: defaultArenaQueueIntentStorage,
+    withdrawalStorage: defaultArenaWithdrawalIntentStorage,
     createKey: () => Crypto.randomUUID(),
     isCurrent: () => mountedRef.current && focused.current && lastSessionKeyRef.current === sessionKey
       && authRef.current?.isAuthenticated === true && authRef.current?.user?.id === userId
@@ -206,7 +211,8 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         stateRef.current = next;
         setState(next);
         setReadError(null);
-        setNotice(null);
+        // PARTICIPANTE-02 (C-15): saída pendente cuja entrada sumiu → feedback neutro, nunca "sucesso".
+        setNotice(next.withdrawalOutcome === 'entry_gone' ? QUEUE_LEFT_NEUTRAL_MESSAGE : null);
         setSyncStale(false);
         const isInitial = !initialReadDoneRef.current;
         initialReadDoneRef.current = true;
@@ -279,7 +285,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         setReadError(null);
         // PARTICIPANTE-02 (G1): como em `refresh`, uma leitura oficial encerra avisos anteriores.
         // Sem isso, o aviso de ingresso reaparecia quando a fila sumia após conclusão/ausência.
-        setNotice(null);
+        setNotice(next.withdrawalOutcome === 'entry_gone' ? QUEUE_LEFT_NEUTRAL_MESSAGE : null);
         setLoading(false);
         setSyncStale(false);
         const isInitial = !initialReadDoneRef.current;
@@ -355,6 +361,31 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
     };
   }, [refresh, syncSilent]));
 
+  /**
+   * PARTICIPANTE-02 (§3): só um estado relido oficialmente após a operação substitui o exibido e encerra
+   * o aviso de desatualização. Sem releitura (`state: null`), o último estado confirmado permanece na
+   * tela marcado como desatualizado, com a recuperação segura de "Tentar novamente".
+   */
+  const applyOperationState = (result) => {
+    if (!result.state) {
+      if (result.kind !== 'busy' && stateRef.current) setSyncStale(true);
+      return;
+    }
+    readSeqRef.current += 1;
+    stateRef.current = result.state;
+    setState(result.state);
+    setSyncStale(false);
+    const isInitial = !initialReadDoneRef.current;
+    initialReadDoneRef.current = true;
+    alertManagerRef.current?.checkAndAlert({
+      queueEntry: result.state.currentQueueEntry,
+      participationId,
+      isInitial,
+      // O resultado pode vir de uma escrita iniciada antes da suspensão.
+      isResuming: resumingFromBackgroundRef.current,
+    });
+  };
+
   const join = async (experienceId) => {
     if (busyRef.current || !focused.current || !sameSession() || loading || !state) return;
     // Invalida leituras automáticas (polling) anteriores que ainda estejam pendentes
@@ -378,25 +409,13 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
       ) {
         return;
       }
-      if (result.state) {
-        readSeqRef.current += 1;
-        stateRef.current = result.state;
-        setState(result.state);
-        setSyncStale(false);
-        const isInitial = !initialReadDoneRef.current;
-        initialReadDoneRef.current = true;
-        alertManagerRef.current?.checkAndAlert({
-          queueEntry: result.state.currentQueueEntry,
-          participationId,
-          isInitial,
-          // O resultado pode vir de uma escrita iniciada antes da suspensão.
-          isResuming: resumingFromBackgroundRef.current,
-        });
-      }
+      applyOperationState(result);
       if (result.kind === 'confirmed') setNotice('Entrada na fila confirmada pelo servidor.');
       else if (result.kind === 'already') setNotice('Você já possui uma entrada na fila.');
       else if (result.kind === 'pending_other') setError('Há outra tentativa de fila pendente nesta conta. Nenhuma nova entrada foi enviada.');
+      else if (result.kind === 'pending_withdrawal') setError('Há uma saída de fila aguardando confirmação. Confira antes de entrar em outra fila.');
       else if (result.kind === 'closed') setError('Esta experiência não está mais aceitando entradas.');
+      else if (result.kind === 'busy') return;
       else setError(result.message || 'Entrada não confirmada. Atualize e repita somente com a mesma chave.');
     } catch (err) {
       if (sameSession() && operationRef.current === operation && focused.current
@@ -408,8 +427,56 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
     }
   };
 
+  /** C-15: envia a retirada da entrada exata. Chamada apenas por ação explícita (botão/confirmação). */
+  const sendWithdrawal = async (queueEntryId) => {
+    if (busyRef.current || !focused.current || !sameSession() || !stateRef.current) return;
+    readSeqRef.current += 1;
+    activeReadSeqRef.current = 0;
+    activeReadFocusGenRef.current = 0;
+    busyRef.current = true;
+    const operation = {};
+    operationRef.current = operation;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const generation = focusGeneration.current;
+    try {
+      const result = await coordinator.withdraw(context, queueEntryId);
+      if (!focused.current || operationRef.current !== operation || !sameSession()
+        || focusGeneration.current !== generation || finishedRef.current) return;
+      applyOperationState(result);
+      if (result.kind === 'withdrawn') setNotice(QUEUE_WITHDRAWN_MESSAGE);
+      else if (result.kind === 'entry_gone') setNotice(QUEUE_LEFT_NEUTRAL_MESSAGE);
+      else if (result.kind === 'pending_join') setError('Há uma entrada na fila aguardando confirmação. Confira antes de sair.');
+      else if (result.kind === 'busy') return;
+      else setError(result.message || 'Saída da fila não confirmada. Confira antes de tentar novamente.');
+    } catch (err) {
+      if (sameSession() && operationRef.current === operation && focused.current
+        && focusGeneration.current === generation) setError(describeArenaError(err));
+    } finally {
+      if (releaseOperation(operation) && focused.current && focusGeneration.current !== generation) void refresh();
+    }
+  };
+
+  const withdraw = () => {
+    const current = stateRef.current?.currentQueueEntry;
+    if (!current || busyRef.current || finishedRef.current || loading || stateRef.current?.pendingIntent) return;
+    // Recuperação de resultado incerto: mesma intenção e mesma chave, sem nova confirmação.
+    if (stateRef.current?.pendingWithdrawal?.queueEntryId === current.id) {
+      void sendWithdrawal(current.id);
+      return;
+    }
+    const message = current.status === 'called'
+      ? 'Você foi chamado para uma estação. Ao desistir, sua chamada poderá ser cancelada. Você continua na Arena.'
+      : 'Você continua na Arena e, quando estiver apto, poderá entrar em outra fila.';
+    Alert.alert('Sair desta fila?', message, [
+      { text: 'Continuar na fila', style: 'cancel' },
+      { text: 'Sair desta fila', style: 'destructive', onPress: () => { void sendWithdrawal(current.id); } },
+    ]);
+  };
+
   const finish = () => {
-    if (busyRef.current || finishedRef.current || loading || state?.pendingIntent) return;
+    if (busyRef.current || finishedRef.current || loading || state?.pendingIntent || state?.pendingWithdrawal) return;
     Alert.alert('Deseja sair da Arena?', 'Sua participação será encerrada e não poderá ser retomada.', [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Sair da Arena', style: 'destructive', onPress: async () => {
@@ -459,6 +526,8 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
 
   const entry = state?.currentQueueEntry;
   const pending = state?.pendingIntent;
+  const pendingWithdrawal = entry && state?.pendingWithdrawal?.queueEntryId === entry.id ? state.pendingWithdrawal : null;
+  const confirmedAt = syncStale ? formatConfirmedAt(state?.confirmedAt, participation.eventTimezone) : null;
   const pendingHere = pending?.participationId === participationId;
   const hasOtherPending = Boolean(pending && !pendingHere);
   const lockActions = busy || loading || Boolean(entry) || Boolean(pending);
@@ -506,7 +575,9 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
           <View style={styles.syncWarningCard} accessibilityRole="alert">
             <Badge label="INSTÁVEL" variant="warning" size="sm" />
             <Text style={styles.syncWarningText}>
-              Conexão instável. Exibindo as últimas informações confirmadas.
+              {confirmedAt
+                ? `Conexão instável. Exibindo as informações confirmadas às ${confirmedAt}.`
+                : 'Conexão instável. Exibindo as últimas informações confirmadas.'}
             </Text>
           </View>
         ) : null}
@@ -560,6 +631,22 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
                   : 'Sua posição e chamada são atualizadas automaticamente.'}
               </Text>
             </View>
+            {pendingWithdrawal ? (
+              <Text style={styles.withdrawPendingText} accessibilityLiveRegion="polite" testID="arena-withdraw-pending">
+                A saída desta fila ainda não foi confirmada. Confira para repetir a mesma solicitação.
+              </Text>
+            ) : null}
+            <Button
+              palette={participantColors}
+              title={pendingWithdrawal ? 'Conferir saída desta fila' : 'Sair desta fila'}
+              variant="ghost"
+              size="sm"
+              textStyle={styles.secondaryActionText}
+              disabled={busy || loading || Boolean(pending)}
+              onPress={withdraw}
+              style={styles.withdrawAction}
+              testID="arena-withdraw-queue"
+            />
           </Card>
         ) : null}
 
@@ -671,7 +758,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
             leftIcon={<LineIcon name="door" color="#E58A9D" size={18} />}
             variant="dangerOutline"
             size="md"
-            disabled={busy || loading || finished || Boolean(pending)}
+            disabled={busy || loading || finished || Boolean(pending) || Boolean(state?.pendingWithdrawal)}
             onPress={finish}
             style={styles.leaveAction}
             textStyle={styles.leaveActionText}
@@ -777,6 +864,9 @@ const styles = StyleSheet.create({
   autoUpdateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
   autoUpdateText: { ...typography.bodySmall, color: arenaPalette.support, flex: 1 },
   autoUpdateTextStale: { color: colors.semantic.warning },
+  // PARTICIPANTE-02 (C-15): ação secundária dentro do card da fila, distinta de "Sair da Arena".
+  withdrawAction: { marginTop: spacing.sm, alignSelf: 'center' },
+  withdrawPendingText: { ...typography.bodySmall, color: colors.semantic.warning, marginTop: spacing.sm },
 
   // Experiências
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.sm, marginBottom: spacing.sm },

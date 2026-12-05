@@ -8,6 +8,8 @@
 
 **Estado:** planejamento registrado antes de alterar código (§1–§4); implementação concluída (§5–§6); **validação automatizada interna executada em 03/12 com autorização do Heliom** (§7.2). Integração PostgreSQL e homologação física pendentes. Blocos B e C **não iniciados**, por decisão do responsável.
 
+**Atualização 04/12/2026:** auditoria independente sobre `52f62a0`: Bloco A aprovado na revisão estática, **GO condicionado para validação**. Complementos pedidos preparados no §8: cobertura PostgreSQL (2 testes novos, **não executados**) e procedimento da campanha. Campanha PostgreSQL e conferência no aparelho pendentes.
+
 ### 1.1 Autorização e limites desta rodada
 
 Parecer do responsável após auditoria independente pelo GitHub (03/12): **GO condicionado para o Bloco A**, após atualização da base e conferência do diagnóstico. Também inclui a correção do aviso obsoleto e seu teste comportamental. Nesta rodada não há:
@@ -163,6 +165,199 @@ Nenhuma alteração em migrations, schema, journal, `app.json`, manifestos ou lo
 ### 7.4 Parecer da rodada
 
 **Bloco A — implementado e aprovado na validação automatizada interna (§7.2).** Pendentes para o aceite do bloco: integração PostgreSQL autorizada do agregado (`experiences*.integration.test.ts`) e conferência no aparelho. Blocos B e C não iniciados.
+
+## 8. Rodada 1 — complementos pedidos na auditoria independente (04/12/2026)
+
+### 8.1 Parecer recebido e limites
+
+A auditoria independente foi feita diretamente sobre `52f62a0d0c6276cf814a81888f28644900a0660f`. Ela aprovou na revisão estática o Bloco A, a consulta dos contadores, o parser, a serialização HTTP e a G1, e confirmou que o erro de lint vem do commit administrativo `757eb777`. Esse arquivo **não foi alterado**. Parecer: **GO condicionado para a validação do Bloco A**.
+
+Nesta rodada houve só complementação da cobertura e preparação da campanha. Não houve início dos Blocos B ou C, acesso a banco, migration, instalação de dependências, merge, nova campanha de testes nem mudança visual (a apresentação compacta das estações aguarda a conferência no aparelho). Nenhuma lógica de produção foi alterada: o único arquivo de código modificado é a suíte de integração.
+
+### 8.2 Cobertura PostgreSQL — relação com as evidências existentes
+
+| Cenário pedido | Evidência existente | Relação com o contador | Decisão |
+|---|---|---|---|
+| Conclusão efetiva, replay idempotente, contador não aumenta de novo | `complete.integration.test.ts`, **"E07.5 retry sequencial/concorrente retorna uma única conclusão"**: corrida real com bloqueio (`held`/`race`), o segundo pedido recebe `replay` idêntico, e `assertCompleted` confere uma única intenção `completed` e a sessão `completed` | **Indireta.** Prova que só existe uma linha `completed` em `service_sessions`, a mesma que a CTE `completed_by_station` conta. **Não lê** o catálogo nem `completedCount` | Coberto só em parte → **teste novo** |
+| Idem, nova chave na mesma sessão | `complete.integration.test.ts`, **"E07.5 chaves diferentes concorrentes não sobrescrevem resolução vencedora"** e **"E07.5 completed/absent/canceled nunca são concluídos por uma nova intenção"** | Indireta: o segundo pedido recebe `service_not_pending`, sem efeito | Incorporado ao teste novo |
+| Conclusão durante o snapshot do catálogo | `experiences.integration.test.ts`, **"E06 snapshot conserva disponibilidade, estações e fila apesar de commit entre as leituras"** | **Nenhuma.** O commit concorrente muda estação, Staff, fila e `queue_accepting_entries`, mas nenhuma `service_session` | Não coberto → **teste novo** |
+| Contagem por status, estação, outro evento | `experiences.integration.test.ts`, **"P02-A concluídos contam sessões completed por estação…"** (rodada 1) | Direta, mas com sessões criadas por fixture SQL | Mantido; complementado pelos testes novos com operações reais |
+
+### 8.3 Cenários preparados (não executados)
+
+Arquivo: `backend/test/integration/experiences.integration.test.ts`. Os testes usam os serviços reais `CallNextService` (E07.4) e `CompleteService` (E07.5), instanciados com o mesmo pool do serviço. As entradas de fila usam a fixture existente `addEntry`. Nenhuma operação Staff foi reconstruída.
+
+**P02-A conclusão real pela E07.5 soma uma vez; replay idempotente e nova chave não aumentam o contador**
+1. Uma pessoa aguardando → catálogo `waiting 1, completed 0`.
+2. `callNext` real → sessão `pending` → catálogo `waiting 0, completed 0` (chamada não é atendimento concluído).
+3. `complete` real → `completed` → catálogo `completed 1` na experiência e na estação; 1 intenção `complete_service_session` para a chave.
+4. Estado persistido salvo; replay sequencial e dois replays simultâneos da mesma intenção → `{ ...primeiro, kind: "replay" }`.
+5. Nova chave na mesma sessão → `service_not_pending`, sem intenção gravada.
+6. Estado persistido idêntico, 1 intenção para a chave original, e duas leituras seguidas do catálogo continuam com `completed 1`.
+
+**P02-A conclusão confirmada durante o snapshot do catálogo: leitura corrente consistente, seguinte inclui**
+1. Uma conclusão real anterior, uma chamada `pending` real e uma pessoa aguardando → `waiting 1, completed 1`.
+2. Mesmo gancho do teste E06 de snapshot: `evaluateEventAvailabilityById` é interceptado. Ele roda **depois** da consulta de titularidade, que fixa o snapshot `REPEATABLE READ`, e **antes** da consulta do catálogo. Nesse intervalo, o `complete` real conclui a chamada pendente em outra conexão. O teste confere no banco que a sessão já está `completed` antes de seguir.
+3. Leitura corrente: o estado anterior inteiro (`completed 1` na estação e no total, `waiting 1`, estação disponível, ingresso aberto). Nada da mudança aparece pela metade.
+4. Leituras seguintes: `completed 2` na estação e no total, `waiting 1`, a conclusão contada uma única vez.
+
+Em toda leitura, o helper `counters` também confere a invariante **total da experiência = soma das estações**.
+
+### 8.4 Ajustes de suporte na mesma suíte
+
+- **Preflight:** além de host, porta e banco, as três URLs precisam ser **idênticas** e sem parâmetros de consulta ou fragmento, como nas suítes E07 e E08.3. Um `before` confirma `current_database() = 'arenago_events_test'` antes da primeira fixture.
+- **Limpeza:** as operações reais gravam `idempotency_operations` (chamada e conclusão). `fk_idempotency_actor` (migration `0005`) referencia `users` sem cascata. Sem a exclusão dessas linhas, o `DELETE FROM users` falharia e toda a limpeza transacional seria revertida. Foi acrescentado `DELETE FROM idempotency_operations WHERE actor_user_id = ANY(<usuários das fixtures>)`, na mesma transação e antes de apagar os usuários. A limpeza continua restrita aos UUIDs gerados pela suíte.
+- A suíte importava `config/environment` antes, por meio de `ExperiencesService`. Os novos imports não acrescentam leitura de configuração nem efeitos.
+
+### 8.5 Verificação estática desta rodada (sem banco)
+
+| Verificação | Resultado |
+|---|---|
+| `tsc -p tsconfig.test.json --noEmit --incremental false` (clone, sem link simbólico) | exit 0 |
+| `eslint test/integration/experiences.integration.test.ts` | exit 0 |
+| `git diff --check` | sem erros |
+| Compatibilidade de `experiences-http.integration.test.ts` (E08.3) com o `completedCount` novo | Compatível: a suíte confere campos específicos, sem comparar o conjunto de chaves. Não foi alterada |
+
+Testes de integração **não executados**. Nenhuma suíte unitária foi reexecutada nesta rodada: os arquivos unitários e de produção não mudaram desde a campanha interna do §7.2.
+
+**Diferenças de ambiente registradas (§7.2):** a campanha interna usou Node `v22.23.5`, inferior ao `>=24.15.0` declarado pelo backend, e o typecheck de testes da cópia exportada usou `--preserveSymlinks`, por causa do link simbólico de `node_modules`. Os dois pontos ficam documentados. A validação formal será feita no ambiente compatível, conforme o AGENTS.md.
+
+### 8.6 Procedimento recomendado para a campanha PostgreSQL do Bloco A
+
+Depende de **autorização explícita** do responsável. A base dedicada da STAFF-05 **não** é substituta, e a guarda da suíte aceita só `127.0.0.1:55432/arenago_events_test`. Ambiente: Node `>=24.15.0`, `backend/` do commit auditado com estes complementos, dependências já instaladas (`npm ci` não faz parte da campanha).
+
+**Passo 0 — destino.** Usar uma instância **local, dedicada e descartável** em `127.0.0.1:55432`. Antes de conectar, identificar de forma independente o processo que escuta a porta (`Get-NetTCPConnection -LocalPort 55432 -State Listen` → `OwningProcess` → `Get-Process`; com container, `docker port <container> 5432/tcp` deve devolver exatamente `127.0.0.1:55432`). Túnel ou proxy invalida a campanha.
+
+**Passo 1 — ambiente da sessão (PowerShell).**
+
+```powershell
+$env:NODE_ENV = 'test'
+$env:DOTENV_CONFIG_PATH = node -p "require('node:os').devNull"
+$env:JWT_SECRET = [guid]::NewGuid().ToString('N')
+$env:JWT_TEMP_SECRET = [guid]::NewGuid().ToString('N')
+$env:STAFF_IDEMPOTENCY_TTL_SECONDS = '60'
+$env:ADMIN_IDEMPOTENCY_TTL_SECONDS = '60'
+$env:PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS = '60'
+$env:EVALUATION_IDEMPOTENCY_TTL_SECONDS = '60'
+$env:DATABASE_URL = 'postgresql://USUARIO:' + $env:POSTGRES_PASSWORD + '@127.0.0.1:55432/arenago_events_test'
+$env:DATABASE_DIRECT_URL = $env:DATABASE_URL
+$env:EVENTS_TEST_DATABASE_URL = $env:DATABASE_URL
+Remove-Item Env:POSTGRES_PASSWORD
+```
+
+Não imprimir as URLs (contêm credencial).
+
+**Passo 2 — preflight somente leitura** (identidade, igualdade das três URLs, banco real, migrations existentes). Interrompe a campanha se qualquer item falhar.
+
+```powershell
+$preflight = @'
+const { Client } = require('pg');
+const journal = require('./drizzle/meta/_journal.json').entries.map(e => String(e.when)).sort();
+(async () => {
+  const names = ['DATABASE_URL', 'DATABASE_DIRECT_URL', 'EVENTS_TEST_DATABASE_URL'];
+  const value = process.env.DATABASE_URL;
+  if (process.env.NODE_ENV !== 'test' || !value || !names.every(n => process.env[n] === value)) throw Error('ambiente/URLs');
+  const url = new URL(value);
+  if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.port !== '55432'
+      || url.pathname !== '/arenago_events_test' || !url.username || url.search || url.hash) throw Error('destino');
+  const client = new Client({ connectionString: value, ssl: false, connectionTimeoutMillis: 2000 });
+  await client.connect();
+  try {
+    await client.query('SET default_transaction_read_only = on');
+    const { rows: [db] } = await client.query(`SELECT current_database() AS name, inet_server_port() AS port,
+      to_regclass('public.service_sessions') IS NOT NULL AND to_regclass('public.idempotency_operations') IS NOT NULL
+        AND to_regclass('public.stations') IS NOT NULL AS schema_ok`);
+    if (db.name !== 'arenago_events_test' || !db.schema_ok) throw Error('banco/schema');
+    const { rows } = await client.query('SELECT created_at::text AS w FROM drizzle.__drizzle_migrations ORDER BY 1');
+    const applied = rows.map(r => r.w).sort();
+    if (JSON.stringify(applied) !== JSON.stringify(journal)) throw Error(`migrations: ${applied.length} aplicadas, ${journal.length} no journal`);
+    console.log(`Destino confirmado; ${applied.length} migrations iguais ao journal (0001–0008).`);
+  } finally { await client.end(); }
+})().catch(e => { console.error('Preflight rejeitado:', e.message); process.exitCode = 1; });
+'@
+$preflight | node -
+if ($LASTEXITCODE -ne 0) { throw 'Interrompa a campanha.' }
+```
+
+A campanha **não executa migrations**. Se a instância for nova e vazia, aplicar as migrations versionadas (`npm run db:migrate`, sem seed) exige **autorização separada**, como no procedimento do ADMIN-03, e o preflight é repetido depois. Um histórico com mais de 8 migrations (por exemplo, `0009`/`0010` de outra frente) também interrompe a campanha até a coordenação (D-11).
+
+**Passo 3 — snapshot dos registros preexistentes** (somente leitura; guardar a saída como `antes`).
+
+```powershell
+$fingerprint = @'
+const { Client } = require('pg');
+const tables = { users: 'id', events: 'id', experiences: 'id', stations: 'id', participations: 'id', queue_entries: 'id',
+  service_sessions: 'id', user_roles: 'id', idempotency_operations: 'id', questionnaire_versions: 'id',
+  participation_profile_snapshots: 'participation_id' };
+(async () => {
+  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: false });
+  await client.connect();
+  try {
+    await client.query('SET default_transaction_read_only = on');
+    const out = {};
+    for (const [t, k] of Object.entries(tables)) {
+      const { rows: [r] } = await client.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(${k}::text, ',' ORDER BY ${k}), '')) AS h FROM ${t}`);
+      out[t] = `${r.n}:${r.h}`;
+    }
+    console.log(JSON.stringify(out));
+  } finally { await client.end(); }
+})().catch(e => { console.error(e.message); process.exitCode = 1; });
+'@
+$antes = $fingerprint | node -
+if ($LASTEXITCODE -ne 0) { throw 'Snapshot inicial falhou.' }
+```
+
+**Passo 4 — execução focada.**
+
+```powershell
+& .\node_modules\.bin\tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-reporter=tap test/integration/experiences.integration.test.ts
+# esperado: 12/12 (9 E06 + 3 P02-A), exit 0
+& .\node_modules\.bin\tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-reporter=tap test/integration/experiences-http.integration.test.ts
+# recomendado (regressão do mapeamento HTTP, inalterado): 23/23, exit 0
+```
+
+Opcional, se o responsável quiser revalidar a evidência citada no §8.2: `test/integration/complete.integration.test.ts` (18 testes E07.5).
+
+**Passo 5 — conferência da limpeza e dos registros preexistentes.**
+
+```powershell
+$depois = $fingerprint | node -
+if ($LASTEXITCODE -ne 0 -or $depois -ne $antes) { throw 'Registros divergentes após a campanha: preservar a instância e diagnosticar antes de qualquer limpeza.' }
+```
+
+Ressalva: a E08.3 sobe o `AppModule`, que pode inserir os jogos canônicos e o questionário inicial quando a instância ainda não os tem (ver ADMIN-06). Para comparar sem essa interferência, tirar o `depois` logo após `experiences.integration.test.ts` e outro após a E08.3. Uma diferença restrita a `questionnaire_versions` na segunda comparação é registrada, nunca limpa.
+
+Fingerprints iguais provam ao mesmo tempo que nenhum registro preexistente (inclusive Admins históricos) foi alterado ou removido e que as fixtures foram totalmente limpas. Em caso de divergência, **não** fazer limpeza manual abrangente: registrar a diferença e decidir com o responsável.
+
+**Passo 6 — encerramento.** Remover as variáveis da sessão (`Remove-Item Env:DATABASE_URL, Env:DATABASE_DIRECT_URL, Env:EVENTS_TEST_DATABASE_URL, Env:JWT_SECRET, Env:JWT_TEMP_SECRET`) e, se a instância foi criada só para a campanha, encerrá-la. Registrar neste relatório os comandos, exits e contagens (aprovados, falhos, ignorados).
+
+### 8.7 Decisões registradas para os próximos blocos (não implementadas)
+
+| Decisão | Registro |
+|---|---|
+| D-02, D-03 | Aprovadas (aplicadas na rodada 1) |
+| D-04 | Direção aprovada: com dados desatualizados, mostrar o horário da última observação confirmada (`observedAt` já preservado no parser) |
+| D-05 | "Sair desta fila" aprovada, com confirmação contextual. **Correção da reconciliação:** o desaparecimento da entrada corrente **não** prova a retirada, porque pode ter ocorrido conclusão, ausência ou remoção concorrente. Só afirmar "você saiu da fila" com resultado oficial do endpoint (`withdrawn`). Sem essa prova, usar feedback neutro ("Sua fila foi atualizada"), sem atribuir causa |
+| D-06 | Ampliação da desistência externa fica para a PARTICIPANTE-03 |
+| D-07 | Direção recomendada: Expo Push com segurança reforçada e `PUSH_PROVIDER` padrão `none`, condicionada à compatibilidade e à infraestrutura |
+| D-08 | Melhor esforço pós-commit aprovado como direção. **A exclusão da consulta de receipts não está aprovada.** Antes do Bloco C, apresentar uma estratégia proporcional para receipts e tokens inválidos |
+| D-09 | Pedido de permissão contextual, sem bloquear o fluxo principal |
+| D-10 | Vínculo por sessão aprovado como direção, mas sessão ativa não garante instalação ativa. Antes de implementar, definir constraints, concorrência, titularidade, transferência de tokens e operações tardias |
+| D-11 | Migrations e numeração dependem de coordenação com Admin e STAFF-06 |
+| D-12 | Alterações compartilhadas serão comunicadas previamente |
+| D-13 | AGENTS.md preservado |
+
+### 8.8 Arquivos modificados nesta rodada
+
+| Arquivo | Alteração |
+|---|---|
+| `backend/test/integration/experiences.integration.test.ts` | preflight reforçado, `current_database()`, limpeza de intenções das fixtures, 2 testes novos `P02-A` (não executados) |
+| `docs/PARTICIPANTE_02_IMPLEMENTACAO.md` | estado e esta seção 8 |
+| `qa-evidence/PARTICIPANTE_02-changes.diff` | regenerado: mesma baseline `86d58af`, mesmos 11 caminhos, agora com os complementos |
+
+### 8.9 Parecer desta rodada
+
+Complementos da auditoria preparados, com verificação estática limpa. O Bloco A continua **aprovado na revisão estática**, com **GO condicionado à campanha PostgreSQL** (§8.6, sob autorização) e à **conferência no aparelho**. Blocos B e C não iniciados.
 
 ---
 
@@ -474,3 +669,52 @@ Esses números estabelecem a **linha de base** da PARTICIPANTE-02. Os 1.401 do b
 **Correção candidata validada (cópia separada, não aplicada ao repositório).** Uma linha: `setNotice(null)` no ramo de sucesso de `syncSilent` (`RealArenaScreen.js`, após `:248`), espelhando o que `refresh` já faz em `:178`. Sem novo hook e sem mudar a ordem dos `useState`. Resultado: reprodução do G1 + `autoQueueSync`, `participante02aFilaVisual`, `participante02aEventHeader`, `homeFlow`, `homeReturnEvaluation` e `participationActionScreens` = **100/100**, exit 0. A mesma seleção sem a correção (e sem a reprodução) dá 99/99. A suíte completa do App com a correção não foi executada; deve rodar quando a correção entrar no Bloco B.
 
 **Não executado:** integração PostgreSQL (não há PostgreSQL no Mac, e exige autorização por campanha), testes em aparelho físico, push e build nativo.
+
+## 9. Rodada 2 — Blocos B e C (05/12/2026)
+
+### 9.1 Publicação do Bloco A
+As complementações do Bloco A (§8) **ainda não estão publicadas**: a branch remota segue em `52f62a0d0c6276cf814a81888f28644900a0660f`. Elas permanecem na working tree e entram neste patch cumulativo junto com B e C. Nenhum staging, commit ou push foi feito (§16).
+
+### 9.2 Bloco B — implementado
+- **C-15, retirada voluntária** (`app/services/arenaQueueService.js`, `withdraw`). Usa o endpoint existente `POST /participations/:participationId/queue-entries/:queueEntryId/withdraw`, sem backend novo. A intenção `{userId, participationId, queueEntryId, key}` é persistida antes do POST (`createArenaWithdrawalIntentStorage`, SecureStore, chave própria). Ingresso e retirada compartilham uma única operação em voo (exclusão mútua). Há revalidação de contexto antes do envio e depois da resposta. Somente o corpo oficial ou o replay comprovam a saída; o resultado incerto mantém a mesma chave; nada é repetido por polling.
+- **Correção da D-05.** Entrada que some sem prova da causa gera o aviso neutro "Você não está mais nesta fila.". Uma entrada nova é preservada. `QUEUE_ENTRY_NOT_CURRENT` também é tratado como neutro. Os códigos de rejeição encerram a intenção sem afirmar sucesso.
+- **Bloqueios cruzados.** Retirada pendente bloqueia ingresso (`pending_withdrawal`) e "Sair da Arena". Ingresso pendente bloqueia retirada (`pending_join`).
+- **Interface** (`RealArenaScreen.js`, sem hooks novos). Ação secundária "Sair desta fila", em estilo *ghost*, dentro do card da fila e distinta de "Sair da Arena". A confirmação contextual diferencia espera e chamado. A recuperação "Conferir saída desta fila" repete a mesma intenção. A identidade visual não mudou.
+- **§3, fallback desatualizado.** `after ?? before` foi removido. Os resultados trazem `state` (relido oficialmente, ou `null`) e `lastKnown`. Sem releitura, a tela mantém o último estado confirmado e liga `syncStale`. `confirmedAt` é o mais antigo entre os instantes oficiais do catálogo e da fila e aparece só junto do aviso de instabilidade.
+  - **Limitação:** nem o catálogo nem a participação expõem o fuso do evento. O horário usa `participation.eventTimezone` quando existir e, caso contrário, o fuso do aparelho. Expor o fuso exigiria alterar a consulta aprovada do Bloco A ou código compartilhado, o que fica para decisão do responsável.
+- **§4.** Revisão sem reconstrução: contadores (Bloco A), chamadas e estados oficiais preservados. A desistência externa continua na PARTICIPANTE-03 (D-06).
+
+### 9.3 Bloco C — implementado
+- **Alertas** (`app/services/queueAlertService.js`). Núcleo único para chamada interna (`serviceSessionId`) e externa (`callId`). A chave reúne conta, sessão, epoch, participação e o id oficial, sem fallback pelo nome da estação. A memória é compartilhada pelo app (`sharedCallAlertMemory`) e limitada a 200 entradas, então trocar de tela não vibra de novo. A chamada externa é observada pelo `subscribe` existente do `ParticipationContext`, sem hook novo. A supressão na carga inicial, na retomada e em segundo plano foi preservada, e o aviso visual continua independente da vibração.
+- **Adaptador da STAFF-PUSH-BRIDGE.** `PushStaffCallPublisher` só enfileira (síncrono, nunca lança). `StaffCallPublicationModule` escolhe o publicador por `PUSH_PROVIDER`; `none`, o padrão, mantém o `NoopStaffCallPublisher`. `staff-call-publisher.ts`, `call-next.service.ts`, `staff-entry-call.service.ts`, transações, locks, replay e idempotência não foram alterados.
+- **Configuração** (`push-config.ts`). `PUSH_PROVIDER=none|expo`; `expo` exige `EXPO_ACCESS_TOKEN` e é **recusado em `NODE_ENV=test`**.
+- **Transporte** (`expo-push.transport.ts`). Expo Push com `fetch` nativo e sem dependência nova. 429 e 5xx são transitórios; os demais 4xx são permanentes. Nada de token em logs.
+- **Despacho** (`push-dispatcher.ts`). Melhor esforço pós-commit, com fila de 500, concorrência 4, timeout de 5 s, 2 retentativas com backoff de 1 s e 4 s e validade de 120 s. Os valores do diagnóstico foram mantidos: o backoff cabe na validade e a fila cobre picos de vários eventos. Há deduplicação limitada a 2000 entradas e revalidação no banco antes de cada tentativa: ocorrência pendente, participação e destinatário, conta ativa, instalação ativa, sessão válida e prazo.
+- **Receipts** (`push-receipts.ts`). Em memória e limitados a 2000. São consultados depois de 60 s, em lotes de 300, e descartados aos 30 min. `DeviceNotRegistered`, vindo do ticket ou do receipt, revoga a instalação **somente se o token ainda for o do ticket** (`token_hash`). A aceitação do ticket não comprova entrega.
+- **Instalações** (`push-installations.service.ts` / `.controller.ts`). `PUT` e `DELETE /me/push-installations/:installationId`.
+  - Titularidade e sessão vêm só do principal autenticado.
+  - Os locks consultivos são ordenados (conta, token) e os índices únicos parciais garantem uma instalação ativa por conta e um token ativo por instalação.
+  - `revalidateMutationSession` roda antes do COMMIT, então um registro tardio de sessão revogada é desfeito.
+  - Instalação de outra conta devolve 404, sem transferência. O mesmo token apresentado por outra conta revoga a anterior (`token_reassigned`).
+  - O `DELETE` só vale para a mesma sessão; um DELETE atrasado não revoga um novo registro. Ele responde sempre 204 e nunca devolve o token.
+  - As rotas só são registradas com `PUSH_PROVIDER=expo`.
+- **Envio elegível.** Só há envio com a instalação ativa **e** a sessão vinculada não revogada nem expirada. Logout online revoga a sessão e corta os envios. No logout offline, a janela residual vai até a sessão expirar ou um novo login revogá-la.
+
+### 9.4 Migration (D-11) — bloqueada por coordenação
+`drizzle-proposals/0010_push_installations.sql` e `drizzle-proposals/push.schema.ts.proposal` ficam **fora** de `backend/drizzle`. Ao colocá-la na pasta ativa, 23 testes de outras frentes falharam: as guardas ADMIN-07 (`admin-event-operations-db-guard.ts`: "oito migrations, de 0001 a 0008"), `schema.test.ts` (26 exportações) e os scripts de homologação Staff (`Journal incompatível`). Não alterei código nem expectativas dessas frentes. Para integrar é preciso: número definitivo (0009 é do Admin), mover o SQL, journal, snapshot, exportação em `schema/index.ts` e atualizar essas guardas junto com as frentes donas.
+
+### 9.5 Pendente nesta rodada (não implementado)
+- **§10, integração de notificações no app:** permissões contextuais, token, renovação, recepção em primeiro e segundo plano, cold start, navegação após consulta oficial e desvinculação centralizada no logout. Está **bloqueada por dependência**: `expo-notifications` não está instalado (proibido instalar sem autorização), e faltam `projectId` EAS, FCM v1, APNs e build de desenvolvimento (§11). Os contratos de backend e o payload (§9.2) já estão prontos para ela.
+- Expo Go ou export Hermes não comprovam push remoto. Não usei notificação local fictícia.
+
+### 9.6 Validação desta rodada (interna, autorizada pelo Heliom; não substitui a campanha formal)
+| Suíte | Resultado |
+|---|---|
+| Backend unitário completo (ambiente sintético) | 1428/1428, antes dos testes novos de push |
+| `test/unit/push-notifications.test.ts` (novo) | 10/10 |
+| `tsc` de produção e de testes; ESLint dos arquivos novos | OK |
+| App: arenaQueue, arenaQueueService, autoQueueSync, activeArena, 02A, 02 catálogo, participationProvider, homeFlow | 107/107 e 90/90 nas suítes afetadas |
+| App completo, qa/regression | **não reexecutados nesta rodada** |
+| `push-installations.integration.test.ts` (novo, 5 cenários) e P02-A do §8 | **preparados, não executados** (PostgreSQL e migration exigem autorização) |
+
+Node `v22.23.5`, inferior ao `>=24.15.0` declarado. A validação formal será feita no ambiente compatível.

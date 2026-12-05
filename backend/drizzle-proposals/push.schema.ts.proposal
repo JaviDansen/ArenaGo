@@ -1,0 +1,42 @@
+import { sql } from "drizzle-orm";
+import { char, check, foreignKey, index, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { sessions } from "./access.schema";
+import { users } from "./identity.schema";
+
+const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+
+/**
+ * PARTICIPANTE-02 (Bloco C): instalação de push da conta, vinculada à sessão que a registrou.
+ * Elegível para envio somente com instalação ativa E sessão não revogada e não expirada.
+ * Migration provisória `0010_push_installations` (numeração pendente de coordenação, D-11).
+ */
+export const pushInstallations = pgTable(
+  "push_installations",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    sessionId: uuid("session_id").notNull(),
+    provider: varchar("provider", { length: 16 }).notNull(),
+    platform: varchar("platform", { length: 16 }).notNull(),
+    token: varchar("token", { length: 255 }).notNull(),
+    tokenHash: char("token_hash", { length: 64 }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+    revokedAt: instant("revoked_at"),
+    revocationReason: varchar("revocation_reason", { length: 40 }),
+  },
+  (table) => [
+    foreignKey({ name: "fk_push_installations_user", columns: [table.userId], foreignColumns: [users.id] }),
+    foreignKey({ name: "fk_push_installations_session", columns: [table.sessionId], foreignColumns: [sessions.id] }),
+    check("ck_push_installations_provider", sql`${table.provider} IN ('expo')`),
+    check("ck_push_installations_platform", sql`${table.platform} IN ('ios','android')`),
+    check("ck_push_installations_token", sql`length(btrim(${table.token})) > 0 AND ${table.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check("ck_push_installations_time", sql`${table.updatedAt} >= ${table.createdAt}`),
+    check("ck_push_installations_revocation", sql`(${table.revokedAt} IS NULL AND ${table.revocationReason} IS NULL) OR
+      (${table.revokedAt} IS NOT NULL AND ${table.revocationReason} IS NOT NULL AND length(btrim(${table.revocationReason})) > 0
+        AND ${table.revokedAt} >= ${table.createdAt})`),
+    uniqueIndex("uq_push_installations_active_user").on(table.userId).where(sql`${table.revokedAt} IS NULL`),
+    uniqueIndex("uq_push_installations_active_token").on(table.tokenHash).where(sql`${table.revokedAt} IS NULL`),
+    index("ix_push_installations_session").on(table.sessionId),
+  ],
+);
