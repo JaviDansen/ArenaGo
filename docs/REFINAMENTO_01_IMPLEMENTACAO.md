@@ -1,5 +1,15 @@
 # REFINAMENTO-01 — Experiência do Participante
 
+## Encerramento formal
+
+**REFINAMENTO-01 concluída.** O responsável confirmou na conversa a homologação visual final da R6 no Expo, aprovada sem novas solicitações de alteração. Essa confirmação sucede a homologação anterior ao ajuste do modal.
+
+Os testes dirigidos R6 foram executados pelo Codex com autorização e passaram com 2 aprovados, 0 falhos e 0 ignorados, exit code 0, em 824,3904 ms. O comando e os resultados estão registrados na seção R6 abaixo. As campanhas anteriores permanecem contabilizadas individualmente.
+
+A correção R6 foi versionada no commit `6afb25a4f63eaf16a1ba9f1ff1986bc05d00724e`, com a mensagem `fix(participante): remove estação do modal de experiência concluída`. A conferência local encontrou `develop` e `origin/develop` nesse mesmo SHA. A consulta `git ls-remote origin refs/heads/develop` confirmou também o SHA diretamente no remoto, com exit code 0. O `.gitattributes` permanece não rastreado e fora do commit.
+
+Este registro de encerramento e sua atualização no patch cumulativo constituem a pendência documental de versionamento posterior ao commit R6. A aprovação visual final foi informada pelo responsável, com proveniência manual na conversa.
+
 ## R6 — conclusão sem linha de estação e homologação visual
 
 O responsável confirmou a homologação visual no Expo Go com o backend publicado no Render e o banco Neon atualizado. Todas as alterações visuais foram aprovadas, com a solicitação pontual de remover a linha de estação do modal “Experiência concluída!”. Os modais de ausência e remoção receberam aprovação.
@@ -8,7 +18,7 @@ Segundo o relato do responsável, a migration `0012_queue_recent_results_index.s
 
 A R6 define `detail: null` somente na apresentação do resultado `completed` em `app/utils/arenaQueuePresentation.js`. O modal mantém o ícone de sucesso, o título, a mensagem de conclusão com o nome dinâmico da experiência e o botão “Continuar explorando”. `stationLabel` continua no contrato e nos dados recebidos. As regressões diretamente afetadas exigem ausência da estação e presença dos demais elementos. As descrições anteriores sobre estação no pop-up documentam a implementação anterior à R6.
 
-Validação dirigida preparada em `app/`, com `NODE_ENV=test` e transporte simulado, sem carregar arquivos de ambiente reais:
+Validação dirigida executada em `app/`, com `NODE_ENV=test` e transporte simulado, sem carregar arquivos de ambiente reais:
 
 ```powershell
 node --test --test-reporter=spec --test-name-pattern="REF01 conclusão omite estação|REF01 resultados oficiais entre leituras" tests/arenaResultFeedback.test.cjs tests/autoQueueSync.test.cjs
@@ -243,7 +253,7 @@ $env:TSX_TSCONFIG_PATH = 'tsconfig.test.json'
 node --import=tsx --test --test-reporter=spec test/unit/queue-state.test.ts test/unit/participant-queue-http.test.ts test/unit/queue-recent-results-index.test.ts test/unit/push-migration.test.ts test/unit/evaluation-read.test.ts test/unit/evaluation-read-http.test.ts
 ```
 
-## Roteiro de homologação visual aprovado pelo responsável antes da R6
+## Roteiro de homologação visual aprovado pelo responsável, com aceite final da R6
 
 1. Comparar Welcome, login e cadastro no iOS, Android e Web. Alternar campos, senha visível, erros e teclado; conferir autofill, foco e rolagem.
 2. Conferir entrada direta, fila externa e bloqueio oficial de entradas. Verificar “Voltar”, programação original e recuperação de intenção anterior, sem afirmação de término do evento.
@@ -269,4 +279,4 @@ node --import=tsx --test --test-reporter=spec test/unit/queue-state.test.ts test
 | Índices e metadados | `backend/drizzle/0012_queue_recent_results_index.sql`, `backend/drizzle/meta/_journal.json`, `0011_snapshot.json`, `backend/src/database/schema/participations.schema.ts`, `idempotency.schema.ts`, `backend/test/unit/queue-recent-results-index.test.ts` |
 | Compatibilidade das guardas | `backend/test/integration/admin-event-operations-db-guard.ts`, `backend/scripts/prepare-staff-homologation.cjs`, `prepare-staff-a4-homologation.cjs`, `backend/test/unit/push-migration.test.ts` |
 
-Evidência única em `qa-evidence/REFINAMENTO_01-changes.diff`, incluindo este relatório sobre a base indicada. SHA-256 informado na entrega. A validação PostgreSQL local e a homologação visual anterior à R6 estão concluídas, conforme relato do responsável.
+Evidência única em `qa-evidence/REFINAMENTO_01-changes.diff`, incluindo este relatório sobre a base indicada. SHA-256 informado na entrega. A validação PostgreSQL local e a homologação visual final da R6 estão concluídas, conforme relato do responsável. Task encerrada com pendência exclusiva de versionamento desta consolidação documental.
