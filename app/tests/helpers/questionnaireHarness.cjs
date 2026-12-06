@@ -31,6 +31,18 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
   });
   const module = { exports: {} };
   const wrappedRequire = (id) => {
+    // Carrega os componentes visuais reais com os mesmos controles/plataforma do consumidor.
+    const participantComponent = typeof id === 'string' && id.match(/(?:^|\/)(ParticipantDialog|StarRating)(?:\.js)?$/);
+    if (participantComponent) {
+      return loadModule(`components/ui/${participantComponent[1]}.js`, dependency => {
+        if (dependency === 'react-native') return { Modal: 'Modal', Pressable: 'Pressable', ...requireModule(dependency) };
+        if (dependency === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
+        if (['./Button', './Card', './LineIcon'].includes(dependency)) {
+          return { __esModule: true, default: requireModule('../../components/ui')[dependency.slice(2)] };
+        }
+        return requireModule(dependency);
+      }).exports;
+    }
     // Shared catalog modules use the same Babel loader as their screens under Node.
     if (typeof id === 'string' && /(?:^|\/)catalogIcons(?:\.js)?$/.test(id)) {
       return loadModule('components/ui/catalogIcons.js', require).exports;

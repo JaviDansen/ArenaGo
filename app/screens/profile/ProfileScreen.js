@@ -628,7 +628,7 @@ const styles = StyleSheet.create({
     backgroundColor: participantColors.selected,
     borderColor: participantColors.primary,
   },
-  gameChipText: { color: participantColors.accent },
+  gameChipText: { color: colors.text.primary },
   editButton: {
     marginTop: spacing.md,
     marginBottom: spacing.sm,

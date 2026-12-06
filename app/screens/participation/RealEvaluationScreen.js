@@ -68,7 +68,7 @@ export default function RealEvaluationScreen({ navigation, route }) {
 
   if (!valid || !userId) {
     return (
-      <AuthBackground variant="login" overlayOpacity={0.68} testID="evaluation-unavailable-background">
+      <AuthBackground solid testID="evaluation-unavailable-background">
         <StatusBar style="light" />
         <ScreenHeader title="Avaliar evento" onBack={() => navigation.goBack()} testID="evaluation-unavailable-header" />
         <View style={styles.unavailable}>

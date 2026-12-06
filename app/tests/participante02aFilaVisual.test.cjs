@@ -31,11 +31,11 @@ const arena = (extra = {}) => ({ acceptingNewQueueEntries: true, experiences: ex
  * Renderiza a tela real com o mesmo harness dos testes existentes (autoQueueSync).
  * Ordem dos `useState` da tela: state, busy, loading, error, notice, syncStale, finished, readError.
  */
-function render(arenaState, { notice = null, syncStale = false, busy = false, readError = null, eventName = 'Evento oficial', eventNameError = false } = {}) {
+function render(arenaState, { notice = null, syncStale = false, busy = false, readError = null, eventName = 'Evento oficial', eventNameError = false, focused = false } = {}) {
   const values = [arenaState, busy, false, null, notice, syncStale, false, readError, { key: `${USER}:1:${PARTICIPATION}:${EVENT}`, name: eventName, error: eventNameError }];
   const calls = { participation: 0, alerts: [] };
   let index = 0;
-  const screen = loadModule('screens/arena/RealArenaScreen.js', (name) => {
+  const loaded = loadModule('screens/arena/RealArenaScreen.js', (name) => {
     if (name === 'react') {
       return {
         useRef: (value) => ({ current: value }),
@@ -45,7 +45,7 @@ function render(arenaState, { notice = null, syncStale = false, busy = false, re
         useState(initial) { const i = index++; return [i < values.length ? values[i] : initial, () => {}]; },
       };
     }
-    if (name === '@react-navigation/native') return { useFocusEffect: () => {} };
+    if (name === '@react-navigation/native') return { useFocusEffect: callback => { if (focused) callback(); } };
     if (name === 'expo-crypto') return { randomUUID: () => '33333333-3333-4333-8333-333333333333' };
     if (name === 'react-native') {
       return {
@@ -71,13 +71,14 @@ function render(arenaState, { notice = null, syncStale = false, busy = false, re
     if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => eventName, fetchPendingEvaluationHistoryItem: async () => null };
     if (name === '../../services/queueAlertService') return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
     return require(name);
-  }).exports.default;
+  }, ['finishChoiceRef']);
+  const screen = loaded.exports.default;
   const refreshParticipation = async () => { calls.participation += 1; };
   const tree = screen({ participation: { id: PARTICIPATION, eventId: EVENT }, refreshParticipation });
   const all = nodes(tree);
   const texts = all.filter((n) => n.type === 'Text').map(textOf);
   return {
-    all, texts, calls, refreshParticipation,
+    all, texts, calls, refreshParticipation, finishChoice: () => loaded.context.__capture.finishChoiceRef.current,
     has: (text) => texts.some((t) => t.includes(text)) || all.some(n => n.props?.testID === 'arena-position-text' && textOf(n).includes(text)),
     exact: (text) => all.find((n) => n.type === 'Text' && textOf(n) === text),
     button: (title) => all.find((n) => n.props?.title === title && typeof n.type === 'function'),
@@ -90,7 +91,7 @@ function render(arenaState, { notice = null, syncStale = false, busy = false, re
 const flatStyle = (style) => (Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean).map(flatStyle)) : style || {});
 
 test('02A-01: plural e posição usam só os números do servidor', () => {
-  assert.equal(presentation.formatWaitingCount(0), '0 pessoas aguardando');
+  assert.equal(presentation.formatWaitingCount(0), 'Fila vazia');
   assert.equal(presentation.formatWaitingCount(1), '1 pessoa aguardando');
   assert.equal(presentation.formatWaitingCount(2), '2 pessoas aguardando');
   assert.equal(presentation.formatWaitingCount(-1), null);
@@ -114,8 +115,7 @@ test('02A-02 (§10 ativo sem fila): experiências, entrada e ações continuam d
   assert.equal(logo.type, 'Image');
   assert.equal(logo.props.resizeMode, 'contain');
   assert.equal(logo.props.accessibilityLabel, 'ArenaGO');
-  assert.ok(h.exact('3'));
-  assert.equal(h.exact('3').props.accessibilityLabel, '3 experiências');
+  assert.ok(h.exact('3 experiências no catálogo'));
   for (const name of ['Street Fighter', 'PS5 VR', 'Simulador de corrida']) assert.ok(h.exact(name), name);
   // Ordem preservada (a do servidor).
   const order = h.texts.filter((t) => ['Street Fighter', 'PS5 VR', 'Simulador de corrida'].includes(t));
@@ -135,7 +135,7 @@ test('02A-03 (§10 aguardando): card da fila com a posição do servidor em dest
   assert.ok(card);
   assert.ok(h.exact('NA FILA') && h.exact('Você está na fila'));
   assert.ok(h.texts.filter((t) => t === 'Street Fighter').length >= 1, 'nome da experiência');
-  assert.ok(h.has('Posição 1º'), 'rótulo e ordinal continuam compondo a posição oficial');
+  assert.ok(h.has('Sua posição 1º'), 'rótulo e ordinal continuam compondo a posição oficial');
   const panel = h.byTestID('arena-queue-position');
   assert.equal(panel.props.accessibilityLabel, 'Posição na fila: 1º');
   const number = h.exact('1º');
@@ -146,17 +146,18 @@ test('02A-03 (§10 aguardando): card da fila com a posição do servidor em dest
     .map((n) => flatStyle(n.props.style).fontSize).filter((size) => typeof size === 'number');
   assert.ok(others.every((size) => size < style.fontSize), 'nenhum outro texto com tipografia maior');
   assert.ok(h.has('Sua posição e chamada são atualizadas automaticamente.'));
-  assert.ok(h.icons().includes('queue') && h.icons().includes('refresh'));
+  assert.ok(h.icons().includes('refresh'));
+  assert.ok(h.exact('Você é o próximo da fila.'));
   // A experiência da entrada atual é marcada e ninguém pode entrar em outra fila.
   assert.ok(h.exact('SUA FILA'));
   assert.equal(h.buttons('Entrar na fila').length, 0);
 });
 
 test('02A-04 (§10 posição alterada): a nova posição recebida é apresentada', () => {
-  assert.ok(render(arena({ currentQueueEntry: waitingEntry(3) })).has('Posição 3º'));
+  assert.ok(render(arena({ currentQueueEntry: waitingEntry(3) })).has('Sua posição 3º'));
   const after = render(arena({ currentQueueEntry: waitingEntry(2) }));
-  assert.ok(after.has('Posição 2º'));
-  assert.equal(after.has('Posição 3º'), false);
+  assert.ok(after.has('Sua posição 2º'));
+  assert.equal(after.has('Sua posição 3º'), false);
 });
 
 test('02A-05 (§10 chamado): estado de espera substituído pela chamada, sem posição', () => {
@@ -170,8 +171,8 @@ test('02A-05 (§10 chamado): estado de espera substituído pela chamada, sem pos
   assert.ok(h.exact('CHAMADO'));
   assert.equal(h.exact('SUA FILA'), undefined);
   assert.ok(h.icons().includes('bell') && h.icons().includes('location'));
-  assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).borderColor, '#742DE8');
-  assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).backgroundColor, '#191326');
+  assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).borderColor, createParticipantThemeStub().colors.border.glass);
+  assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).backgroundColor, '#241632');
   assert.equal(h.byTestID('arena-queue-position'), undefined);
   assert.equal(h.texts.some((t) => /Posição|NA FILA|Você está na fila/.test(t)), false);
   assert.ok(h.byTestID('arena-queue-station'));
@@ -182,7 +183,7 @@ test('02A-06 (§10 abertas e encerradas): indicadores coerentes com o servidor',
   const h = render(arena());
   const card = (id) => nodes(h.byTestID(`arena-experience-${id}`)).filter((n) => n.type === 'Text').map(textOf);
   assert.ok(card(EXP_A).includes('ABERTA') && !card(EXP_A).includes('Recebendo entradas') && card(EXP_A).includes('1 pessoa aguardando'));
-  assert.ok(card(EXP_B).includes('0 pessoas aguardando'));
+  assert.ok(card(EXP_B).includes('Fila vazia'));
   assert.ok(card(EXP_C).includes('ENCERRADA') && card(EXP_C).includes('Entrada na fila encerrada') && card(EXP_C).includes('2 pessoas aguardando'));
   assert.equal(nodes(h.byTestID(`arena-experience-${EXP_C}`)).some((n) => n.props?.title === 'Entrar na fila'), false);
   // Entradas globalmente encerradas: nenhuma experiência aparece como aberta.
@@ -197,9 +198,9 @@ test('02A-07 (§10 conexão instável): a posição exibida é identificada como
   const h = render(arena({ currentQueueEntry: waitingEntry(4) }), { syncStale: true });
   assert.ok(h.has('Conexão instável. Exibindo as últimas informações confirmadas.'));
   assert.ok(h.has('Última posição confirmada 4º'));
-  assert.equal(h.has('Posição 4º'), false, 'posição antiga não parece recém-confirmada');
+  assert.equal(h.has('Sua posição 4º'), false, 'posição antiga não parece recém-confirmada');
   assert.equal(h.byTestID('arena-queue-position').props.accessibilityLabel, 'Última posição confirmada na fila: 4º');
-  assert.ok(h.has('Exibindo as últimas informações confirmadas; reconectando automaticamente'));
+  assert.ok(h.has('Aguarde a chamada da equipe enquanto reconectamos.'));
   assert.equal(h.has('atualizadas automaticamente a cada 5 segundos'), false);
 });
 
@@ -216,7 +217,7 @@ test('02A-08 (§10 tentativa pendente): recuperação preservada e ações bloqu
 });
 
 test('02A-09 (§10 atualização manual e saída): ações ligadas aos mesmos handlers', async () => {
-  const h = render(arena({ currentQueueEntry: waitingEntry(1) }));
+  const h = render(arena({ currentQueueEntry: waitingEntry(1) }), { focused: true });
   assert.equal(h.button('Atualizar situação da participação'), undefined);
   assert.equal(h.button('Atualizar fila e experiências'), undefined);
   const failed = render(arena(), { syncStale: true });
@@ -225,8 +226,9 @@ test('02A-09 (§10 atualização manual e saída): ações ligadas aos mesmos ha
   const leave = h.button('Sair da Arena');
   assert.equal(leave.props.disabled, false);
   leave.props.onPress();
-  assert.equal(h.calls.alerts.length, 1);
-  assert.equal(h.calls.alerts[0][0], 'Deseja sair da Arena?');
+  assert.equal(h.calls.alerts.length, 0);
+  assert.ok(h.finishChoice(), 'abre uma escolha antes de executar a finalização');
+  assert.equal(h.calls.participation, 0);
 });
 
 test('02A-10 (§10 nome longo e posição extensa): posição e nomes completos sem truncamento', () => {
@@ -284,10 +286,10 @@ test('02A-R01 visual: posição usa Texts irmãos com métricas independentes pa
     const children = line.props.children.filter(Boolean);
     assert.equal(children.length, 2);
     assert.ok(children.every(child => child.type === 'Text'));
-    assert.equal(textOf(children[0]), 'Posição ');
+    assert.equal(textOf(children[0]), 'Sua posição ');
     assert.equal(textOf(children[1]), `${position}º`);
     assert.ok(children.every(child => child.props.numberOfLines === undefined));
-    assert.equal(flatStyle(children[1].props.style).lineHeight, 36, 'altura de linha da posição aprovada');
+    assert.ok(flatStyle(children[1].props.style).fontSize >= 60, 'a posição domina a hierarquia');
     assert.equal(h.byTestID('arena-queue-position').props.accessibilityLabel, `Posição na fila: ${position}º`);
   }
 });
@@ -297,7 +299,8 @@ test('02A-R01 visual: superfícies violeta, ícones de jogo/fila e rolagem limit
   assert.equal(flatStyle(h.byTestID('arena-queue-entry-card').props.style).backgroundColor, '#191326');
   assert.equal(flatStyle(h.byTestID('arena-queue-position').props.style).backgroundColor, '#241632');
   const queue = nodes(h.byTestID('arena-queue-entry-card'));
-  assert.equal(queue.filter(n => n.props?.iconName === 'queue').length, 1, 'sem ícone duplicado no canto');
+  assert.equal(queue.filter(n => n.props?.iconName === 'queue').length, 0, 'card refinado não repete o ícone de fila');
+  assert.equal(queue.filter(n => n.props?.iconName === 'gamepad').length, 1, 'experiência mantém um único ícone de jogo');
   assert.ok(h.icons().includes('gamepad'));
   assert.equal(h.icons().includes('flag'), false);
   const scroll = h.all.find(n => n.type === 'ScrollView');

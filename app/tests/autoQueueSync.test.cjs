@@ -531,7 +531,7 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
     'deve exibir a nota de atualização automática a cada 5 segundos'
   );
   assert.ok(
-    nodes(tree).some(n => n.props?.testID === 'arena-position-text' && textOf(n) === 'Posição 3º'),
+    nodes(tree).some(n => n.props?.testID === 'arena-position-text' && textOf(n) === 'Sua posição 3º'),
     'deve exibir a posição do participante na fila interna'
   );
 });
@@ -772,19 +772,16 @@ test('RealArenaScreen (Cenário 2): atualização manual não sobrepõe com poll
       experiences: [],
       currentQueueEntry: { id: 'e1', status: 'waiting', position: 1, stationLabel: null },
       pendingIntent: null,
+      recentResults: [],
     };
 
-    const screen = loadModule('screens/arena/RealArenaScreen.js', (name) => {
+    const loaded = loadModule('screens/arena/RealArenaScreen.js', (name) => {
       if (name === 'react') {
         return {
           useRef: (val) => ({ current: val }),
           useEffect: (effect) => effect(),
           useMemo: (f) => f(),
-          useCallback: (fn) => {
-            if (!capturedRefresh) capturedRefresh = fn;
-            else if (!capturedSyncSilent) capturedSyncSilent = fn;
-            return fn;
-          },
+          useCallback: (fn) => fn,
           useState: (init) => [init, () => {}],
         };
       }
@@ -829,9 +826,12 @@ test('RealArenaScreen (Cenário 2): atualização manual não sobrepõe com poll
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
       return require(name);
-    }).exports.default;
+    }, ['refresh', 'syncSilent']);
 
-    screen({ participation: { id: 'p1', eventId: 'e1' }, refreshParticipation: async () => {} });
+    loaded.exports.default({ participation: { id: 'p1', eventId: 'e1' }, refreshParticipation: async () => {} });
+    ({ refresh: capturedRefresh, syncSilent: capturedSyncSilent } = loaded.context.__capture);
+    assert.equal(typeof capturedRefresh, 'function');
+    assert.equal(typeof capturedSyncSilent, 'function');
 
     // Ativa o foco da tela (dispara leitura inicial via refresh)
     focusCallback();
@@ -1125,6 +1125,7 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
     };
 
     const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
+      if (name === '../../theme') return createParticipantThemeStub();
       if (name === 'react') {
         return {
           useContext: () => ({
@@ -1463,6 +1464,7 @@ test('HomeFlowScreen: ExternalQueueScreen suspende polling ao perder foco e reto
     };
 
     const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
+      if (name === '../../theme') return createParticipantThemeStub();
       if (name === 'react') {
         return {
           useContext: () => ({
@@ -1747,6 +1749,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
     let capturedRefresh;
 
     const waitingState = {
+      recentResults: [],
       acceptingNewQueueEntries: true,
       experiences: [],
       currentQueueEntry: {
@@ -1762,6 +1765,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
     };
 
     const calledState = {
+      recentResults: [],
       acceptingNewQueueEntries: true,
       experiences: [],
       currentQueueEntry: {
@@ -1788,7 +1792,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
       getSessionEpoch: () => 1,
     };
 
-    const screen = loadModule('screens/arena/RealArenaScreen.js', (name) => {
+    const loaded = loadModule('screens/arena/RealArenaScreen.js', (name) => {
       if (name === 'react') {
         return {
           useRef(initial) {
@@ -1798,10 +1802,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
           },
           useEffect: (effect) => effect(),
           useMemo: (f) => f(),
-          useCallback: (fn) => {
-            if (!capturedRefresh) capturedRefresh = fn;
-            return fn;
-          },
+          useCallback: (fn) => fn,
           useState(initial) {
             const idx = hookCursor.state++;
             if (idx >= states.length) states.push(initial);
@@ -1846,10 +1847,12 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
         return { createQueueAlertManager, sharedCallAlertMemory: createCallAlertMemory() };
       }
       return require(name);
-    }).exports.default;
+    }, ['refresh']);
 
     // 1. Inicia com participante em waiting (primeira consulta da tela)
-    screen({ participation: { id: 'part-manual', eventId: 'ev-manual' }, refreshParticipation: async () => {} });
+    loaded.exports.default({ participation: { id: 'part-manual', eventId: 'ev-manual' }, refreshParticipation: async () => {} });
+    capturedRefresh = loaded.context.__capture.refresh;
+    assert.equal(typeof capturedRefresh, 'function');
     focusCallback();
     await new Promise((r) => setTimeout(r, 10));
 
@@ -2059,12 +2062,13 @@ const auditWaiting = (id = auditIds.entry) => ({ id, experienceId: auditIds.expe
 const auditCalled = (session = auditIds.call, entry = auditIds.entry) => ({ ...auditWaiting(entry),
   status: 'called', position: null, stationLabel: 'Estação 1', serviceSessionId: session });
 
-function createArenaAuditRig({ initialRead } = {}) {
+function createArenaAuditRig({ initialRead, initialState = auditArena() } = {}) {
   const hooks = [], effects = [], listeners = new Set(), timers = new Map(), alerts = [];
   let cursor = 0, tree, focusCallback, focusCleanup, lastFocusCallback, focused = true;
   let destroyed = false, writesAfterUnmount = 0, timerId = 0, epoch = 1;
-  let response = auditArena(), read = initialRead || (() => Promise.resolve(response));
+  let response = initialState, read = initialRead || (() => Promise.resolve(response));
   let join = () => Promise.resolve({ kind: 'confirmed', state: response });
+  let withdraw = () => Promise.resolve({ kind: 'withdrawn', state: response });
   let finish = () => Promise.resolve();
   let vibrations = 0, refreshes = 0, reads = 0;
   const auth = { isAuthenticated: true, user: { id: auditIds.user }, httpClient: {}, getSessionEpoch: () => epoch };
@@ -2106,7 +2110,7 @@ function createArenaAuditRig({ initialRead } = {}) {
     if (name === '@react-navigation/native') return { useFocusEffect: cb => { focusCallback = cb; } };
     if (name === 'react-native') return {
       AppState: nativeState, Vibration: { vibrate: () => vibrations++ },
-      ActivityIndicator: 'ActivityIndicator', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+      ActivityIndicator: 'ActivityIndicator', Modal: 'Modal', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
       StyleSheet: { create: value => value }, Alert: { alert: (...args) => alerts.push(args) },
     };
     if (name === 'expo-crypto') return { randomUUID: () => auditIds.experience };
@@ -2115,7 +2119,10 @@ function createArenaAuditRig({ initialRead } = {}) {
     if (name === '../../theme') return createParticipantThemeStub();
     if (name === '../../context/AuthContext') return { useAuth: () => auth };
     if (name === '../../services/arenaQueueService') return {
-      createArenaQueueCoordinator: () => ({ read: () => { reads++; return read(); }, join: (...args) => join(...args) }),
+      createArenaQueueCoordinator: () => ({
+        read: () => { reads++; return read(); },
+        join: (...args) => join(...args), withdraw: (...args) => withdraw(...args),
+      }),
       describeArenaError: error => error.message,
     };
     if (name === '../../services/arenaQueueIntentStorage') return { defaultArenaQueueIntentStorage: {} };
@@ -2123,7 +2130,9 @@ function createArenaAuditRig({ initialRead } = {}) {
       createParticipationActionCoordinator: () => ({ finish: (...args) => finish(...args) }),
       describeParticipationActionError: error => error.message,
     };
-    if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
+    if (name === '../../services/participationHistoryService') return {
+      fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null,
+    };
     if (name === '../../services/queueAlertService') return { createQueueAlertManager, sharedCallAlertMemory: createCallAlertMemory() };
     return require(name);
   });
@@ -2148,20 +2157,21 @@ function createArenaAuditRig({ initialRead } = {}) {
     }
     return tree;
   };
-  const button = title => nodes(tree).find(n => n.props?.title === title);
+  const button = (title, root = tree) => nodes(root).find(n => n.props?.title === title);
   const flush = async () => { await new Promise(resolve => setImmediate(resolve)); render(); };
   render();
   return {
-    render, flush, button,
+    render, flush, button, modal: () => nodes(tree).find(n => n.type === 'Modal'),
     text: () => textOf(tree),
     tick: () => { for (const fn of [...timers.values()]) fn(); },
     response: value => { response = value; },
     read: fn => { read = fn; }, join: fn => { join = fn; }, finish: fn => { finish = fn; },
+    withdraw: fn => { withdraw = fn; },
     blur: () => { focused = false; focusCleanup?.(); focusCleanup = null; },
     focus: () => { focused = true; focusCleanup = focusCallback(); },
     appState: next => { nativeState.currentState = next; for (const fn of [...listeners]) fn(next); },
     session: () => { epoch++; render(); },
-    confirmFinish: () => alerts.at(-1)[2][1].onPress(),
+    confirmFinish: () => { render(); return button('Sair da Arena', nodes(tree).find(n => n.type === 'Modal')).props.onPress(); },
     unmount: () => {
       focusCleanup?.();
       hooks.forEach(hook => hook.cleanup?.());
@@ -2172,6 +2182,120 @@ function createArenaAuditRig({ initialRead } = {}) {
     get listeners() { return listeners.size; }, get timers() { return timers.size; },
   };
 }
+
+const auditResult = (queueEntryId, kind = 'completed', requeuedEntryId = null) => ({
+  queueEntryId, experienceId: auditIds.experience, experienceName: 'VR oficial', kind,
+  stationLabel: kind === 'completed' ? 'Estação oficial 2' : null, requeuedEntryId,
+});
+
+test('REF01 resultados oficiais entre leituras usam cores, estação, fila de avisos e deduplicação', async () => {
+  const old = auditResult(auditIds.history), completed = auditResult(auditIds.entry), removed = auditResult(auditIds.nextEntry, 'staff_removed');
+  const snapshot = { ...auditArena(), recentResults: [old, completed, removed] };
+  const h = createArenaAuditRig({ initialState: { ...auditArena(), recentResults: [old] } });
+  try {
+    await h.flush(); assert.equal(h.modal(), undefined);
+    h.response(snapshot); h.tick(); await h.flush();
+    assert.match(textOf(h.modal()), /Experiência concluída!.*VR oficial.*Estação oficial 2/);
+    assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'check' && n.props?.color === '#00E676'));
+    h.blur(); await h.flush(); assert.equal(h.modal(), undefined);
+    h.focus(); await h.flush(); assert.ok(h.modal());
+    h.button('Continuar explorando', h.modal()).props.onPress(); await h.flush();
+    assert.match(textOf(h.modal()), /Você foi removido da fila.*equipe.*VR oficial/);
+    assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'door' && n.props?.color === '#E58A9D'));
+    h.button('Entendi', h.modal()).props.onPress(); h.tick(); await h.flush();
+    assert.equal(h.modal(), undefined);
+    h.tick(); await h.flush(); assert.equal(h.modal(), undefined);
+    h.response({ ...snapshot, recentResults: [...snapshot.recentResults, auditResult(auditIds.nextCall)] });
+    h.tick(); await h.flush(); assert.ok(h.modal(), 'nova ocorrência da mesma experiência continua notificável');
+    h.session(); await h.flush(); assert.equal(h.modal(), undefined);
+  } finally { h.unmount(); }
+  const reopened = createArenaAuditRig({ initialState: snapshot });
+  try { await reopened.flush(); assert.equal(reopened.modal(), undefined, 'reabrir a Arena estabelece nova referência'); }
+  finally { reopened.unmount(); }
+});
+
+test('REF01 ausência amarela só informa reentrada enquanto prova e fila vigente permanecem válidas', async () => {
+  const h = createArenaAuditRig({ initialState: { ...auditArena(), recentResults: [] } });
+  const absent = auditResult(auditIds.entry, 'absent', auditIds.nextEntry);
+  try {
+    await h.flush();
+    h.response({ ...auditArena(auditWaiting(auditIds.nextEntry)), recentResults: [absent] }); h.tick(); await h.flush();
+    assert.match(textOf(h.modal()), /Você perdeu sua vez!.*não compareceu.*VR oficial.*voltou ao fim da fila/);
+    assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'alert' && n.props?.color === '#FFB800'));
+    h.read(async () => { throw new Error('offline'); }); h.tick(); await h.flush();
+    assert.match(textOf(h.modal()), /Você perdeu sua vez!/); assert.doesNotMatch(textOf(h.modal()), /fim da fila/);
+    h.read(async () => ({ ...auditArena(auditCalled(auditIds.nextCall, auditIds.nextEntry)),
+      recentResults: [{ ...absent, requeuedEntryId: null }] }));
+    h.tick(); await h.flush(); assert.doesNotMatch(textOf(h.modal()), /fim da fila/);
+    h.button('Entendi', h.modal()).props.onPress(); h.tick(); await h.flush(); assert.equal(h.modal(), undefined);
+  } finally { h.unmount(); }
+});
+
+test('REFINAMENTO-01.R1: transições da fila não inventam conclusão, ausência, remoção ou reentrada', async () => {
+  const h = createArenaAuditRig({ initialState: auditArena(auditCalled()) });
+  try {
+    await h.flush();
+    assert.equal(h.modal(), undefined);
+    h.response(auditArena()); h.tick(); await h.flush();
+    assert.equal(h.modal(), undefined);
+    assert.equal(h.button('Entrar na fila').props.disabled, false);
+    assert.doesNotMatch(h.text(), /Experiência concluída!|Você perdeu sua vez!|Você foi removido|voltou ao fim da fila/);
+    h.response(auditArena(auditWaiting(auditIds.nextEntry))); h.tick(); await h.flush();
+    assert.equal(h.modal(), undefined);
+    assert.match(h.text(), /Sua posição 2º/);
+    assert.doesNotMatch(h.text(), /Experiência concluída!|Você perdeu sua vez!|Você foi removido|voltou ao fim da fila/);
+  } finally { h.unmount(); }
+});
+
+test('REFINAMENTO-01: saída da Arena usa modal e invalida confirmação cancelada ou sem foco', async () => {
+  const h = createArenaAuditRig();
+  let finishes = 0;
+  h.finish(async () => { finishes++; });
+  try {
+    await h.flush();
+    h.button('Sair da Arena').props.onPress(); await h.flush();
+    assert.ok(h.modal());
+    assert.equal(finishes, 0);
+    const canceled = h.button('Sair da Arena', h.modal()).props.onPress;
+    h.button('Continuar na Arena', h.modal()).props.onPress(); await h.flush();
+    await canceled();
+    assert.equal(h.modal(), undefined); assert.equal(finishes, 0);
+    h.button('Sair da Arena').props.onPress(); await h.flush();
+    const obsolete = h.button('Sair da Arena', h.modal()).props.onPress;
+    h.blur(); h.focus(); await h.flush();
+    await obsolete();
+    assert.equal(h.modal(), undefined); assert.equal(finishes, 0);
+    h.button('Sair da Arena').props.onPress(); await h.flush();
+    await h.confirmFinish(); await h.flush();
+    assert.equal(finishes, 1);
+  } finally { h.unmount(); }
+});
+
+test('REFINAMENTO-01: saída pede confirmação e descarta a escolha quando chega uma chamada', async () => {
+  const h = createArenaAuditRig({ initialState: auditArena(auditWaiting()) });
+  const targets = [];
+  h.withdraw(async (_context, id) => { targets.push(id); return { kind: 'withdrawn', state: auditArena() }; });
+  try {
+    await h.flush();
+    h.button('Sair desta fila').props.onPress();
+    await h.flush();
+    assert.ok(h.modal());
+    assert.deepEqual(targets, []);
+
+    h.response(auditArena(auditCalled()));
+    h.tick();
+    await h.flush();
+    assert.equal(h.modal(), undefined);
+    h.button('Sair desta fila').props.onPress();
+    await h.flush();
+    assert.match(textOf(h.modal()), /foi chamado para uma estação/);
+    h.button('Desistir da chamada', h.modal()).props.onPress();
+    await h.flush();
+    assert.deepEqual(targets, [auditIds.entry]);
+  } finally {
+    h.unmount();
+  }
+});
 
 for (const outcome of ['resolve', 'reject']) {
   for (const returnBeforeSettlement of [false, true]) {
@@ -2194,13 +2318,13 @@ for (const outcome of ['resolve', 'reject']) {
         assert.equal(h.button('Sair da Arena').props.disabled, false);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
         // Resultado da geração antiga é descartado; uma leitura atual reconcilia a tela.
-        if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
+        if (outcome === 'resolve') assert.match(h.text(), /Sua posição 2º/);
         else assert.equal(h.button('Entrar na fila').props.disabled, false);
         assert.equal(h.timers, 1);
         const readsBeforeTick = h.reads;
         h.tick(); await h.flush();
         assert.equal(h.reads, readsBeforeTick + 1, 'polling retoma após a operação antiga');
-        if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
+        if (outcome === 'resolve') assert.match(h.text(), /Sua posição 2º/);
         else assert.equal(h.button('Entrar na fila').props.disabled, false);
       } finally { h.unmount(); }
     });
@@ -2316,7 +2440,7 @@ test('auditoria P2: suspensão em outra aba suprime chamada antiga ao retornar �
     assert.match(h.text(), /Dirija-se à estação/);
     // Ausência pode recolocar em nova entrada waiting; uma chamada posterior deve vibrar.
     h.response(auditArena(auditWaiting(auditIds.nextEntry))); h.tick(); await h.flush();
-    assert.match(h.text(), /Posição 2º/);
+    assert.match(h.text(), /Sua posição 2º/);
     h.response(auditArena(auditCalled(auditIds.nextCall, auditIds.nextEntry))); h.tick(); await h.flush();
     h.tick(); await h.flush();
     assert.equal(h.vibrations, 1);
@@ -2349,7 +2473,7 @@ test('auditoria P2: recuperação automática limpa erro inicial de leitura', as
     assert.equal(h.button('Entrar na fila'), undefined);
     h.read(() => Promise.resolve(auditArena(auditWaiting()))); h.tick(); await h.flush();
     assert.doesNotMatch(h.text(), /consulta indisponível/);
-    assert.match(h.text(), /Posição 2º/);
+    assert.match(h.text(), /Sua posição 2º/);
   } finally { h.unmount(); }
 });
 

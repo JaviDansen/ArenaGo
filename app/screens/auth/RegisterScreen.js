@@ -2,7 +2,6 @@ import participantColors from '../../theme/participantColors';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -194,203 +193,196 @@ export default function RegisterScreen({ navigation, auth: propAuth }) {
         testID="register-header"
       />
 
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Cabeçalho textual compacto e hierarquizado */}
-          <View style={styles.heroHeader}>
-            <Text style={styles.kicker}>CRIAR CONTA</Text>
-            <Text style={styles.title}>Comece sua jornada.</Text>
-            <Text style={styles.subtitle}>
-              Preencha suas informações básicas. Seu perfil de jogador será configurado na próxima etapa.
+        {/* Cabeçalho textual compacto e hierarquizado */}
+        <View style={styles.heroHeader}>
+          <Text style={styles.kicker}>CRIAR CONTA</Text>
+          <Text style={styles.title}>Comece sua jornada.</Text>
+          <Text style={styles.subtitle}>
+            Preencha suas informações básicas. Seu perfil de jogador será configurado na próxima etapa.
+          </Text>
+        </View>
+
+        {/* Superfície de formulário com contraste refinado sobre os inputs */}
+        <View style={styles.formSurface}>
+            {timeoutNotice ? (
+              <Card palette={participantColors}
+                variant="default"
+                padding={spacing.md}
+                style={styles.timeoutCard}
+                testID="register-timeout-notice"
+              >
+                <Text style={styles.timeoutTitle}>Resultado do cadastro não confirmado</Text>
+                <Text style={styles.timeoutText}>{timeoutNotice}</Text>
+                <Button palette={participantColors}
+                  title="Verificar fazendo Login"
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  onPress={() => navigation.navigate('Login', { email: email.trim() })}
+                  accessibilityLabel="Verificar fazendo Login"
+                  style={styles.timeoutButton}
+                  testID="register-timeout-login-button"
+                />
+              </Card>
+            ) : null}
+
+            {formError ? (
+              <Card palette={participantColors}
+                variant="default"
+                padding={spacing.md}
+                style={styles.formErrorCard}
+                testID="register-form-error"
+              >
+                <Text style={styles.formErrorText} accessibilityRole="alert">
+                  {formError}
+                </Text>
+              </Card>
+            ) : null}
+
+            <InputField palette={participantColors}
+              label="Nome completo"
+              required
+              placeholder="Como quer ser chamado?"
+              value={name}
+              editable={!isSubmitting}
+              error={errors.name}
+              onChangeText={(text) => {
+                setName(text);
+                if (errors.name) {
+                  setErrors((prev) => ({ ...prev, name: null }));
+                }
+                if (formError) setFormError('');
+                if (timeoutNotice) setTimeoutNotice('');
+              }}
+              autoCapitalize="words"
+              autoCorrect={false}
+              containerStyle={styles.fieldContainer}
+              testID="register-name-input"
+            />
+
+            <InputField palette={participantColors}
+              label="E-mail"
+              required
+              placeholder="seu.email@exemplo.com"
+              value={email}
+              editable={!isSubmitting}
+              error={errors.email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (errors.email) {
+                  setErrors((prev) => ({ ...prev, email: null }));
+                }
+                if (formError) setFormError('');
+                if (timeoutNotice) setTimeoutNotice('');
+              }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              containerStyle={styles.fieldContainer}
+              testID="register-email-input"
+            />
+
+            <InputField palette={participantColors}
+              label="Senha"
+              required
+              placeholder="Crie uma senha de acesso"
+              value={password}
+              editable={!isSubmitting}
+              error={errors.password}
+              hint="Mínimo de 8 caracteres"
+              onChangeText={(text) => {
+                setPassword(text);
+                if (errors.password) {
+                  setErrors((prev) => ({ ...prev, password: null }));
+                }
+                if (formError) setFormError('');
+                if (timeoutNotice) setTimeoutNotice('');
+              }}
+              secureTextEntry={!showPassword}
+              rightIcon={passwordToggle}
+              containerStyle={styles.fieldContainer}
+              testID="register-password-input"
+            />
+
+            <InputField palette={participantColors}
+              label="Confirmar senha"
+              required
+              placeholder="Digite a mesma senha novamente"
+              value={confirmPassword}
+              editable={!isSubmitting}
+              error={errors.confirmPassword}
+              onChangeText={(text) => {
+                setConfirmPassword(text);
+                if (errors.confirmPassword) {
+                  setErrors((prev) => ({ ...prev, confirmPassword: null }));
+                }
+                if (formError) setFormError('');
+                if (timeoutNotice) setTimeoutNotice('');
+              }}
+              secureTextEntry={!showConfirmPassword}
+              rightIcon={confirmPasswordToggle}
+              containerStyle={styles.fieldContainer}
+              testID="register-confirm-password-input"
+            />
+
+            <Button palette={participantColors}
+              title={isSubmitting ? 'Criando sua conta...' : 'Criar minha conta'}
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={isSubmitting}
+              disabled={isSubmitting}
+              onPress={handleRegister}
+              accessibilityLabel="Criar minha conta"
+              style={styles.submitButton}
+              testID="register-submit-button"
+            />
+
+            <Text style={styles.stepFootnote}>
+              Ao criar sua conta, você seguirá para o questionário rápido de perfil de jogador.
             </Text>
           </View>
 
-          {/* Superfície de formulário com contraste refinado sobre os inputs */}
-          <View style={styles.formSurface}>
-              {timeoutNotice ? (
-                <Card palette={participantColors}
-                  variant="default"
-                  padding={spacing.md}
-                  style={styles.timeoutCard}
-                  testID="register-timeout-notice"
-                >
-                  <Text style={styles.timeoutTitle}>Resultado do cadastro não confirmado</Text>
-                  <Text style={styles.timeoutText}>{timeoutNotice}</Text>
-                  <Button palette={participantColors}
-                    title="Verificar fazendo Login"
-                    variant="secondary"
-                    size="md"
-                    fullWidth
-                    onPress={() => navigation.navigate('Login', { email: email.trim() })}
-                    accessibilityLabel="Verificar fazendo Login"
-                    style={styles.timeoutButton}
-                    testID="register-timeout-login-button"
-                  />
-                </Card>
-              ) : null}
-
-              {formError ? (
-                <Card palette={participantColors}
-                  variant="default"
-                  padding={spacing.md}
-                  style={styles.formErrorCard}
-                  testID="register-form-error"
-                >
-                  <Text style={styles.formErrorText} accessibilityRole="alert">
-                    {formError}
-                  </Text>
-                </Card>
-              ) : null}
-
-              <InputField palette={participantColors}
-                label="Nome completo"
-                required
-                placeholder="Como quer ser chamado?"
-                value={name}
-                editable={!isSubmitting}
-                error={errors.name}
-                onChangeText={(text) => {
-                  setName(text);
-                  if (errors.name) {
-                    setErrors((prev) => ({ ...prev, name: null }));
-                  }
-                  if (formError) setFormError('');
-                  if (timeoutNotice) setTimeoutNotice('');
-                }}
-                autoCapitalize="words"
-                autoCorrect={false}
-                containerStyle={styles.fieldContainer}
-                testID="register-name-input"
-              />
-
-              <InputField palette={participantColors}
-                label="E-mail"
-                required
-                placeholder="seu.email@exemplo.com"
-                value={email}
-                editable={!isSubmitting}
-                error={errors.email}
-                onChangeText={(text) => {
-                  setEmail(text);
-                  if (errors.email) {
-                    setErrors((prev) => ({ ...prev, email: null }));
-                  }
-                  if (formError) setFormError('');
-                  if (timeoutNotice) setTimeoutNotice('');
-                }}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                containerStyle={styles.fieldContainer}
-                testID="register-email-input"
-              />
-
-              <InputField palette={participantColors}
-                label="Senha"
-                required
-                placeholder="Crie uma senha de acesso"
-                value={password}
-                editable={!isSubmitting}
-                error={errors.password}
-                hint="Mínimo de 8 caracteres"
-                onChangeText={(text) => {
-                  setPassword(text);
-                  if (errors.password) {
-                    setErrors((prev) => ({ ...prev, password: null }));
-                  }
-                  if (formError) setFormError('');
-                  if (timeoutNotice) setTimeoutNotice('');
-                }}
-                secureTextEntry={!showPassword}
-                rightIcon={passwordToggle}
-                containerStyle={styles.fieldContainer}
-                testID="register-password-input"
-              />
-
-              <InputField palette={participantColors}
-                label="Confirmar senha"
-                required
-                placeholder="Digite a mesma senha novamente"
-                value={confirmPassword}
-                editable={!isSubmitting}
-                error={errors.confirmPassword}
-                onChangeText={(text) => {
-                  setConfirmPassword(text);
-                  if (errors.confirmPassword) {
-                    setErrors((prev) => ({ ...prev, confirmPassword: null }));
-                  }
-                  if (formError) setFormError('');
-                  if (timeoutNotice) setTimeoutNotice('');
-                }}
-                secureTextEntry={!showConfirmPassword}
-                rightIcon={confirmPasswordToggle}
-                containerStyle={styles.fieldContainer}
-                testID="register-confirm-password-input"
-              />
-
-              <Button palette={participantColors}
-                title={isSubmitting ? 'Criando sua conta...' : 'Criar minha conta'}
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={isSubmitting}
-                disabled={isSubmitting}
-                onPress={handleRegister}
-                accessibilityLabel="Criar minha conta"
-                style={styles.submitButton}
-                testID="register-submit-button"
-              />
-
-              <Text style={styles.stepFootnote}>
-                Ao criar sua conta, você seguirá para o questionário rápido de perfil de jogador.
-              </Text>
-            </View>
-
-          {/* Navegação cruzada para Login */}
-          <Pressable
-            style={({ pressed }) => [
-              styles.switchAuthContainer,
-              isSubmitting && styles.disabledControl,
-              pressed && !isSubmitting && styles.pressedControl,
-            ]}
-            onPress={() => navigation.navigate('Login')}
-            disabled={isSubmitting}
-            accessibilityRole="button"
-            accessibilityLabel="Já possui uma conta? Acesse aqui"
-            accessibilityState={{ disabled: isSubmitting }}
-            testID="register-switch-login-button"
-          >
-            <Text style={styles.switchAuthText}>Já possui uma conta? Acesse aqui</Text>
-          </Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        {/* Navegação cruzada para Login */}
+        <Pressable
+          style={({ pressed }) => [
+            styles.switchAuthContainer,
+            isSubmitting && styles.disabledControl,
+            pressed && !isSubmitting && styles.pressedControl,
+          ]}
+          onPress={() => navigation.navigate('Login')}
+          disabled={isSubmitting}
+          accessibilityRole="button"
+          accessibilityLabel="Já possui uma conta? Acesse aqui"
+          accessibilityState={{ disabled: isSubmitting }}
+          testID="register-switch-login-button"
+        >
+          <Text style={styles.switchAuthText}>Já possui uma conta? Acesse aqui</Text>
+        </Pressable>
+      </ScrollView>
     </AuthBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardView: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
   scrollView: {
     flex: 1,
     backgroundColor: 'transparent',
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
     paddingHorizontal: spacing.layout.screenPaddingHorizontal,
     paddingTop: spacing.xs,
-    paddingBottom: spacing.xxxl,
+    paddingBottom: spacing.xl,
   },
   heroHeader: {
     marginBottom: spacing.md,

@@ -85,7 +85,7 @@ function validateLaunch(env, args, stdinIsTTY, stdoutIsTTY) {
 
 function expectedMigrations(folder = path.resolve(__dirname, '../drizzle')) {
   const journal = JSON.parse(readFileSync(path.join(folder, 'meta/_journal.json'), 'utf8'));
-  const checkoutTags = [...EXPECTED_TAGS, '0010_admin_totp_enrollment', '0011_push_installations'];
+  const checkoutTags = [...EXPECTED_TAGS, '0010_admin_totp_enrollment', '0011_push_installations', '0012_queue_recent_results_index'];
   if (journal.version !== '7' || journal.dialect !== 'postgresql' || !Array.isArray(journal.entries)
       || journal.entries.length !== checkoutTags.length) throw new Error('Journal incompatível.');
   const migrations = journal.entries.map((entry, index) => {
@@ -100,6 +100,7 @@ function expectedMigrations(folder = path.resolve(__dirname, '../drizzle')) {
   ).digest('hex');
   if (migrations[9].when !== '1796385600000' || suffixHash(9) !== '3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f') throw new Error('Unapproved migration suffix.');
   if (migrations[10].when !== '1796385600001' || suffixHash(10) !== 'a20bb7716ffd27d96cd12078350adc219a0b1b0c5273763490c7da1046397790') throw new Error('Unapproved push migration suffix.');
+  if (migrations[11].when !== '1796385600002' || suffixHash(11) !== 'ba756acc766973c514e5aea61294f1a22cdd0db8c7c7aaea9ded8ab0a796fd60') throw new Error('Unapproved participant results index suffix.');
   return migrations.slice(0, EXPECTED_TAGS.length);
 }
 

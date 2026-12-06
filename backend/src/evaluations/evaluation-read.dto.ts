@@ -24,6 +24,7 @@ function decodeCursor(raw: string): HistoryCursor | undefined {
   } catch { /* Apenas cursor inválido; nenhum dado arbitrário é refletido no erro. */ }
 }
 export const historyQuery = z.object({
+  completedOnly: z.literal("true").transform(() => true).optional(),
   limit: z.string().regex(/^[1-9]\d?$/).transform(Number).pipe(z.number().max(50)).optional().default(20),
   cursor: z.string().transform((value, ctx) => {
     const decoded = decodeCursor(value);

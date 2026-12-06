@@ -1,5 +1,5 @@
 const { React, Renderer, createClock, loadWithClock } = require('./visualR01Harness.cjs');
-const { loadModule } = require('./questionnaireHarness.cjs');
+const { createParticipantThemeStub, loadModule } = require('./questionnaireHarness.cjs');
 const PARTICIPATION = '10000000-0000-4000-8000-000000000001';
 const EVENT = '20000000-0000-4000-8000-000000000001';
 const waiting = { id: PARTICIPATION, eventId: EVENT, source: 'server', status: 'waiting', externalQueue: { position: 7 } };
@@ -38,6 +38,7 @@ async function createExternalRig({ syncStale = false, clock = createClock(), htt
     if (name === '@react-navigation/native') return { useIsFocused: () => focused };
     if (name === 'expo-status-bar') return { StatusBar: () => null };
     if (name === '../../components/ui') return ui;
+    if (name === '../../theme') return createParticipantThemeStub();
     if (name === '../../context/ParticipationContext') return { ParticipationContext: contexts };
     if (name === '../../context/AuthContext') return { useAuth: () => auth };
     if (name === '../../services/participationActionService') return cancellationService ?? { createParticipationActionCoordinator: () => ({}) };

@@ -163,7 +163,7 @@ test('R1 editar apenas nota preserva comentário byte a byte e não envia campo 
   }), props: { route: { params: { participationId: PID } } } });
   try {
     await h.actAsync(flush); h.act(() => h.press('5 estrelas'));
-    await h.actAsync(() => h.press('Salvar avaliação'));
+    await h.actAsync(() => h.press('Salvar alterações'));
     assert.equal(JSON.stringify(patches[0]), '{"rating":5}');
     assert.equal(Object.hasOwn(patches[0], 'comment'), false);
   } finally { h.unmount(); }
@@ -176,7 +176,7 @@ test('R1 alterar apenas comentário preserva seu conteúdo e não envia nota nem
   }), props: { route: { params: { participationId: PID } } } });
   try {
     await h.actAsync(flush); input(h, 'evaluation-edit-comment', value);
-    await h.actAsync(() => h.press('Salvar avaliação'));
+    await h.actAsync(() => h.press('Salvar alterações'));
     assert.equal(patches[0].comment, value); assert.deepEqual(Object.keys(patches[0]), ['comment']);
   } finally { h.unmount(); }
 });
@@ -187,7 +187,7 @@ test('R1 ausência de alterações não reserva intenção nem faz PATCH', async
     get: async () => ({ evaluation }), patch: async () => { patches++; },
   }), participationActions: service, props: { route: { params: { participationId: PID } } } });
   try {
-    await h.actAsync(flush); await h.actAsync(() => h.press('Salvar avaliação'));
+    await h.actAsync(flush); await h.actAsync(() => h.press('Salvar alterações'));
     assert.equal(patches, 0); assert.equal(await service.defaultParticipationActionStorage.get(USER, 'evaluation-edit'), null);
     assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === 'Nenhuma alteração para salvar.'));
   } finally { h.unmount(); }

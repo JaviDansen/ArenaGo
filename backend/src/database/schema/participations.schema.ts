@@ -87,6 +87,9 @@ export const queueEntries = pgTable(
     unique("uq_queue_entries_experience_order").on(table.experienceId, table.queueOrder),
     uniqueIndex("uq_queue_entries_one_active_participation").on(table.participationId).where(sql`${table.status} IN ('waiting','called')`),
     index("ix_queue_entries_fifo").on(table.experienceId, table.queueOrder, table.id).where(sql`${table.status} = 'waiting'`),
+    // Bounded participant-result polling; active entries and voluntary exits are excluded.
+    index("ix_queue_entries_participation_closed").on(table.participationId, table.closedAt.desc().nullsFirst(), table.id.desc().nullsFirst())
+      .where(sql`${table.status} = 'closed' AND ${table.closeReason} IN ('completed','absent','staff_queue_removed')`),
     check("ck_queue_entries_status", sql`${table.status} IN ('waiting','called','closed')`),
     check("ck_queue_entries_order", sql`${table.queueOrder} > 0`),
     check("ck_queue_entries_closed", sql`(${table.status} = 'closed' AND ${table.closedAt} IS NOT NULL AND ${table.closeReason} IS NOT NULL) OR (${table.status} IN ('waiting','called') AND ${table.closedAt} IS NULL AND ${table.closeReason} IS NULL)`),

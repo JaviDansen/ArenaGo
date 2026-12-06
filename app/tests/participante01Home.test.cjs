@@ -4,7 +4,7 @@ const test = require('node:test');
 
 // Os módulos rodam em outro contexto vm; comparar pelo conteúdo.
 const same = (actual, expected, message) => assert.deepEqual(structuredClone(actual), expected, message);
-const { createHarness, loadModule, textOf } = require('./helpers/questionnaireHarness.cjs');
+const { createHarness, loadModule, nodes, textOf } = require('./helpers/questionnaireHarness.cjs');
 
 const eventTime = loadModule('utils/eventTime.js', require).exports;
 const overviewUtils = loadModule('utils/homeOverview.js', name =>
@@ -112,7 +112,7 @@ test('situação do evento deriva só da elegibilidade do servidor', () => {
 
 test('P01-01/02: histórico recente distingue conta sem histórico e com histórico', async () => {
   const empty = await overviewUtils.loadRecentParticipation({}, {
-    fetchHistory: async (_, options) => { same(options, { limit: 1 }); return { items: [], nextCursor: null }; },
+    fetchHistory: async (_, options) => { same(options, { limit: 1, completedOnly: true }); return { items: [], nextCursor: null }; },
   });
   assert.equal(empty, null);
   const item = historyItem();
@@ -426,14 +426,30 @@ test('R01-16: verificação em andamento não oferece CTA; histórico em atualiz
   assert.equal(h.navigationCalls.length, 0);
 });
 
-test('R01: Home usa ícones de linha (sem emojis) e rotula o horário como da participação', () => {
+test('R01: Evento recente mostra a data da participação entre nome e status, sem horário ou calendário', () => {
   const withHistory = renderHome({ status: 'history', recent: historyItem(),
     pending: { status: 'single', item: historyItem(), count: 1 }, retry() {} });
   const empty = renderHome({ status: 'empty', recent: null, pending: { status: 'none' }, retry() {} });
   for (const view of [withHistory, empty]) {
     assert.doesNotMatch(view.text(), /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}]/u);
   }
-  assert.match(withHistory.text(), /Sua entrada na Arena: 08\/11\/2026 às/);
+  const recentCard = withHistory.byTestId('home-recent-event-card');
+  const cardTexts = nodes(recentCard).filter(node => node.type === 'Text').map(textOf);
+  const cardText = cardTexts.join(' ');
+  assert.match(cardText, /Arena Games Festival/);
+  assert.match(cardText, /ENCERRADA/);
+  assert.equal(textOf(withHistory.byTestId('home-recent-participation-date')), '08/11/2026');
+  assert.ok(cardTexts.indexOf('Arena Games Festival') < cardTexts.indexOf('08/11/2026'));
+  assert.ok(cardTexts.indexOf('08/11/2026') < cardTexts.indexOf('ENCERRADA'));
+  assert.doesNotMatch(cardText, /Sua entrada na Arena|Seu ingresso|\d{2}:\d{2}/);
+  assert.equal(recentCard.props.accessibilityLabel, 'Arena Games Festival, 08/11/2026, Encerrada');
+  assert.ok(!nodes(recentCard).some(node => node.props?.iconName === 'calendar'
+    || (typeof node.type === 'function' && node.type.name === 'LineIcon' && node.props.name === 'calendar')));
+  assert.equal(withHistory.byTestId('home-recent-participation-time'), undefined);
+  assert.ok(withHistory.byTestId('home-see-all-events'));
+  assert.ok(withHistory.h.nodes.some(node => node.props?.iconName === 'gamepad'
+    || (typeof node.type === 'function' && node.type.name === 'LineIcon' && node.props.name === 'gamepad')));
+  assert.ok(nodes(recentCard).some(node => node.type === 'Text' && textOf(node) === '›'));
   const icons = empty.h.nodes.map(node => node.props?.iconName
     ?? (typeof node.type === 'function' && node.type.name === 'LineIcon' ? node.props.name : null)).filter(Boolean);
   for (const name of ['qr', 'gamepad', 'star']) assert.ok(icons.includes(name), `ícone ${name}`);

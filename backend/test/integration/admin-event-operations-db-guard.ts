@@ -80,7 +80,7 @@ async function query(client: PreflightClient, statement: string, phase: string) 
 export function checkoutMigrations(migrationsFolder = resolve(__dirname, "../../drizzle")) {
   try {
     const journal = JSON.parse(readFileSync(resolve(migrationsFolder, "meta/_journal.json"), "utf8"));
-    const checkoutTags = [...expectedTags, "0010_admin_totp_enrollment", "0011_push_installations"];
+    const checkoutTags = [...expectedTags, "0010_admin_totp_enrollment", "0011_push_installations", "0012_queue_recent_results_index"];
     if (journal.version !== "7" || journal.dialect !== "postgresql" || !Array.isArray(journal.entries) || journal.entries.length !== checkoutTags.length ||
         journal.entries.some((entry: { tag: string; idx: number; when: number }, idx: number) =>
           entry.tag !== checkoutTags[idx] || entry.idx !== idx || !Number.isSafeInteger(entry.when) ||
@@ -96,9 +96,10 @@ export function checkoutMigrations(migrationsFolder = resolve(__dirname, "../../
     if (migrations.length !== checkoutTags.length || migrations[9].folderMillis !== 1796385600000 || suffixHash(9) !== "3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f") throw new Error();
     // A campanha mantém o histórico físico exato 0001–0009; não aplica a 0010.
     if (migrations[10].folderMillis !== 1796385600001 || suffixHash(10) !== "a20bb7716ffd27d96cd12078350adc219a0b1b0c5273763490c7da1046397790") throw new Error();
+    if (migrations[11].folderMillis !== 1796385600002 || suffixHash(11) !== "ba756acc766973c514e5aea61294f1a22cdd0db8c7c7aaea9ded8ab0a796fd60") throw new Error();
     return migrations.slice(0, expectedTags.length);
   } catch {
-    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e os sufixos aprovados 0010–0011.");
+    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e os sufixos aprovados 0010–0012.");
   }
 }
 

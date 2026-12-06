@@ -56,6 +56,30 @@ test('leitura: chamada real informa estação e impede posição simulada', asyn
   assert.equal(parsed.stationLabel, 'Estação Real');
 });
 
+test('REF01 leitura de resultados preserva ocorrências/estação e valida a prova de reentrada', async () => {
+  const { fetchArenaState, parseRecentQueueResults } = await service;
+  const completed = { queueEntryId: key, experienceId, experienceName: 'VR oficial', kind: 'completed', stationLabel: 'Estação 2', requeuedEntryId: null };
+  const absent = { ...completed, queueEntryId: eventId, kind: 'absent', stationLabel: null, requeuedEntryId: entryId };
+  const client = { get: async path => path.endsWith('/queue')
+    ? { ...queue(waiting()), recentResults: [{ ...completed, actorUserId: userId }, absent] } : catalog() };
+  const result = await fetchArenaState(client, context);
+  assert.deepEqual(result.recentResults, [completed, absent]);
+  assert.equal(Object.hasOwn(result.recentResults[0], 'actorUserId'), false);
+  assert.equal(parseRecentQueueResults(undefined, null), null);
+  assert.throws(() => parseRecentQueueResults(null, null), /inválidos/);
+  assert.throws(() => parseRecentQueueResults([completed, completed], null), /inválidos/);
+  for (const item of [{ ...completed, kind: 'canceled' }, { ...completed, stationLabel: null },
+    { ...completed, stationLabel: ' ' }, { ...completed, queueEntryId: entryId },
+    { ...completed, kind: 'staff_removed' }, { ...completed, requeuedEntryId: entryId }]) {
+    assert.throws(() => parseRecentQueueResults([item], waiting()), /inválidos/);
+  }
+  for (const current of [null, { ...waiting(), experienceId: eventId }, { ...waiting(), status: 'called' }]) {
+    assert.throws(() => parseRecentQueueResults([absent], current), /inválidos/);
+  }
+  assert.throws(() => parseRecentQueueResults([absent, { ...absent, queueEntryId: key }], waiting()), /inválidos/);
+  assert.throws(() => parseRecentQueueResults(Array(21).fill(completed), null), /inválidos/);
+});
+
 test('rejeita estado malformado, não inventa posições ou experiências', async () => {
   const { parseArenaQueue, parseArenaExperiences } = await service;
   assert.throws(() => parseArenaQueue(queue({...waiting(), position:0}), participationId), /inválid/);

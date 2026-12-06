@@ -101,6 +101,29 @@ function optionalInstant(value, message) {
   return value;
 }
 
+/** Resultados oficiais, sem inferir causas a partir da entrada vigente. */
+export function parseRecentQueueResults(value, currentEntry) {
+  if (value === undefined) return null; // Compatibilidade com a API anterior à extensão.
+  if (!Array.isArray(value) || value.length > 20) throw invalid('O servidor retornou resultados da fila inválidos.');
+  const ids = new Set();
+  let hasRequeue = false;
+  return value.map(item => {
+    if (!isUuid(item?.queueEntryId) || ids.has(item.queueEntryId) || item.queueEntryId === currentEntry?.id
+      || !isUuid(item.experienceId) || typeof item.experienceName !== 'string' || !item.experienceName.trim()
+      || !['completed', 'absent', 'staff_removed'].includes(item.kind)
+      || (item.kind === 'completed' ? typeof item.stationLabel !== 'string' || !item.stationLabel.trim() : item.stationLabel !== null)
+      || (item.requeuedEntryId !== null && (hasRequeue || item.kind !== 'absent' || !isUuid(item.requeuedEntryId)
+        || currentEntry?.id !== item.requeuedEntryId || currentEntry.status !== 'waiting'
+        || currentEntry.experienceId !== item.experienceId))) {
+      throw invalid('O servidor retornou resultados da fila inválidos.');
+    }
+    ids.add(item.queueEntryId);
+    if (item.requeuedEntryId !== null) hasRequeue = true;
+    const { queueEntryId, experienceId, experienceName, kind, stationLabel, requeuedEntryId } = item;
+    return { queueEntryId, experienceId, experienceName, kind, stationLabel, requeuedEntryId };
+  });
+}
+
 /**
  * Catálogo e fila são lidos em paralelo, cada um com seu próprio instante oficial. `confirmedAt` é o
  * MAIS ANTIGO dos dois: só ele comprova a atualidade do conjunto exibido. Sem os dois instantes → null,
@@ -114,11 +137,12 @@ export async function fetchArenaState(client, { participationId, eventId }) {
   ]);
   const parsedCatalog = parseArenaExperiences(catalog, eventId);
   const currentQueueEntry = parseArenaQueue(queue, participationId);
+  const recentResults = parseRecentQueueResults(queue.recentResults, currentQueueEntry);
   const queueObservedAt = optionalInstant(queue.observedAt, 'O servidor retornou um estado de fila inválido.');
   const confirmedAt = parsedCatalog.observedAt && queueObservedAt
     ? (Date.parse(parsedCatalog.observedAt) <= Date.parse(queueObservedAt) ? parsedCatalog.observedAt : queueObservedAt)
     : null;
-  return { ...parsedCatalog, currentQueueEntry, confirmedAt };
+  return { ...parsedCatalog, currentQueueEntry, confirmedAt, recentResults };
 }
 
 export function describeArenaError(error) {

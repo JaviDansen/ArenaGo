@@ -7,7 +7,7 @@ const {
 test('auth and questionnaire screens use the intended shared and welcome backgrounds', () => {
   const screens = [
     ['screens/auth/WelcomeScreen.js', 'welcome-background', 'welcome-art.png'],
-    ['screens/auth/LoginScreen.js', 'login-background', 'shared-background.png'],
+    ['screens/auth/LoginScreen.js', 'login-background', 'welcome-art.png'],
     ['screens/auth/RegisterScreen.js', 'register-background', 'shared-background.png'],
     ['screens/auth/ForgotPasswordScreen.js', 'forgot-password-background', 'shared-background.png'],
     ['screens/profile/ProfileQuestionnaireScreen.js', 'questionnaire-background', 'shared-background.png'],
@@ -40,6 +40,42 @@ test('welcome presents the participant brand and preserves both entry actions', 
   h.act(() => h.press('Já possuo uma conta'));
   assert.deepEqual(h.navigationCalls.filter((call) => call.type === 'navigate').map((call) => call.name),
     ['Register', 'Login']);
+});
+
+test('login usa overlay leve e gradiente local, preservando teclado via insets nativos apenas no iOS', () => {
+  const login = createHarness('screens/auth/LoginScreen.js');
+  const overlay = login.nodes.find(node => node.props?.testID === 'login-background-overlay-top');
+  assert.equal(overlay.props.style[1].backgroundColor, '#000000');
+  assert.equal(overlay.props.style[1].opacity, 0.12);
+  assert.equal(overlay.props.pointerEvents, 'none');
+  const frame = login.nodes.find(node => node.props?.testID === 'login-background-artwork-frame');
+  assert.equal(frame.props.style.top, '34%');
+  assert.equal(frame.props.style.right, 0);
+  assert.equal(frame.props.style.height, '100%');
+  assert.equal(frame.props.style.maxWidth, 560);
+  const scrim = login.nodes.find(node => node.props?.testID === 'login-background-form-scrim');
+  assert.equal(scrim.props.pointerEvents, 'none');
+  const opacities = Array.from(scrim.props.children, band => band.props.style[1].opacity);
+  assert.equal(opacities[0], 0.38);
+  assert.equal(opacities.at(-1), 0);
+  assert.ok(opacities.every((opacity, index) => opacity >= 0 && opacity <= 0.38
+    && (index === 0 || opacity <= opacities[index - 1])));
+  const welcome = createHarness('screens/auth/WelcomeScreen.js');
+  assert.ok(!welcome.nodes.some(node => node.props?.testID === 'welcome-background-artwork-frame'
+    || node.props?.testID === 'welcome-background-form-scrim'));
+  assert.equal(welcome.nodes.find(node => node.props?.testID === 'welcome-background-overlay-top').props.style[1].opacity, 0);
+  const loginScroll = login.nodes.find(node => node.type === 'ScrollView');
+  assert.equal(loginScroll.props.contentContainerStyle.maxWidth, 480);
+  assert.equal(loginScroll.props.contentContainerStyle.alignSelf, 'center');
+  for (const screen of ['Login', 'Register']) {
+    for (const platform of ['ios', 'android', 'web']) {
+      const { nodes: rendered } = createHarness(`screens/auth/${screen}Screen.js`, { platform });
+      const scroll = rendered.find(node => node.type === 'ScrollView');
+      assert.equal(scroll.props.automaticallyAdjustKeyboardInsets, platform === 'ios');
+      assert.equal(scroll.props.keyboardShouldPersistTaps, 'handled');
+      assert.ok(!rendered.some(node => node.type === 'KeyboardAvoidingView'));
+    }
+  }
 });
 
 test('participant background stays visible through the bottom while welcome keeps its own shading', () => {

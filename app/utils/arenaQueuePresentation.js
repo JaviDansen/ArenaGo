@@ -5,9 +5,60 @@
 
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
-/** "0 pessoas aguardando", "1 pessoa aguardando", "2 pessoas aguardando". */
+/** Memória do episódio de Arena; a primeira leitura nunca notifica histórico anterior. */
+export function createArenaResultFeedback() {
+  let scope = null, initialized = false, seen = new Set(), unread = [];
+  const next = key => key === scope ? unread[0] ?? null : null;
+  return {
+    select(key) {
+      if (key === scope) return;
+      scope = key; initialized = false; seen = new Set(); unread = [];
+    },
+    observe(key, results) {
+      if (key !== scope) return null;
+      if (!Array.isArray(results)) return next(key);
+      const byId = new Map(results.map(item => [item.queueEntryId, item]));
+      unread = unread.map(item => item.kind === 'absent'
+        ? { ...item, requeuedEntryId: byId.get(item.queueEntryId)?.requeuedEntryId ?? null } : item);
+      for (const item of results) {
+        if (seen.has(item.queueEntryId)) continue;
+        seen.add(item.queueEntryId);
+        if (initialized) unread.push(item);
+      }
+      initialized = true;
+      return next(key);
+    },
+    next,
+    dismiss(key, id) {
+      if (key === scope && unread[0]?.queueEntryId === id) unread.shift();
+      return next(key);
+    },
+  };
+}
+
+export function describeArenaResult(result, currentEntry) {
+  if (result.kind === 'completed') return {
+    title: 'Experiência concluída!', message: `O atendimento da experiência ${result.experienceName} foi concluído.`,
+    detail: `Estação: ${result.stationLabel}`, action: 'Continuar explorando', icon: 'check',
+  };
+  if (result.kind === 'absent') return {
+    title: 'Você perdeu sua vez!', message: `Você não compareceu à chamada de ${result.experienceName}.`,
+    detail: result.requeuedEntryId && currentEntry?.id === result.requeuedEntryId
+      && currentEntry.status === 'waiting' && currentEntry.experienceId === result.experienceId
+      ? 'Você voltou ao fim da fila.' : null,
+    action: 'Entendi', icon: 'alert',
+  };
+  if (result.kind === 'staff_removed') return {
+    title: 'Você foi removido da fila', message: `A equipe do evento removeu você da fila de ${result.experienceName}.`,
+    action: 'Entendi', icon: 'door',
+  };
+  return null;
+}
+
+/** Contagem oficial de espera, sem indicar que há uma estação livre. */
 export function formatWaitingCount(count) {
   if (!isCount(count)) return null;
+  if (count === 0) return 'Fila vazia';
   return `${count} ${count === 1 ? 'pessoa' : 'pessoas'} aguardando`;
 }
 

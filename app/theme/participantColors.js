@@ -6,6 +6,8 @@ export const participantColors = {
   selected: '#241632',
   surface: '#161626',
   background: '#0B0B12',
+  destructive: '#E58A9D',
+  destructiveBorder: '#A84E66',
 };
 
 export default participantColors;

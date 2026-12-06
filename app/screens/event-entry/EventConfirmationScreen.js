@@ -9,7 +9,6 @@ import { ParticipationContext } from '../../context/ParticipationContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import {
   blockingAction, describeBlockingReasons, describeEventAvailability, describeQueueConfiguration,
-  describeScheduleNotice,
 } from '../../utils/eventEntryPresentation';
 import { describeEventSchedule, formatInstantParts } from '../../utils/eventTime';
 
@@ -50,8 +49,10 @@ export default function EventConfirmationScreen({ navigation, route }) {
   const showRecovery = Boolean(pendingIntent);
   const canChoose = Boolean(pendingIntent) && !pendingIntent.unreadable && !pendingIntent.confirmed;
   const blocked = Boolean(officialEligibility && !officialEligibility.eligible);
+  const admissionsClosed = blocked && officialEligibility.blockingReasons.includes('EVENT_REGISTRATION_CLOSED');
   const canConfirm = Boolean(officialEligibility?.eligible) && !busy && !recovering && !showRecovery
     && admission?.status !== 'complete';
+  const canSyncConfirmed = confirmed && !busy && !recovering && !showRecovery && admission.status !== 'complete';
   const intentEvent = !pendingIntent || pendingIntent.unreadable ? null
     : pendingIntent.sameEvent ? 'neste evento'
       : pendingIntent.eventName ? `no evento “${pendingIntent.eventName}”` : 'em outro evento';
@@ -64,7 +65,9 @@ export default function EventConfirmationScreen({ navigation, route }) {
     : revalidating ? { label: 'ATUALIZANDO SITUAÇÃO', variant: 'default' }
       : { label: 'SITUAÇÃO NÃO CONFIRMADA', variant: 'warning' };
   const queue = describeQueueConfiguration(event, officialEligibility);
-  const scheduleNotice = describeScheduleNotice(officialEligibility);
+  const scheduleNotice = admissionsClosed
+    ? 'Os horários abaixo são a programação original e não valem mais como prazo.'
+    : null;
   const action = blocked ? blockingAction(officialEligibility.blockingReasons) : null;
 
   function revalidate() {
@@ -92,7 +95,7 @@ export default function EventConfirmationScreen({ navigation, route }) {
   }, []);
 
   async function handleConfirmEntry() {
-    if (inFlight.current || !canConfirm || !isCurrentAdmission()) return;
+    if (inFlight.current || !(admissionsClosed ? canSyncConfirmed : canConfirm) || !isCurrentAdmission()) return;
     inFlight.current = true;
     try {
       // Após resultado incerto, confirm reutiliza a mesma intenção e chave salvas.
@@ -133,21 +136,22 @@ export default function EventConfirmationScreen({ navigation, route }) {
   const buttonTitle = busy ? 'Aguarde...' : confirmed ? 'Atualizar participação' : 'Confirmar entrada';
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.65} testID="event-confirmation-background">
+    <AuthBackground solid testID="event-confirmation-background">
       <StatusBar style="light" />
-      <ScreenHeader title="Confirmar entrada" onBack={() => navigation.goBack()} testID="event-confirmation-header" />
+      <ScreenHeader title={admissionsClosed ? 'Entradas encerradas' : 'Confirmar entrada'}
+        onBack={() => navigation.goBack()} testID="event-confirmation-header" />
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.heroSection}>
           <Text style={styles.eventName} numberOfLines={3} accessibilityRole="header">{event?.name}</Text>
-          <View style={styles.statusRow}>
+          {!admissionsClosed ? <View style={styles.statusRow}>
             <View accessible accessibilityLabel={`Situação do evento: ${availability.label}`} testID="event-confirmation-status">
               <Badge palette={participantColors} label={availability.label} variant={availability.variant}
                 size={availability.variant === 'success' ? 'sm' : 'md'} />
             </View>
-          </View>
+          </View> : null}
           {current && eligibilityStatus === 'error' ? (
             <Button palette={participantColors} title="Tentar novamente" variant="secondary" size="sm"
               accessibilityLabel="Tentar novamente atualizar a situação do evento"
@@ -156,7 +160,12 @@ export default function EventConfirmationScreen({ navigation, route }) {
           ) : null}
         </View>
 
-        {blocked ? (
+        {admissionsClosed ? (
+          <View style={styles.closedCard} accessibilityRole="alert" testID="event-confirmation-blocked">
+            <LineIcon name="door" color={colors.text.secondary} size={24} />
+            <Text style={styles.closedText}>Não é mais possível entrar neste evento.</Text>
+          </View>
+        ) : blocked ? (
           <View style={styles.blockedCard} accessibilityRole="alert" testID="event-confirmation-blocked">
             <Badge palette={participantColors} label="ENTRADA INDISPONÍVEL" variant="danger" />
             {describeBlockingReasons(officialEligibility.blockingReasons).map(text => (
@@ -237,54 +246,63 @@ export default function EventConfirmationScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {queue ? (
+        {queue && !admissionsClosed ? (
           <View style={styles.queueCard} testID="event-confirmation-queue-info">
             <LineIcon name={event.externalQueueEnabled ? 'queue' : 'door'} color={participantColors.accent} size={22} />
             <View style={styles.flexText}>
               <Text style={styles.queueTitle}>{event.externalQueueEnabled && officialEligibility?.eligible ? 'Entrada por fila' : queue.title}</Text>
               <Text style={styles.queueText}>{event.externalQueueEnabled && officialEligibility?.eligible
-                ? 'Ao confirmar, você entra na fila e aguarda a liberação da equipe do evento.' : queue.text}</Text>
+                ? 'Ao confirmar, você entra na fila e aguarda a liberação da equipe.' : queue.text}</Text>
             </View>
           </View>
         ) : null}
 
-        <Card palette={participantColors} variant="highlight" padding={spacing.md} style={styles.eventCard} testID="event-confirmation-card">
-          <Text style={styles.cardTitle}>Programação do evento</Text>
+        <Card palette={participantColors} variant="default" padding={spacing.md} style={[styles.eventCard, !admissionsClosed && styles.openSchedule]} testID="event-confirmation-card">
+          <Text style={styles.cardTitle}>{admissionsClosed ? 'Programação original' : 'Programação do evento'}</Text>
           {scheduleNotice ? (
-            <Text style={styles.scheduleNotice} testID="event-confirmation-schedule-notice">{scheduleNotice}</Text>
+            <Text style={styles.scheduleNotice} testID="event-confirmation-schedule-notice">
+              {scheduleNotice}
+            </Text>
           ) : null}
-          <Detail icon="calendar" label="Início do evento" value={startDisplay} />
-          <Detail icon="door" label="Encerramento das entradas" value={endDisplay} />
+          <Detail prominent={!admissionsClosed} icon="calendar" label="Início do evento" value={startDisplay} />
+          <Detail prominent={!admissionsClosed} divider icon="door" label="Encerramento das entradas" value={endDisplay} />
         </Card>
 
-        {message ? (
+        {message && (!admissionsClosed || uncertain || historical || confirmed) ? (
           <Text style={[styles.messageText, (uncertain || historical) && styles.warningText]} accessibilityRole="alert"
             testID="event-confirmation-message">
             {message}
           </Text>
         ) : null}
 
-        <Button palette={participantColors}
+        {admissionsClosed ? (
+          <>
+            {canSyncConfirmed ? <Button palette={participantColors} title="Atualizar participação" variant="secondary"
+              onPress={handleConfirmEntry} style={styles.confirmButton} /> : null}
+            <Button palette={participantColors} title="Voltar" variant="secondary" onPress={() => navigation.goBack()}
+              style={styles.confirmButton} testID="event-confirmation-closed-back" />
+          </>
+        ) : <Button palette={participantColors}
           title={buttonTitle}
           variant="primary"
           onPress={handleConfirmEntry}
           disabled={!canConfirm}
           style={styles.confirmButton}
           testID="event-confirmation-confirm-button"
-        />
+        />}
       </ScrollView>
     </AuthBackground>
   );
 }
 
-function Detail({ icon, label, value }) {
+function Detail({ icon, label, value, prominent, divider }) {
   if (!value) return null;
   return (
-    <View style={styles.detailRow} accessible accessibilityLabel={`${label}: ${value}`}>
+    <View style={[styles.detailRow, prominent && styles.openScheduleRow, divider && styles.scheduleDivider]} accessible accessibilityLabel={`${label}: ${value}`}>
       <LineIcon name={icon} color={participantColors.accent} size={20} style={styles.detailIcon} />
       <View style={styles.detailTextBlock}>
         <Text style={styles.detailLabel}>{label}</Text>
-        <Text style={styles.detailValue}>{value}</Text>
+        <Text style={[styles.detailValue, prominent && styles.openScheduleValue]}>{value}</Text>
       </View>
     </View>
   );
@@ -310,7 +328,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-start',
     gap: spacing.sm,
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
   },
   retryStatus: { marginTop: spacing.sm, alignSelf: 'flex-start' },
   choiceBox: {
@@ -330,7 +348,12 @@ const styles = StyleSheet.create({
   eventCard: {
     alignItems: 'stretch',
     marginTop: spacing.md,
+    borderColor: colors.border.subtle,
   },
+  openSchedule: { backgroundColor: participantColors.surface, padding: spacing.lg },
+  openScheduleRow: { paddingVertical: spacing.md },
+  openScheduleValue: { ...typography.titleSmall, color: colors.text.primary },
+  scheduleDivider: { borderTopWidth: 1, borderTopColor: colors.border.subtle, marginTop: spacing.xs },
   cardTitle: {
     ...typography.titleSmall,
     color: colors.text.primary,
@@ -338,16 +361,14 @@ const styles = StyleSheet.create({
   },
   scheduleNotice: {
     ...typography.bodySmall,
-    color: colors.semantic.warning,
+    color: colors.text.secondary,
     marginBottom: spacing.sm,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.subtle,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   detailIcon: {
     marginHorizontal: 2,
@@ -377,8 +398,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: participantColors.primary,
-    backgroundColor: participantColors.selected,
+    borderColor: colors.border.subtle,
+    backgroundColor: participantColors.surface,
   },
   queueTitle: {
     ...typography.titleSmall,
@@ -396,6 +417,17 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     padding: spacing.lg,
   },
+  closedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: participantColors.surface,
+    borderColor: colors.border.subtle,
+    borderWidth: 1,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+  },
+  closedText: { ...typography.bodyLarge, flex: 1, color: colors.text.primary },
   blockedText: {
     ...typography.body,
     color: '#FF9AAE',

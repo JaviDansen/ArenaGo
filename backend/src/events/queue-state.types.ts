@@ -19,6 +19,18 @@ export type CurrentParticipationQueueEntry =
       };
     });
 
+export interface RecentParticipationQueueResult {
+  /** Stable identity of the resolved occurrence, including removals before a call. */
+  queueEntryId: string;
+  experienceId: string;
+  experienceName: string;
+  kind: "completed" | "absent" | "staff_removed";
+  /** Only completion exposes its assigned station. */
+  stationLabel: string | null;
+  /** Receipt-proven successor, only while it is the current waiting entry. */
+  requeuedEntryId: string | null;
+}
+
 export type ParticipationQueueResult =
   | { kind: "access_denied" }
   | {
@@ -28,4 +40,5 @@ export type ParticipationQueueResult =
       observedAt: Date;
       /** Sem fila ou projeção após encerramento operacional efetivo; nunca replay histórico. */
       currentQueueEntry: CurrentParticipationQueueEntry | null;
+      recentResults: RecentParticipationQueueResult[];
     };

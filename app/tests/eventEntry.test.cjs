@@ -804,7 +804,7 @@ test('P01-19/20: informação da fila externa segue a configuração real do eve
   const context = { admission: official(), isCurrentAdmission: () => true };
   const withQueue = screenRig('screens/event-entry/EventConfirmationScreen.js', context, { event, eligibility: eligible });
   assert.match(withQueue.text(), /Entrada por fila/);
-  assert.match(withQueue.text(), /Ao confirmar, você entra na fila e aguarda a liberação da equipe do evento\./);
+  assert.match(withQueue.text(), /Ao confirmar, você entra na fila e aguarda a liberação da equipe\./);
   assert.doesNotMatch(withQueue.text(), /EVENTO ENCONTRADO|A confirmação será registrada no servidor do ArenaGo/);
   const direct = { ...event, externalQueueEnabled: false };
   const directRig = screenRig('screens/event-entry/EventConfirmationScreen.js',
@@ -902,9 +902,10 @@ function confirmationRig(admission, extra = {}, options = {}) {
 test('R01-09/10: parâmetros da rota não liberam o ingresso; só a elegibilidade oficial publicada', async () => {
   // Rota diz "elegível", mas o store revalidou e o evento fechou.
   const closed = confirmationRig(official({ eligible: false, blockingReasons: ['EVENT_REGISTRATION_CLOSED'] }));
-  assert.match(closed.rig.text(), /ENTRADAS ENCERRADAS/);
-  assert.equal(closed.rig.button('Confirmar entrada').props.disabled, true);
-  await closed.rig.button('Confirmar entrada').props.onPress?.();
+  assert.match(closed.rig.text(), /Entradas encerradas/);
+  assert.equal(closed.rig.findButton('Confirmar entrada'), undefined);
+  await closed.rig.card('event-confirmation-closed-back').props.onPress?.();
+  assert.ok(closed.rig.calls.some(call => call.back));
   assert.equal(closed.log.posts, 0);
   // Store sem elegibilidade confirmada (outra operação / sem consulta): nada é liberado.
   const unknown = confirmationRig({ status: 'ready', event, eligibilityStatus: 'none', eligibility: null });
@@ -1027,7 +1028,8 @@ test('R01-20: fila externa aparece também com evento indisponível, sem sugerir
   assert.match(directOpen.rig.text(), /Ao confirmar, sua entrada na Arena é liberada/);
 
   const queueClosed = confirmationRig(official({ eligible: false, blockingReasons: ['EVENT_REGISTRATION_CLOSED'] }));
-  assert.match(queueClosed.rig.text(), /Não é mais possível entrar na fila/);
+  assert.match(queueClosed.rig.text(), /Não é mais possível entrar neste evento/);
+  assert.equal(queueClosed.rig.card('event-confirmation-queue-info'), undefined);
 });
 
 test('R01-21: encerramento antecipado — horários aparecem como programação, nunca como prazo vigente', () => {
@@ -1041,7 +1043,8 @@ test('R01-21: encerramento antecipado — horários aparecem como programação,
   assert.doesNotMatch(text, /Entradas até/);
   // O estado oficial tem destaque próprio (situação + cartão de indisponibilidade).
   assert.ok(rig.card('event-confirmation-blocked'));
-  assert.match(rig.card('event-confirmation-status').props.accessibilityLabel, /ENTRADAS ENCERRADAS/);
+  assert.equal(rig.card('event-confirmation-status'), undefined);
+  assert.match(rig.text(), /Entradas encerradas/);
   // Evento aberto não recebe o aviso.
   assert.ok(!confirmationRig(official()).rig.card('event-confirmation-schedule-notice'));
 });
@@ -1058,6 +1061,20 @@ test('R01-21: datas em fusos diferentes e virada de meia-noite seguem o fuso do 
   assert.match(text, /09\/11\/2026 às 01:00/);
   assert.doesNotMatch(text, /America\/Manaus/);
   assert.doesNotMatch(text, /Limite operacional programado|Fuso horário do evento/);
+});
+
+test('REFINAMENTO-01.R1: bloqueio de entradas não comprova encerramento do evento pelos horários', () => {
+  for (const year of [2020, 2099]) {
+    const { rig } = confirmationRig(official({ eligible: false, blockingReasons: ['EVENT_REGISTRATION_CLOSED'] }, {
+      event: { ...event, startsAt: `${year}-11-08T10:00:00.000Z`,
+        officialEndsAt: `${year}-11-08T20:00:00.000Z`, operationalDeadlineAt: `${year}-11-08T21:00:00.000Z` },
+    }));
+    assert.match(rig.text(), /Entradas encerradas/);
+    assert.doesNotMatch(rig.text(), /Evento encerrado|O evento terminou/);
+    assert.equal(rig.findButton('Confirmar entrada'), undefined);
+    assert.ok(rig.card('event-confirmation-closed-back'));
+    assert.ok(rig.card('event-confirmation-schedule-notice'));
+  }
 });
 
 test('R01-22: toques repetidos na verificação da tentativa anterior geram uma única chamada', async () => {

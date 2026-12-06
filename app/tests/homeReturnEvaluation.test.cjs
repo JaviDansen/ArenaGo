@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadModule } = require('./helpers/questionnaireHarness.cjs');
+const { loadModule, createParticipantThemeStub } = require('./helpers/questionnaireHarness.cjs');
 
 const history = loadModule('services/participationHistoryService.js', require).exports;
 const { createParticipationStore } = loadModule('services/participationService.js', name =>
@@ -124,7 +124,7 @@ test('Avaliar mais tarde real retorna sem loop, mesmo após refresh e novo foco'
     }).exports;
     if (name === '../../services/participationHistoryService') return history;
     if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
-    if (name === '../../theme') return { spacing: { layout: {} }, typography: {}, colors: { text: {} } };
+    if (name === '../../theme') return createParticipantThemeStub();
     if (name === './EvaluationScreen') return { __esModule: true, default: 'EvaluationScreen' };
     return require(name);
   }).exports.default({ route: { params: r.calls[0].params }, navigation: { goBack: () => r.later() } });

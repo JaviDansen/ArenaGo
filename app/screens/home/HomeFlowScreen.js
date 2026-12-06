@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground, Badge, Button, Card, LineIcon, ScreenHeader } from '../../components/ui';
+import ParticipantDialog from '../../components/ui/ParticipantDialog';
 import { ParticipationContext } from '../../context/ParticipationContext';
 import ActiveArenaScreen from '../arena/ActiveArenaScreen';
 import RealArenaScreen from '../arena/RealArenaScreen';
@@ -12,6 +13,7 @@ import HomeScreen from './HomeScreen';
 import { useAuth } from '../../context/AuthContext';
 import { fetchReturnEvaluationHistoryItem } from '../../services/participationHistoryService';
 import { fetchWaitingEventName } from '../../utils/waitingEventName';
+import { colors } from '../../theme';
 import participantColors from '../../theme/participantColors';
 import { useHomeOverview } from './useHomeOverview';
 import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
@@ -138,7 +140,7 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
   }, [isFocused, syncCurrentParticipation]);
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.68} testID="external-queue-background">
+    <AuthBackground solid testID="external-queue-background">
       <StatusBar style="light" />
       <ScreenHeader title="Fila do evento" showBack={false} />
       <ScrollView contentContainerStyle={styles.externalQueueContent}>
@@ -150,7 +152,7 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
           </View>
         ) : null}
         <Text style={styles.eventName} accessibilityRole="header">{displayedName || 'Evento indisponível'}</Text>
-        <Card palette={participantColors} variant="highlight" style={styles.externalQueueCard}>
+        <Card palette={participantColors} variant="default" style={styles.externalQueueCard}>
           <Badge palette={participantColors} label={called ? 'VOCÊ FOI CHAMADO' : 'AGUARDANDO NA FILA'} variant="brand" style={styles.queueBadge} />
           {called ? <>
             <LineIcon name="bell" size={28} color={participantColors.accent} style={styles.callIcon} />
@@ -172,17 +174,18 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
         {syncStale || nameError ? <Button palette={participantColors} title="Tentar novamente" variant="secondary"
           onPress={() => { if (syncStale && typeof onRefresh === 'function') onRefresh(); if (nameError) setNameAttempt(n => n + 1); }} /> : null}
         {cancelError ? <Text accessibilityRole="alert" style={styles.syncWarningText}>{cancelError}</Text> : null}
-        <Button title={canceling ? 'Conferindo saída...' : 'Sair da espera de entrada'} variant="ghost"
+        <Button title={canceling ? 'Conferindo saída...' : 'Sair da espera de entrada'} variant="dangerOutline"
+          leftIcon={<LineIcon name="door" size={18} color={participantColors.destructive} />}
+          style={styles.cancelAction} textStyle={styles.cancelActionText}
           disabled={canceling || !verified} onPress={confirmCancellation} testID="external-queue-cancel" />
-        {isFocused && confirmation?.key === key && confirmation.client === client ? (
-          <Card palette={participantColors} variant="highlight" testID="external-queue-cancel-confirmation">
-            <Text accessibilityRole="header" style={styles.externalQueueTitle}>Sair da espera de entrada?</Text>
-            <Text style={styles.externalQueueText}>Sua participação será cancelada e você perderá a posição. Um novo ingresso criará outra participação, se ainda permitido.</Text>
-            <Button title="Confirmar saída da espera" disabled={canceling} onPress={acceptCancellation} />
-            <Button title="Continuar aguardando" variant="ghost" disabled={canceling} onPress={closeConfirmation} />
-          </Card>
-        ) : null}
       </ScrollView>
+      {isFocused && verified && confirmation?.key === key && confirmation.client === client ? (
+        <ParticipantDialog testID="external-queue-cancel-confirmation" icon="door"
+          title="Sair da espera de entrada?"
+          message="Sua participação será cancelada e você perderá a posição. Um novo ingresso criará outra participação, se ainda permitido."
+          action="Confirmar saída da espera" cancelLabel="Continuar aguardando"
+          onConfirm={acceptCancellation} onCancel={closeConfirmation} />
+      ) : null}
     </AuthBackground>
   );
 }
@@ -285,6 +288,8 @@ export default function HomeFlowScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  cancelAction: { borderColor: participantColors.destructiveBorder, backgroundColor: 'transparent' },
+  cancelActionText: { color: participantColors.destructive },
   externalQueueContent: {
     flexGrow: 1,
     justifyContent: 'center',
@@ -309,8 +314,7 @@ const styles = StyleSheet.create({
   },
   externalQueueCard: {
     marginBottom: 20,
-    borderColor: participantColors.primary,
-    minHeight: 336,
+    borderColor: colors.border.subtle,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 28,

@@ -176,7 +176,7 @@ export default function EventEntryScreen({ navigation, route }) {
   // Modo A: Leitor de QR Code
   if (mode === 'qr') {
     return (
-      <AuthBackground variant="login" overlayOpacity={0.65} testID="event-entry-background">
+      <AuthBackground solid testID="event-entry-background">
         <StatusBar style="light" />
         <ScreenHeader
           title="Ler QR Code"
@@ -350,7 +350,7 @@ export default function EventEntryScreen({ navigation, route }) {
   // Modo B: Digitar código manualmente
   if (mode === 'manual') {
     return (
-      <AuthBackground variant="login" overlayOpacity={0.65} testID="event-entry-background">
+      <AuthBackground solid testID="event-entry-background">
         <StatusBar style="light" />
         <ScreenHeader
           title="Digitar código"
@@ -424,7 +424,7 @@ export default function EventEntryScreen({ navigation, route }) {
 
   // Modo Seleção Inicial: Apresenta as duas opções
   return (
-    <AuthBackground variant="login" overlayOpacity={0.65} testID="event-entry-background">
+    <AuthBackground solid testID="event-entry-background">
       <StatusBar style="light" />
       <ScreenHeader
         title="Entrar em um evento"
@@ -525,6 +525,7 @@ const styles = StyleSheet.create({
   methodCard: {
     alignItems: 'stretch',
     padding: spacing.xl,
+    borderColor: colors.border.subtle,
   },
   methodCardBadgeRow: {
     alignItems: 'flex-start',
@@ -569,6 +570,7 @@ const styles = StyleSheet.create({
   },
   formCard: {
     alignItems: 'stretch',
+    borderColor: colors.border.subtle,
   },
   codeInput: {
     marginTop: spacing.lg,

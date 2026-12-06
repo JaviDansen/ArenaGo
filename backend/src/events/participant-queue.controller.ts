@@ -39,7 +39,8 @@ export class ParticipantQueueController {
   async get(@CurrentUserId() userId: string, @Param() params: unknown) {
     const { participationId } = validateOperationParams(participationQueueParamsSchema, params);
     const result = await this.state.getParticipationQueue(userId, participationId);
-    if (result.kind === "ok") return { participationId: result.participationId, observedAt: result.observedAt, currentQueueEntry: result.currentQueueEntry };
+    if (result.kind === "ok") return { participationId: result.participationId, observedAt: result.observedAt,
+      currentQueueEntry: result.currentQueueEntry, recentResults: result.recentResults };
     return rejectParticipantQueueOperation(result.kind);
   }
 

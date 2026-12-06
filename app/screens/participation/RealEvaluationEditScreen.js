@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { AuthBackground, Button, InputField, ScreenHeader } from '../../components/ui';
+import StarRating from '../../components/ui/StarRating';
 import { useAuth } from '../../context/AuthContext';
 import { fetchParticipationEvaluation } from '../../services/participationHistoryService';
 import { changedEvaluationPayload, validEditPayload, createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
@@ -76,7 +77,10 @@ export default function RealEvaluationEditScreen({ route, navigation }) {
   const evaluation = state.evaluation;
   const full = evaluation?.permissions.canEditRating && evaluation?.permissions.canEditComment;
   const allowed = full || evaluation?.permissions.canAddFirstComment;
-  return <AuthBackground variant="login" testID="evaluation-edit-background">
+  const deadline = full ? evaluation?.editableUntilAt : allowed ? evaluation?.commentAddUntilAt : null;
+  const deadlineText = deadline && Number.isFinite(Date.parse(deadline))
+    ? new Date(deadline).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  return <AuthBackground solid testID="evaluation-edit-background">
     <StatusBar style="light" /><ScreenHeader title="Sua avaliação" onBack={() => navigation.goBack()} />
     <ScrollView contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
       {state.loading ? <Text style={styles.text}>Carregando avaliação...</Text> : null}
@@ -84,26 +88,28 @@ export default function RealEvaluationEditScreen({ route, navigation }) {
       {evaluation ? <>
         <Text style={styles.text}>{full ? 'Você pode editar a nota e o comentário dentro do prazo original.'
           : allowed ? 'Você pode adicionar seu primeiro comentário. A nota permanece a mesma.' : 'O prazo para alterar esta avaliação terminou.'}</Text>
-        <View style={styles.stars}>
-          {[1, 2, 3, 4, 5].map(value => <Button key={value} title={`${value <= rating ? '★' : '☆'} ${value}`}
-            variant="ghost" accessibilityLabel={`${value} estrelas`} disabled={!full || busy || state.pending}
-            onPress={() => setRating(value)} />)}
-        </View>
+        {allowed && deadlineText ? <Text style={styles.hint}>Prazo informado: {deadlineText} (horário do dispositivo).</Text> : null}
+        <StarRating rating={rating} onChange={setRating} disabled={!full || busy || state.pending} />
+        <Text style={styles.rating}>{rating} de 5 estrelas</Text>
         <InputField palette={participantColors} label="Comentário" value={comment} onChangeText={setComment}
-          multiline editable={Boolean(allowed) && !busy && !state.pending} testID="evaluation-edit-comment" />
-        <Text style={styles.text}>{Array.from(comment).length}/2000 caracteres</Text>
-        <Button palette={participantColors} title={busy ? 'Salvando...' : full ? 'Salvar avaliação' : 'Adicionar primeiro comentário'}
+          multiline inputStyle={styles.commentInput} editable={Boolean(allowed) && !busy && !state.pending} testID="evaluation-edit-comment" />
+        <Text style={styles.counter}>{Array.from(comment).length}/2000 caracteres</Text>
+        <Button palette={participantColors} title={busy ? 'Salvando...' : 'Salvar alterações'}
           disabled={!allowed || busy || state.pending} onPress={() => save()} />
         {state.pending ? <Button title="Conferir tentativa anterior" disabled={busy} onPress={() => save(true)} /> : null}
       </> : null}
-      <Button title="Atualizar avaliação" variant="outline" disabled={busy} onPress={() => setReload(value => value + 1)} />
+      {!state.loading && (error || (evaluation && !allowed)) ? <Button title="Atualizar avaliação" variant="ghost"
+        disabled={busy} onPress={() => setReload(value => value + 1)} /> : null}
     </ScrollView>
   </AuthBackground>;
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.layout.screenPaddingHorizontal, gap: spacing.lg },
+  content: { flexGrow: 1, padding: spacing.layout.screenPaddingHorizontal, paddingBottom: spacing.xxxl, gap: spacing.md },
   text: { ...typography.body, color: colors.text.primary },
   error: { ...typography.body, color: colors.semantic.danger },
-  stars: { flexDirection: 'row', flexWrap: 'wrap' },
+  hint: { ...typography.bodySmall, color: colors.text.secondary },
+  rating: { ...typography.titleSmall, color: colors.text.primary },
+  counter: { ...typography.caption, color: colors.text.secondary, textAlign: 'right' },
+  commentInput: { minHeight: 104, textAlignVertical: 'top' },
 });

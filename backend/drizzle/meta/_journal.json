@@ -78,6 +78,13 @@
       "when": 1796385600001,
       "tag": "0011_push_installations",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796385600002,
+      "tag": "0012_queue_recent_results_index",
+      "breakpoints": true
     }
   ]
 }

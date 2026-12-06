@@ -18,6 +18,19 @@ export function dateText(value) {
   return `${date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })} • ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+export function chronologyPresentation(values) {
+  const dates = values.filter(Boolean).map(value => new Date(value));
+  const validDates = dates.filter(date => Number.isFinite(date.getTime()));
+  const dayKey = date => [date.getFullYear(), date.getMonth(), date.getDate()].join('-');
+  const sameDay = dates.length > 0 && validDates.length === dates.length
+    && validDates.every(date => dayKey(date) === dayKey(validDates[0]));
+  return {
+    date: sameDay ? validDates[0].toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : null,
+    values: values.map(value => sameDay && value
+      ? new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : dateText(value)),
+  };
+}
+
 export function durationText(start, end) {
   if (!start || !end) return 'Não registrado';
   const startMs = Date.parse(start), endMs = Date.parse(end);
@@ -161,7 +174,7 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
 
   if (!valid) {
     return (
-      <AuthBackground variant="login" overlayOpacity={0.68} testID="participation-details-background">
+      <AuthBackground solid testID="participation-details-background">
         <StatusBar style="light" />
         <ScreenHeader title="Detalhes da participação" onBack={() => navigation.goBack()} testID="participation-details-header" />
         <View style={styles.messageScreen}>
@@ -182,12 +195,14 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
   const pendingEdit = ownEditState && editIntentState.intent?.participationId === participationId
     && editIntentState.intent?.evaluationId === evaluation?.id;
   const entry = item.arenaEnteredAt;
+  const chronology = chronologyPresentation([item.joinedAt, entry, item.finishedAt]);
+  const participationDate = chronologyPresentation([item.joinedAt]).date;
   const statusLabel = `PARTICIPAÇÃO ${participationStatusText(item.status).toLocaleUpperCase('pt-BR')}`;
   const statusVariant = item.status === 'finished' || item.status === 'active' ? 'success' : item.status === 'canceled' ? 'default' : 'warning';
   const finishNotice = ['finished', 'canceled'].includes(item.status) ? exceptionalFinishNotice(item.finishReason) : null;
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.68} testID="participation-details-background">
+    <AuthBackground solid testID="participation-details-background">
       <StatusBar style="light" />
       <ScreenHeader title="Detalhes da participação" onBack={() => navigation.goBack()} testID="participation-details-header" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -195,31 +210,26 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
           <Button title="Atualizar participação" onPress={() => setReload(value => value + 1)} /></> : null}
         {item.status !== 'finished' ? <Badge label={statusLabel} variant={statusVariant} style={item.status === 'canceled' ? styles.neutralBadge : undefined} /> : null}
         <Text style={styles.title}>{item.event.name}</Text>
+        <Text style={styles.participationDate}>{participationDate ?? dateText(item.joinedAt)}</Text>
         <View style={styles.summary} testID="participation-summary">
           <SummaryCard icon="clock" value={durationText(entry, item.finishedAt)} label="Permanência" />
           <SummaryCard icon="check" value={String(item.completedServicesCount)} label="Atendimentos concluídos" />
         </View>
-        <Card variant="default" padding={spacing.md} style={styles.detailCard}>
-          <Text style={styles.section} accessibilityRole="header">Informações da participação</Text>
-          <DetailRow label="Ingresso" value={dateText(item.joinedAt)} />
-          <DetailRow divider label="Entrada na Arena" value={dateText(item.arenaEnteredAt)} />
-          <DetailRow divider label="Saída" value={dateText(item.finishedAt)} />
-          {finishNotice ? <View accessibilityRole="text" testID="participation-exceptional-finish" style={styles.finishNotice}>
-            <Text style={styles.label}>{finishNotice.title}</Text>
-            <Text style={styles.note}>{finishNotice.message}</Text>
-          </View> : null}
-        </Card>
         <Card variant="elevated" padding={spacing.md} style={styles.detailCard}>
-          <Text style={styles.section}>Experiências concluídas</Text>
+          <Text style={styles.section} accessibilityRole="header">Experiências concluídas</Text>
           {servicesState.loading ? <Text style={styles.notice}>Carregando experiências...</Text>
             : servicesState.error ? <><Text style={styles.error}>{servicesState.error}</Text>
               <Button title="Tentar carregar experiências novamente" onPress={() => setReload(value => value + 1)} /></>
               : servicesState.items.length === 0 ? <Text style={styles.notice}>Nenhum atendimento concluído nesta participação.</Text>
-                : servicesState.items.map(service => <View key={service.id} style={styles.rowDivider}>
-                  <Text style={styles.note}>{service.experienceName} • {service.stationLabel}</Text>
-                  <Text style={styles.note}>Chamada: {dateText(service.calledAt)}</Text>
-                  <Text style={styles.note}>Conclusão: {dateText(service.completedAt)}</Text>
-                </View>)}
+                : servicesState.items.map((service, index) => {
+                  const times = chronologyPresentation([service.calledAt, service.completedAt]);
+                  return <View key={service.id} style={styles.serviceRow} testID={`completed-service-${service.id}`}>
+                    <Text style={styles.experienceTitle}>{service.experienceName}</Text>
+                    <Text style={styles.station}>Estação: {service.stationLabel}</Text>
+                    <Text style={styles.serviceTimes}>Atendimento {index + 1}{times.date ? ` • ${times.date}` : ''}</Text>
+                    <Text style={styles.serviceTimes}>Chamada: {times.values[0]} • Conclusão: {times.values[1]}</Text>
+                  </View>;
+                })}
         </Card>
         <Card variant="elevated" padding={spacing.md} style={[styles.detailCard, styles.evaluationCard]}>
           <Text style={styles.section} accessibilityRole="header">Sua avaliação</Text>
@@ -264,6 +274,17 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
             </>
           ) : <Text style={styles.notice}>Nenhuma avaliação pendente para esta participação.</Text>}
         </Card>
+        <Card variant="default" padding={spacing.md} style={styles.detailCard} testID="participation-chronology">
+          <Text style={styles.section} accessibilityRole="header">Informações da participação</Text>
+          {chronology.date ? <Text style={styles.chronologyDate}>{chronology.date}</Text> : null}
+          <DetailRow label="Ingresso" value={chronology.values[0]} />
+          <DetailRow divider label="Entrada na Arena" value={chronology.values[1]} />
+          <DetailRow divider label="Saída" value={chronology.values[2]} />
+          {finishNotice ? <View accessibilityRole="text" testID="participation-exceptional-finish" style={styles.finishNotice}>
+            <Text style={styles.label}>{finishNotice.title}</Text>
+            <Text style={styles.note}>{finishNotice.message}</Text>
+          </View> : null}
+        </Card>
       </ScrollView>
     </AuthBackground>
   );
@@ -273,21 +294,27 @@ const styles = StyleSheet.create({
   messageScreen: { flex: 1, justifyContent: 'center', padding: spacing.layout.screenPaddingHorizontal },
   content: { flexGrow: 1, paddingHorizontal: spacing.layout.screenPaddingHorizontal, paddingTop: spacing.xs, paddingBottom: spacing.xxxl },
   title: { ...typography.titleLarge, color: colors.text.primary, marginTop: spacing.sm },
+  participationDate: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.xs },
+  chronologyDate: { ...typography.caption, color: colors.text.secondary, marginBottom: spacing.xs },
+  serviceRow: { borderTopWidth: 1, borderTopColor: colors.border.subtle, paddingVertical: spacing.md },
+  station: { ...typography.body, color: colors.text.primary },
+  serviceTimes: { ...typography.caption, color: colors.text.secondary, marginTop: spacing.xs },
   note: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.sm },
   section: { ...typography.titleSmall, color: colors.text.primary, marginBottom: spacing.xs },
-  detailCard: { alignItems: 'stretch', marginTop: spacing.md, backgroundColor: participantColors.surface, borderColor: '#44306B' },
+  detailCard: { alignItems: 'stretch', marginTop: spacing.md, backgroundColor: participantColors.surface, borderColor: colors.border.subtle },
   unavailableCard: { backgroundColor: participantColors.surface, borderColor: colors.semantic.warning },
-  evaluationCard: { borderColor: participantColors.primary },
+  evaluationCard: { borderColor: colors.border.subtle },
+  experienceTitle: { ...typography.titleSmall, color: colors.text.primary, marginBottom: spacing.xxs },
   neutralBadge: { backgroundColor: colors.background.base },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: spacing.xs, paddingVertical: spacing.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: spacing.xs, paddingVertical: spacing.xs },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.border.subtle },
   finishNotice: { borderTopWidth: 1, borderTopColor: colors.border.subtle, paddingTop: spacing.sm },
   label: { ...typography.caption, color: '#B5B5C9', flexShrink: 1 },
   value: { ...typography.body, color: colors.text.primary, fontWeight: '600', flexGrow: 1, flexShrink: 1, flexBasis: 170, textAlign: 'right' },
   summary: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  summaryCard: { flexGrow: 1, flexShrink: 1, flexBasis: 140, alignItems: 'flex-start', paddingVertical: spacing.lg, backgroundColor: participantColors.surface, borderColor: '#44306B' },
-  summaryIcon: { padding: spacing.sm, borderRadius: spacing.sm, backgroundColor: participantColors.selected },
-  summaryValue: { ...typography.titleMedium, fontSize: 22, lineHeight: 28, color: participantColors.accent, marginTop: spacing.md },
+  summaryCard: { flexGrow: 1, flexShrink: 1, flexBasis: 140, alignItems: 'flex-start', paddingVertical: spacing.md, backgroundColor: participantColors.surface, borderColor: colors.border.subtle },
+  summaryIcon: { padding: spacing.xs, borderRadius: spacing.sm, backgroundColor: participantColors.selected },
+  summaryValue: { ...typography.titleMedium, fontSize: 22, lineHeight: 28, color: participantColors.accent, marginTop: spacing.sm },
   summaryLabel: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.sm },
   ratingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.sm },
   star: { color: colors.text.muted, fontSize: 35, lineHeight: 42 },

@@ -31,7 +31,7 @@ function migrationCopy(work: (folder: string) => void) {
 for (const ending of ["\n", "\r\n"]) {
   test(`P02-C guardas aprovam sufixos em ${ending === "\n" ? "LF" : "CRLF"} sem normalizar hashes fisicos`, () => {
     migrationCopy(folder => {
-      for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations"]) {
+      for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations", "0012_queue_recent_results_index"]) {
         const file = join(folder, `${tag}.sql`);
         writeFileSync(file, readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/\n/g, ending));
       }
@@ -42,7 +42,7 @@ for (const ending of ["\n", "\r\n"]) {
     });
   });
 }
-for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations"]) {
+for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations", "0012_queue_recent_results_index"]) {
   test(`P02-C guardas recusam conteudo alterado em ${tag}, mesmo com fim de linha valido`, () => {
     migrationCopy(folder => {
       const file = join(folder, `${tag}.sql`);
@@ -67,12 +67,12 @@ test("P02-C migration 0011 tem journal contínuo, snapshot encadeado e nenhuma a
   const folder=resolve(__dirname,"../../drizzle");
   const json=(name:string)=>JSON.parse(readFileSync(resolve(folder,"meta",name),"utf8"));
   const journal=json("_journal.json"),previous=json("0009_snapshot.json"),current=json("0010_snapshot.json");
-  assert.equal(journal.entries.length,11);assert.equal(journal.entries[10].tag,"0011_push_installations");
+  assert.ok(journal.entries.length>=11);assert.equal(journal.entries[10].tag,"0011_push_installations");
   for(let i=0;i<journal.entries.length;i++){
     assert.equal(journal.entries[i].idx,i);if(i)assert.ok(journal.entries[i].when>journal.entries[i-1].when);
   }
   assert.equal(current.prevId,previous.id);assert.notEqual(current.id,previous.id);
-  assert.equal(readMigrationFiles({migrationsFolder:folder}).length,11);
+  assert.equal(readMigrationFiles({migrationsFolder:folder})[10].folderMillis,journal.entries[10].when);
   for(const [key,value] of Object.entries(previous.tables))if(key!=="public.sessions")assert.deepEqual(current.tables[key],value);
   assert.deepEqual(current.tables["public.sessions"],{...previous.tables["public.sessions"],uniqueConstraints:{
     ...previous.tables["public.sessions"].uniqueConstraints,

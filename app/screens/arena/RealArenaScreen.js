@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import * as Crypto from 'expo-crypto';
-import { ActivityIndicator, Alert, AppState, Image, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 
 import CatalogIcon from '../../components/ui/CatalogIcon';
 import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
@@ -12,10 +12,11 @@ import { createArenaQueueCoordinator, describeArenaError, QUEUE_LEFT_NEUTRAL_MES
 import { defaultArenaQueueIntentStorage, defaultArenaWithdrawalIntentStorage } from '../../services/arenaQueueIntentStorage';
 import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
 import { fetchCurrentArenaEventName, fetchPendingEvaluationHistoryItem } from '../../services/participationHistoryService';
+import ParticipantDialog from '../../components/ui/ParticipantDialog';
 import { createQueueAlertManager, sharedCallAlertMemory } from '../../services/queueAlertService';
 import { colors, radii, spacing, typography } from '../../theme';
 import participantColors from '../../theme/participantColors';
-import { formatConfirmedAt, formatExperienceCount, formatQueuePosition, formatWaitingCount } from '../../utils/arenaQueuePresentation';
+import { createArenaResultFeedback, describeArenaResult, formatConfirmedAt, formatExperienceCount, formatQueuePosition, formatWaitingCount } from '../../utils/arenaQueuePresentation';
 
 // Variações locais violeta da R01; não alteram o tema dos demais módulos.
 const arenaPalette = { surface: '#191326', secondary: '#181626', selected: participantColors.selected,
@@ -53,6 +54,13 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const [readError, setReadError] = useState(null);
   const [eventNameState, setEventNameState] = useState(null);
   const [eventNameAttempt, setEventNameAttempt] = useState(0);
+  const [withdrawChoice, setWithdrawChoice] = useState(null);
+  const [showDialogs, setShowDialogs] = useState(false);
+  const [finishChoice, setFinishChoice] = useState(null);
+  const finishChoiceRef = useRef(null);
+  const [resultNotice, setResultNotice] = useState(null);
+  const resultFeedback = useRef(null);
+  if (!resultFeedback.current) resultFeedback.current = createArenaResultFeedback();
   const eventNameKey = `${userId ?? ''}:${epoch ?? ''}:${participationId}:${eventId}`;
   const eventNameKeyRef = useRef(eventNameKey);
   eventNameKeyRef.current = eventNameKey;
@@ -63,6 +71,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const appStateRef = useRef(AppState?.currentState || 'active');
 
   const sessionKey = `${userId ?? ''}:${epoch ?? ''}:${participationId}`;
+  const dialogScope = JSON.stringify([userId, auth?.sessionId ?? null, epoch, participationId]);
   useEffect(() => {
     let current = true;
     const isCurrent = () => current && eventNameKeyRef.current === eventNameKey
@@ -100,9 +109,19 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
     };
   }, [sessionKey]);
 
-  const sameSession = () => mountedRef.current && lastSessionKeyRef.current === sessionKey
+  const sameSession = useCallback(() => mountedRef.current && lastSessionKeyRef.current === sessionKey
     && authRef.current?.isAuthenticated === true && authRef.current?.user?.id === userId
-    && typeof getEpoch === 'function' && getEpoch() === epoch;
+    && typeof getEpoch === 'function' && getEpoch() === epoch, [sessionKey, userId, getEpoch, epoch]);
+
+  useEffect(() => {
+    resultFeedback.current.select(dialogScope);
+    setResultNotice(null);
+  }, [dialogScope]);
+
+  const observeResults = useCallback(nextState => {
+    if (!focused.current || appStateRef.current !== 'active' || finishedRef.current || !sameSession()) return;
+    setResultNotice({ scope: dialogScope, item: resultFeedback.current.observe(dialogScope, nextState.recentResults) });
+  }, [dialogScope, sameSession]);
 
   const releaseOperation = (operation) => {
     if (operationRef.current !== operation) return false;
@@ -180,6 +199,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
       ) {
         stateRef.current = next;
         setState(next);
+        observeResults(next);
         setReadError(null);
         // PARTICIPANTE-02 (C-15): saída pendente cuja entrada sumiu → feedback neutro, nunca "sucesso".
         setNotice(next.withdrawalOutcome === 'entry_gone' ? QUEUE_LEFT_NEUTRAL_MESSAGE : null);
@@ -222,7 +242,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         setLoading(false);
       }
     }
-  }, [coordinator, context, participationId, userId, epoch, getEpoch]);
+  }, [coordinator, context, participationId, userId, epoch, getEpoch, observeResults]);
 
   const syncSilent = useCallback(async () => {
     if (
@@ -252,6 +272,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
       ) {
         stateRef.current = next;
         setState(next);
+        observeResults(next);
         setReadError(null);
         // PARTICIPANTE-02 (G1): como em `refresh`, uma leitura oficial encerra avisos anteriores.
         // Sem isso, o aviso de ingresso reaparecia quando a fila sumia após conclusão/ausência.
@@ -286,7 +307,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         activeReadFocusGenRef.current = 0;
       }
     }
-  }, [coordinator, context, participationId, userId, epoch, getEpoch]);
+  }, [coordinator, context, participationId, userId, epoch, getEpoch, observeResults]);
 
   // Continua observando suspensão mesmo quando outra aba está focada.
   useEffect(() => {
@@ -294,6 +315,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
       const previous = appStateRef.current;
       appStateRef.current = nextState;
       if (nextState !== 'active') {
+        setWithdrawChoice(null);
         resumingFromBackgroundRef.current = true;
         readSeqRef.current += 1; // Uma leitura anterior não pode consumir a referência de retomada.
         activeReadSeqRef.current = 0;
@@ -309,6 +331,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
+    setShowDialogs(true);
     focusGeneration.current += 1;
     void refresh();
 
@@ -324,6 +347,10 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
 
     return () => {
       focused.current = false;
+      setShowDialogs(false);
+      setWithdrawChoice(null);
+      finishChoiceRef.current = null;
+      setFinishChoice(null);
       focusGeneration.current += 1;
       activeReadSeqRef.current = 0;
       activeReadFocusGenRef.current = 0;
@@ -345,6 +372,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
     readSeqRef.current += 1;
     stateRef.current = result.state;
     setState(result.state);
+    observeResults(result.state);
     setSyncStale(false);
     const isInitial = !initialReadDoneRef.current;
     initialReadDoneRef.current = true;
@@ -442,61 +470,63 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
     }
     const message = current.status === 'called'
       ? 'Você foi chamado para uma estação. Ao desistir, sua chamada poderá ser cancelada. Você continua na Arena.'
-      : 'Você continua na Arena e, quando estiver apto, poderá entrar em outra fila.';
-    Alert.alert('Sair desta fila?', message, [
-      { text: 'Continuar na fila', style: 'cancel' },
-      { text: 'Sair desta fila', style: 'destructive', onPress: () => { void sendWithdrawal(current.id); } },
-    ]);
+      : 'Você perderá sua posição nesta fila. Você continua na Arena e, quando estiver apto, poderá entrar em outra fila.';
+    setWithdrawChoice({ entryId: current.id, status: current.status, scope: dialogScope,
+      generation: focusGeneration.current, message });
   };
 
+  const closeFinishChoice = () => { finishChoiceRef.current = null; setFinishChoice(null); };
   const finish = () => {
-    if (busyRef.current || finishedRef.current || loading || state?.pendingIntent || state?.pendingWithdrawal) return;
-    Alert.alert('Deseja sair da Arena?', 'Sua participação será encerrada e não poderá ser retomada.', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sair da Arena', style: 'destructive', onPress: async () => {
-        if (busyRef.current || finishedRef.current || !focused.current || !sameSession()
-            || stateRef.current?.pendingIntent || stateRef.current?.pendingWithdrawal) return;
-        readSeqRef.current += 1;
-        activeReadSeqRef.current = 0;
-        activeReadFocusGenRef.current = 0;
-        busyRef.current = true;
-        const operation = {};
-        operationRef.current = operation;
-        setBusy(true);
-        setError(null);
-        const generation = focusGeneration.current;
-        const sameIdentity = () => lastSessionKeyRef.current === sessionKey
-          && authRef.current?.isAuthenticated === true && authRef.current?.user?.id === userId
-          && typeof getEpoch === 'function' && getEpoch() === epoch;
-        const isCurrent = () => sameSession() && operationRef.current === operation
-          && focused.current && focusGeneration.current === generation;
-        let confirmed = false;
-        try {
-          await completion.finish(userId, participationId);
-          confirmed = true;
-          if (sameSession() && operationRef.current === operation) {
-            finishedRef.current = true;
-            setFinished(true);
-          }
-        } catch (err) {
-          if (isCurrent()) setError(describeParticipationActionError(err, 'finish'));
-        }
-        try {
-          if (confirmed && isCurrent()) {
-            const historyItem = await fetchPendingEvaluationHistoryItem(client, participationId, { isCurrent });
-            if (historyItem?.event?.id === eventId && isCurrent()) onOpenEvaluation?.(historyItem);
-          }
-        } catch {
-          // O encerramento já foi confirmado; o histórico pode ser consultado depois.
-        } finally {
-          if (confirmed && sameIdentity()) {
-            try { await refreshParticipation(); } catch { /* A atualização pode ser repetida sem reenviar a saída. */ }
-          }
-          if (releaseOperation(operation) && !confirmed && focused.current
-            && focusGeneration.current !== generation) void refresh();
-        }
-      } },
-    ]);
+    if (busyRef.current || finishedRef.current || loading || !focused.current || !sameSession()
+      || stateRef.current?.pendingIntent || stateRef.current?.pendingWithdrawal) return;
+    const choice = { scope: dialogScope, generation: focusGeneration.current };
+    finishChoiceRef.current = choice;
+    setFinishChoice(choice);
+  };
+  const confirmFinish = async () => {
+    if (!finishChoice || finishChoiceRef.current !== finishChoice || finishChoice.scope !== dialogScope
+      || finishChoice.generation !== focusGeneration.current || busyRef.current || finishedRef.current
+      || !focused.current || !sameSession() || stateRef.current?.pendingIntent || stateRef.current?.pendingWithdrawal) return;
+    closeFinishChoice();
+    readSeqRef.current += 1;
+    activeReadSeqRef.current = 0;
+    activeReadFocusGenRef.current = 0;
+    busyRef.current = true;
+    const operation = {};
+    operationRef.current = operation;
+    setBusy(true);
+    setError(null);
+    const generation = focusGeneration.current;
+    const sameIdentity = () => lastSessionKeyRef.current === sessionKey
+      && authRef.current?.isAuthenticated === true && authRef.current?.user?.id === userId
+      && typeof getEpoch === 'function' && getEpoch() === epoch;
+    const isCurrent = () => sameSession() && operationRef.current === operation
+      && focused.current && focusGeneration.current === generation;
+    let confirmed = false;
+    try {
+      await completion.finish(userId, participationId);
+      confirmed = true;
+      if (sameSession() && operationRef.current === operation) {
+        finishedRef.current = true;
+        setFinished(true);
+      }
+    } catch (err) {
+      if (isCurrent()) setError(describeParticipationActionError(err, 'finish'));
+    }
+    try {
+      if (confirmed && isCurrent()) {
+        const historyItem = await fetchPendingEvaluationHistoryItem(client, participationId, { isCurrent });
+        if (historyItem?.event?.id === eventId && isCurrent()) onOpenEvaluation?.(historyItem);
+      }
+    } catch {
+      // O encerramento já foi confirmado; o histórico pode ser consultado depois.
+    } finally {
+      if (confirmed && sameIdentity()) {
+        try { await refreshParticipation(); } catch { /* A atualização pode ser repetida sem reenviar a saída. */ }
+      }
+      if (releaseOperation(operation) && !confirmed && focused.current
+        && focusGeneration.current !== generation) void refresh();
+    }
   };
 
   const entry = state?.currentQueueEntry;
@@ -510,12 +540,29 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
   const waiting = entry?.status === 'waiting';
   const called = entry?.status === 'called';
   const positionText = waiting ? formatQueuePosition(entry.position) : null;
-  const positionLabel = syncStale ? 'Última posição confirmada' : 'Posição';
+  const positionLabel = syncStale ? 'Última posição confirmada' : 'Sua posição';
   const experienceCount = state ? formatExperienceCount(state.experiences.length) : null;
   const currentEventName = eventNameState?.key === eventNameKey ? eventNameState : null;
+  const dialogsVisible = showDialogs && sameSession() && !finished;
+  const result = dialogsVisible && resultNotice?.scope === dialogScope ? resultNotice.item : null;
+  const feedback = result ? describeArenaResult(result, syncStale || !Array.isArray(state?.recentResults) ? null : entry) : null;
+  const canConfirmWithdrawal = dialogsVisible && withdrawChoice?.scope === dialogScope
+    && withdrawChoice.generation === focusGeneration.current && withdrawChoice.entryId === entry?.id
+    && withdrawChoice.status === entry?.status && !busy && !pending;
+  const canConfirmFinish = dialogsVisible && finishChoice?.scope === dialogScope
+    && finishChoice.generation === focusGeneration.current && !busy && !pending && !state?.pendingWithdrawal;
+  useEffect(() => {
+    if (finishChoice && !canConfirmFinish) {
+      finishChoiceRef.current = null;
+      setFinishChoice(null);
+    }
+  }, [finishChoice, canConfirmFinish]);
+  useEffect(() => {
+    if (withdrawChoice && !canConfirmWithdrawal) setWithdrawChoice(null);
+  }, [withdrawChoice, canConfirmWithdrawal]);
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.7} logoTopScrim="strong" testID="active-arena-background">
+    <AuthBackground solid testID="active-arena-background">
       <StatusBar style="light" />
       <View style={styles.header} testID="arena-header">
         <View style={styles.headerRow}>
@@ -558,7 +605,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
         ) : null}
 
         {entry ? (
-          <Card variant="highlight" style={[styles.queueCard, called && styles.calledCard]} testID="arena-queue-entry-card">
+          <Card variant="default" style={[styles.queueCard, called && styles.calledCard]} testID="arena-queue-entry-card">
             <View style={styles.cardTopRow}>
               <Badge palette={participantColors} label={waiting ? 'NA FILA' : 'VOCÊ FOI CHAMADO'} variant="brand" />
               {called ? <LineIcon name="bell" color={arenaPalette.accent} size={26.4} /> : null}
@@ -574,38 +621,36 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
               <View
                 style={[styles.positionPanel, syncStale && styles.positionPanelStale]}
                 accessible
-                accessibilityLabel={`${positionLabel} na fila: ${positionText}`}
+                accessibilityLabel={`${syncStale ? positionLabel : 'Posição'} na fila: ${positionText}`}
                 testID="arena-queue-position"
               >
-                <LineIcon name="queue" color={colors.text.primary} size={22} />
-                <View style={styles.positionDivider} />
                 <View style={styles.positionLine} testID="arena-position-text">
                   <Text style={styles.positionLabel}>{`${positionLabel} `}</Text>
                   <Text style={[styles.positionNumber, syncStale && styles.positionNumberStale]} testID="arena-position-number">{positionText ? <>{positionText.slice(0, -1)}<Text style={styles.positionOrdinal}>º</Text></> : null}</Text>
                 </View>
+                {!syncStale && entry.position === 1 ? <Text style={styles.nextInQueue}>Você é o próximo da fila.</Text> : null}
               </View>
             ) : (
               <View style={styles.stationPanel} testID="arena-queue-station" accessible accessibilityLabel={`Dirija-se à estação: ${entry.stationLabel}`}>
                 <LineIcon name="location" color={arenaPalette.accent} size={24} />
-                <View style={styles.stationDivider} />
                 <View style={styles.stationInfo}>
                   <Text style={styles.stationLabel}>Dirija-se à estação</Text>
                   <Text style={styles.stationText}>{entry.stationLabel}</Text>
+                  <Text style={styles.stationInstruction}>Apresente-se à equipe para iniciar sua experiência.</Text>
                 </View>
               </View>
             )}
-            <View style={styles.autoUpdateRow}>
+            {!called ? <View style={styles.autoUpdateRow}>
               <LineIcon
-                name={called ? 'door' : syncStale ? 'alert' : 'refresh'}
-                color={called ? arenaPalette.support : syncStale ? colors.semantic.warning : arenaPalette.support}
+                name={syncStale ? 'alert' : 'refresh'}
+                color={syncStale ? colors.semantic.warning : arenaPalette.support}
                 size={14}
               />
-              <Text style={[styles.autoUpdateText, !called && syncStale && styles.autoUpdateTextStale]}>
-                {called ? 'Apresente-se à equipe para iniciar sua experiência.' : syncStale
-                  ? 'A conexão com o servidor oscilou. Exibindo as últimas informações confirmadas; reconectando automaticamente...'
-                  : 'Sua posição e chamada são atualizadas automaticamente.'}
+              <Text style={[styles.autoUpdateText, syncStale && styles.autoUpdateTextStale]}>
+                {syncStale ? 'Aguarde a chamada da equipe enquanto reconectamos.'
+                  : 'Sua posição e chamada são atualizadas automaticamente. Aguarde a equipe chamar.'}
               </Text>
-            </View>
+            </View> : null}
             {pendingWithdrawal ? (
               <Text style={styles.withdrawPendingText} accessibilityLiveRegion="polite" testID="arena-withdraw-pending">
                 A saída desta fila ainda não foi confirmada. Confira para repetir a mesma solicitação.
@@ -614,9 +659,10 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
             <Button
               palette={participantColors}
               title={pendingWithdrawal ? 'Conferir saída desta fila' : 'Sair desta fila'}
-              variant="ghost"
-              size="sm"
-              textStyle={styles.secondaryActionText}
+              variant="dangerOutline"
+              size="md"
+              leftIcon={<LineIcon name="door" color="#E58A9D" size={18} />}
+              textStyle={styles.leaveActionText}
               disabled={busy || loading || Boolean(pending)}
               onPress={withdraw}
               style={styles.withdrawAction}
@@ -653,7 +699,7 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle} accessibilityRole="header">Experiências disponíveis</Text>
-          {experienceCount ? <Text style={styles.sectionMeta} accessibilityLabel={experienceCount}>{state.experiences.length}</Text> : null}
+          {experienceCount ? <Text style={styles.sectionMeta}>{experienceCount} no catálogo</Text> : null}
         </View>
         {state?.experiences.length === 0 ? (
           <Card variant="default" style={styles.card}>
@@ -695,8 +741,6 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
                 <Text style={styles.experienceStatus}>Entrada na fila encerrada</Text>
               </View> : null}
               {!entry && !pending && permitted ? (
-                <>
-                <View style={styles.experienceDivider} />
                 <Button
                   palette={participantColors}
                   title={busy ? 'Verificando...' : 'Entrar na fila'}
@@ -707,7 +751,6 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
                   onPress={() => join(experience.id)}
                   style={styles.actionButton}
                 />
-                </>
               ) : null}
             </Card>
           );
@@ -740,6 +783,34 @@ export default function RealArenaScreen({ participation, refreshParticipation, o
           <Text style={styles.exitNote}>Ao sair, sua participação será encerrada.</Text>
         </View>
       </ScrollView>
+      {feedback ? <ParticipantDialog {...feedback} testID="arena-result-dialog"
+        tint={result.kind === 'completed' ? colors.semantic.success : result.kind === 'absent' ? colors.semantic.warning : participantColors.destructive}
+        onConfirm={() => {
+          if (!sameSession() || !focused.current) return;
+          setResultNotice({ scope: dialogScope, item: resultFeedback.current.dismiss(dialogScope, result.queueEntryId) });
+        }}
+      /> : canConfirmWithdrawal ? <ParticipantDialog
+        title={called ? 'Desistir desta chamada?' : 'Sair desta fila?'}
+        message={withdrawChoice.message}
+        icon="door"
+        tint={participantColors.destructive}
+        action={called ? 'Desistir da chamada' : 'Sair desta fila'}
+        cancelLabel={called ? 'Manter chamada' : 'Continuar na fila'}
+        onCancel={() => setWithdrawChoice(null)}
+        onConfirm={() => {
+          setWithdrawChoice(null);
+          const current = stateRef.current?.currentQueueEntry;
+          if (focusGeneration.current === withdrawChoice.generation
+              && current?.id === withdrawChoice.entryId && current.status === withdrawChoice.status
+              && !finishedRef.current && !stateRef.current?.pendingIntent) void sendWithdrawal(current.id);
+        }}
+      /> : canConfirmFinish ? <ParticipantDialog
+        title="Deseja sair da Arena?"
+        message="Sua participação será encerrada e não poderá ser retomada."
+        icon="door" action="Sair da Arena" cancelLabel="Continuar na Arena"
+        onCancel={closeFinishChoice} onConfirm={confirmFinish}
+        testID="arena-finish-confirmation"
+      /> : null}
     </AuthBackground>
   );
 }
@@ -797,57 +868,53 @@ const styles = StyleSheet.create({
   syncWarningText: { ...typography.bodySmall, color: colors.semantic.warning, flex: 1 },
 
   // Card principal da fila
-  queueCard: { marginBottom: spacing.sm, alignItems: 'stretch', padding: spacing.lg, backgroundColor: arenaPalette.surface, borderColor: arenaPalette.border },
-  calledCard: { borderColor: arenaPalette.border },
-  calledTitle: { color: participantColors.accent, fontSize: 22 },
+  queueCard: { marginBottom: spacing.md, alignItems: 'stretch', padding: spacing.lg, backgroundColor: arenaPalette.surface, borderColor: colors.border.subtle },
+  calledCard: { backgroundColor: arenaPalette.selected, borderColor: colors.border.glass },
+  calledTitle: { color: colors.text.primary, fontSize: 26 },
   cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   queueTitle: { ...typography.titleMedium, color: colors.text.primary, marginTop: spacing.sm },
   queueExperienceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
   queueExperience: { ...typography.bodyLarge, color: colors.text.primary, flex: 1 },
   positionPanel: {
     marginTop: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
     borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: arenaPalette.accent,
     backgroundColor: arenaPalette.position,
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56,
+    alignItems: 'center', gap: spacing.xs,
   },
-  positionPanelStale: { borderColor: colors.semantic.warning, backgroundColor: colors.semantic.warningBg },
-  positionDivider: { width: 1, height: 28, backgroundColor: arenaPalette.accent },
-  positionLine: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.xs },
-  positionLabel: { fontFamily: typography.fontFamily, fontSize: 22, fontWeight: '700', color: colors.text.primary, flexShrink: 1 },
+  positionPanelStale: { backgroundColor: colors.semantic.warningBg },
+  positionLine: { alignItems: 'center', gap: spacing.xxs },
+  positionLabel: { ...typography.caption, color: colors.text.secondary, textAlign: 'center' },
   // Text nativo independente: métricas próprias, sem herdar a linha pequena de um Text pai.
-  positionNumber: { fontFamily: typography.fontFamily, fontSize: 29, lineHeight: 36, textAlignVertical: 'center', fontWeight: '800', color: participantColors.accent, flexShrink: 1 },
-  positionOrdinal: { fontSize: 21 },
+  positionNumber: { fontFamily: typography.fontFamily, fontSize: 72, fontWeight: '800', color: participantColors.accent, textAlign: 'center' },
+  positionOrdinal: { fontSize: 36 },
   positionNumberStale: { color: colors.semantic.warning },
+  nextInQueue: { ...typography.bodySmall, color: colors.text.primary, textAlign: 'center' },
   stationPanel: {
     marginTop: spacing.md,
     padding: spacing.md,
     borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: `${arenaPalette.border}80`,
-    backgroundColor: arenaPalette.selected,
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    backgroundColor: arenaPalette.surface,
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md,
   },
-  stationDivider: { width: 1, height: 28, backgroundColor: arenaPalette.accent },
   stationInfo: { flex: 1, minWidth: 0 },
   stationLabel: { ...typography.bodySmall, color: colors.text.secondary },
-  stationText: { ...typography.titleMedium, color: colors.text.primary, marginTop: spacing.xxs },
+  stationText: { ...typography.titleLarge, color: colors.text.primary, marginTop: spacing.xxs },
+  stationInstruction: { ...typography.bodySmall, color: colors.text.secondary, marginTop: spacing.sm },
   autoUpdateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
   autoUpdateText: { ...typography.bodySmall, color: arenaPalette.support, flex: 1 },
   autoUpdateTextStale: { color: colors.semantic.warning },
   // PARTICIPANTE-02 (C-15): ação secundária dentro do card da fila, distinta de "Sair da Arena".
-  withdrawAction: { marginTop: spacing.sm, alignSelf: 'center' },
+  withdrawAction: { marginTop: spacing.md, alignSelf: 'stretch', borderColor: participantColors.destructiveBorder, backgroundColor: 'transparent' },
   withdrawPendingText: { ...typography.bodySmall, color: colors.semantic.warning, marginTop: spacing.sm },
 
   // Experiências
-  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.sm, marginBottom: spacing.sm },
-  sectionTitle: { ...typography.titleSmall, color: colors.text.primary, flexShrink: 1 },
+  sectionHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.md, marginBottom: spacing.sm },
+  sectionTitle: { ...typography.titleMedium, color: colors.text.primary, flexShrink: 1 },
   sectionMeta: { ...typography.bodySmall, color: participantColors.accent, backgroundColor: participantColors.selected,
     borderRadius: radii.pill, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs },
-  card: { marginBottom: spacing.sm, alignItems: 'stretch', backgroundColor: arenaPalette.secondary, borderColor: `${arenaPalette.border}80` },
+  card: { marginBottom: spacing.sm, alignItems: 'stretch', backgroundColor: arenaPalette.secondary, borderColor: colors.border.subtle },
   cardCompact: { paddingVertical: spacing.sm },
   cardMine: { borderColor: arenaPalette.border, backgroundColor: arenaPalette.selected },
   mineLabel: { alignSelf: 'flex-start', marginTop: spacing.xs },
@@ -871,7 +938,6 @@ const styles = StyleSheet.create({
   statusDotOpen: { backgroundColor: colors.semantic.success },
   statusDotClosed: { backgroundColor: colors.text.disabled },
   experienceStatus: { ...typography.bodySmall, color: colors.text.secondary, flex: 1 },
-  experienceDivider: { height: 1, backgroundColor: colors.border.subtle, marginTop: spacing.md },
   // PARTICIPANTE-02: estações oficiais (somente leitura).
   stationList: { marginTop: spacing.sm, gap: spacing.xxs },
   stationRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -881,8 +947,8 @@ const styles = StyleSheet.create({
 
   // Ações
   actionsSection: { marginTop: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border.subtle },
-  leaveAction: { marginTop: 0, borderColor: '#A84E66' },
-  leaveActionText: { color: '#E58A9D' },
+  leaveAction: { marginTop: 0, borderColor: participantColors.destructiveBorder },
+  leaveActionText: { color: participantColors.destructive },
   staffNoteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.md },
   staffNote: { ...typography.bodySmall, color: colors.text.secondary, flex: 1, lineHeight: 20 },
   exitNote: { ...typography.bodySmall, color: colors.text.secondary, textAlign: 'center', marginTop: spacing.md },

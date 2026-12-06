@@ -21,7 +21,7 @@ export function pendingEvaluationIds(returnState) {
 
 /** Lê a participação mais recente (primeira página do histórico, ordenada pelo servidor). */
 export async function loadRecentParticipation(client, { fetchHistory, isCurrent = () => true }) {
-  const page = await fetchHistory(client, { limit: 1 });
+  const page = await fetchHistory(client, { limit: 1, completedOnly: true });
   if (!isCurrent()) return undefined;
   return page.items[0] ?? null;
 }

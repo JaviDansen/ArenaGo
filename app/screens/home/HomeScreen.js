@@ -22,7 +22,7 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
   const firstName = rawName ? rawName.split(/\s+/)[0] : '';
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.65} logoTopScrim testID="home-background">
+    <AuthBackground solid testID="home-background">
       <StatusBar style="light" />
       {mode === 'loading' || mode === 'error' ? (
         <View style={styles.stateScreen}>
@@ -247,22 +247,14 @@ function OverviewSection({ overview, navigation }) {
         })}
         style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={[recent.eventName, recent.date ? `${recent.timeLabel} em ${recent.date}` : null, recent.time,
-          recent.statusLabel].filter(Boolean).join(', ')}
+        accessibilityLabel={[recent.eventName, recent.date, recent.statusLabel].filter(Boolean).join(', ')}
         accessibilityHint="Abre os detalhes desta participação"
         testID="home-recent-event-card"
       >
         <View style={styles.recentIcon}><LineIcon name="gamepad" color={participantColors.accent} size={24} /></View>
         <View style={styles.flexText}>
           <Text style={styles.recentName} numberOfLines={2}>{recent.eventName}</Text>
-          {recent.date ? (
-            <View style={styles.recentMetaRow} testID="home-recent-participation-time">
-              <LineIcon name="calendar" color={colors.text.secondary} size={14} />
-              <Text style={styles.recentMeta}>
-                {recent.timeLabel}: {recent.date}{recent.time ? ` às ${recent.time}` : ''}
-              </Text>
-            </View>
-          ) : null}
+          {recent.date ? <Text style={styles.recentDate} testID="home-recent-participation-date">{recent.date}</Text> : null}
           <View style={styles.recentBadge}>
             <Badge palette={participantColors} label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
           </View>
@@ -508,7 +500,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     marginTop: spacing.sm,
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.border.subtle,
@@ -528,19 +521,13 @@ const styles = StyleSheet.create({
     ...typography.titleSmall,
     color: colors.text.primary,
   },
-  recentMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-  },
-  recentMeta: {
+  recentDate: {
     ...typography.bodySmall,
     color: colors.text.secondary,
-    flexShrink: 1,
+    marginTop: spacing.xs,
   },
   recentBadge: {
     flexDirection: 'row',
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
 });

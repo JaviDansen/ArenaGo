@@ -82,6 +82,21 @@ test("E08.10 histórico pagina antes das agregações, com lookahead e cursor do
   const query = f.queries.find(q => q.text.includes("WITH scoped"))!; assert.ok(query.params.includes(2)); assert.ok(query.params.includes(joined)); assert.match(query.text, /\(p.joined_at,p.id\)</);
   assert.ok(query.text.indexOf("LIMIT") < query.text.indexOf("LATERAL")); assert.equal(JSON.stringify(result).includes("PRIVATE"), false);
 });
+
+test("REF01 histórico solicitado pelo participante filtra encerradas com atendimento concluído antes do limite", async () => {
+  const f = fixture([row(2), row(1)]);
+  const page = historyQuery.parse({ limit: "1", completedOnly: "true", cursor: encodeHistoryCursor(joined, id(9)) });
+  const result = await f.service.getHistory(id(5), page);
+  assert.equal(result.items.length, 1); assert.ok(result.nextCursor);
+  const query = f.queries.find(q => q.text.includes("WITH scoped"))!;
+  assert.match(query.text, /p.status='finished' AND EXISTS/);
+  assert.match(query.text, /q.participation_id=p.id AND q.event_id=p.event_id AND s.status='completed'/);
+  assert.ok(query.text.indexOf("EXISTS") < query.text.indexOf("LIMIT"));
+  assert.match(query.text, /\(p.joined_at,p.id\)</);
+  assert.equal(historyQuery.safeParse({ completedOnly: "false" }).success, false);
+  const normal = fixture([]); await normal.service.getHistory(id(5), { limit: 20 });
+  assert.doesNotMatch(normal.queries.find(q => q.text.includes("WITH scoped"))!.text, /p.status='finished' AND EXISTS/);
+});
 test("E08.10 histórico e pendências vazios têm 200 informativo sem cursores artificiais", async () => {
   const f = fixture([]); assert.deepEqual(await f.service.getHistory(id(5), { limit: 20 }), { items: [], nextCursor: null }); assert.deepEqual(await f.service.getPending(id(5)), { items: [] });
 });

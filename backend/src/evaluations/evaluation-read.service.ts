@@ -70,16 +70,19 @@ export class EvaluationReadService {
   async getHistory(userId: string, page: HistoryPage) {
     return this.snapshot(async (tx, at) => {
       const cursor = page.cursor, after = cursor ? sql`(p.joined_at,p.id)<(${cursor.joinedAt}::timestamptz,${cursor.id}::uuid)` : sql`true`;
-      const query = evaluationReadProjection(this.selection(userId, after, sql`ORDER BY p.joined_at DESC,p.id DESC LIMIT ${page.limit + 1}`), at);
+      const visible = page.completedOnly ? sql`p.status='finished' AND EXISTS (
+        SELECT 1 FROM queue_entries q JOIN service_sessions s ON s.queue_entry_id=q.id AND s.experience_id=q.experience_id
+        WHERE q.participation_id=p.id AND q.event_id=p.event_id AND s.status='completed')` : sql`true`;
+      const query = evaluationReadProjection(this.selection(userId, sql`${after} AND ${visible}`, sql`ORDER BY p.joined_at DESC,p.id DESC LIMIT ${page.limit + 1}`), at);
       const rows = (await tx.execute<EvaluationReadRow>(sql`SELECT * FROM (${query}) projected ORDER BY "joinedAt" DESC,"participationId" DESC`)).rows;
-      const visible = rows.slice(0, page.limit);
-      const items: ParticipationHistoryItem[] = visible.map(row => {
+      const selected = rows.slice(0, page.limit);
+      const items: ParticipationHistoryItem[] = selected.map(row => {
         const info = eligibility(row);
         return { participationId: row.participationId, event: { id: row.eventId, name: row.eventName }, status: row.status,
           joinedAt: row.joinedAt, arenaEnteredAt: row.arenaEnteredAt, finishedAt: row.finishedAt, finishReason: row.finishReason,
           completedServicesCount: info.completedServicesCount, evaluation: { eligible: info.eligible, submitted: info.submitted, pending: info.pending } };
       });
-      const last = visible.at(-1);
+      const last = selected.at(-1);
       return { items, nextCursor: rows.length > page.limit && last ? encodeHistoryCursor(last.joinedAt, last.participationId) : null };
     });
   }

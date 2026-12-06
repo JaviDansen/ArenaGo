@@ -1,8 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import { useContext, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground, Badge, Button, Card, InputField, ScreenHeader } from '../../components/ui';
+import StarRating from '../../components/ui/StarRating';
 import { ParticipationContext } from '../../context/ParticipationContext';
 import { colors, spacing, typography } from '../../theme';
 import participantColors from '../../theme/participantColors';
@@ -37,7 +38,7 @@ export default function EvaluationScreen({ navigation, real = false, onSubmit, o
   }
 
   return (
-    <AuthBackground variant="login" overlayOpacity={0.68} testID="evaluation-background">
+    <AuthBackground solid testID="evaluation-background">
       <StatusBar style="light" />
       <ScreenHeader title="Avaliar evento" onBack={() => navigation.goBack()} testID="evaluation-header" />
       <ScrollView
@@ -59,22 +60,7 @@ export default function EvaluationScreen({ navigation, real = false, onSubmit, o
         <Card palette={participantColors} variant="highlight" style={styles.formCard}>
           <Text style={styles.message}>Obrigado por participar!</Text>
           <Text style={styles.prompt}>Como foi sua experiência?</Text>
-          <View style={styles.stars}>
-            {[1, 2, 3, 4, 5].map((value) => (
-              <Pressable
-                key={value}
-                style={styles.starButton}
-                onPress={() => setRating(value)}
-                accessibilityRole="radio"
-                accessibilityLabel={`${value} ${value === 1 ? 'estrela' : 'estrelas'}`}
-                accessibilityState={{ selected: rating === value }}
-              >
-                <Text style={[styles.star, value <= rating && styles.selectedStar]}>
-                  {value <= rating ? '★' : '☆'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <StarRating rating={rating} onChange={setRating} disabled={submitting || pendingIntent} />
           <InputField
             label="Comentário (opcional)"
             value={comment}
@@ -126,10 +112,6 @@ const styles = StyleSheet.create({
   formCard: { alignItems: 'stretch', marginTop: spacing.xl },
   message: { ...typography.titleSmall, color: colors.text.primary },
   prompt: { ...typography.bodyLarge, color: colors.text.secondary, marginTop: spacing.md },
-  stars: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md },
-  starButton: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48 },
-  star: { color: colors.text.muted, fontSize: 36 },
-  selectedStar: { color: colors.semantic.warning },
   commentField: { marginTop: spacing.lg },
   commentInput: { minHeight: 104, textAlignVertical: 'top' },
   actionButton: { marginTop: spacing.md },

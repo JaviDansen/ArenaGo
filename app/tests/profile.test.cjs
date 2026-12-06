@@ -260,9 +260,17 @@ test('UI-11/12: ProfileScreen renders modernized dark Design System, structured 
   assert.ok(texts.includes('Jogos de Interesse'));
   assert.ok(texts.includes('Mercado de Games'));
 
+  const colors = loadModule('theme/colors.js', require).exports.default;
+  const participantColors = loadModule('theme/participantColors.js', require).exports.default;
+  const flatStyle = style => Array.isArray(style) ? Object.assign({}, ...style.map(flatStyle)) : (style || {});
+  assert.equal(colors.text.primary, '#FFFFFF');
   for (const game of questionnaire.yourGames) {
     assert.ok(texts.includes(game), 'Missing TagChip/game text: ' + game);
+    const label = h.nodes.find(n => n.type === 'Text' && textOf(n) === game);
+    assert.equal(flatStyle(label.props.style).color, colors.text.primary, `nome do jogo branco: ${game}`);
   }
+  const gamesTitle = h.nodes.find(n => n.type === 'Text' && textOf(n) === 'Jogos de Interesse');
+  assert.equal(flatStyle(gamesTitle.props.style).color, participantColors.accent);
 
   const editBtn = h.nodes.find((n) => n.props?.accessibilityLabel === 'Editar questionário');
   assert.ok(editBtn);

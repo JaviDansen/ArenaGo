@@ -29,6 +29,14 @@ export const AUTH_BACKGROUND_PRESETS = {
     bottomOverlayOpacity: 0.55,
     statusScrimOpacity: 0.2,
   },
+  loginWelcome: {
+    imageOpacity: 1,
+    topOverlayOpacity: 0.12,
+    formScrimOpacity: 0.38,
+    bottomOverlayOpacity: 0,
+    statusScrimOpacity: 0,
+    overlayColor: '#000000',
+  },
   login: {
     imageOpacity: 1,
     topOverlayOpacity: 0.6,
@@ -84,6 +92,12 @@ function createTopStatusScrimWeights(stepCount) {
 export const BOTTOM_SCRIM_WEIGHTS = createBottomScrimWeights(BOTTOM_SCRIM_STEP_COUNT);
 export const TOP_STATUS_SCRIM_WEIGHTS = createTopStatusScrimWeights(TOP_STATUS_SCRIM_STEP_COUNT);
 
+// Login: preserve contrast around the form, then reveal the lower artwork smoothly.
+const LOGIN_SCRIM_WEIGHTS = Array.from({ length: 32 }, (_, index) => {
+  const progress = Math.max(0, Math.min(1, (index / 31 - 0.55) / 0.38));
+  return 1 - progress * progress * (3 - 2 * progress);
+});
+
 function loadDefaultAuthBackground() {
   try {
     // eslint-disable-next-line global-require
@@ -107,7 +121,7 @@ const DEFAULT_WELCOME_BACKGROUND_SOURCE = loadDefaultWelcomeBackground() || DEFA
 const DEFAULT_BACKGROUND_SOURCE = DEFAULT_AUTH_BACKGROUND_SOURCE;
 
 export function resolveDefaultBackgroundForVariant(variant = 'login') {
-  if (variant === 'welcome') {
+  if (variant === 'welcome' || variant === 'loginWelcome') {
     return DEFAULT_WELCOME_BACKGROUND_SOURCE;
   }
   return DEFAULT_AUTH_BACKGROUND_SOURCE;
@@ -136,6 +150,7 @@ export function AuthBackground({
   disableImage = false,
   showAmbientGlow = true,
   overlayOpacity,
+  solid = false,
   logoTopScrim = false,
   useSafeArea = true,
   style,
@@ -154,11 +169,21 @@ export function AuthBackground({
       : defaultSource;
 
   const ContentWrapper = useSafeArea ? SafeAreaView : View;
+  const artwork = resolvedSource ? (
+    <Image
+      source={resolvedSource}
+      resizeMode="cover"
+      style={[styles.backgroundImage, { opacity: preset.imageOpacity }]}
+      onError={() => setImageLoadFailed(true)}
+      accessible={false}
+      testID={`${testID}-image`}
+    />
+  ) : null;
 
   return (
-    <View style={[styles.root, style]} testID={testID}>
+    <View style={[styles.root, solid && styles.solid, style]} testID={testID}>
       {/* Camada de fundo e contraste (nunca intercepta toques nem leitura de tela) */}
-      <View
+      {!solid ? <View
         style={styles.backdropContainer}
         pointerEvents="none"
         accessibilityElementsHidden
@@ -173,26 +198,33 @@ export function AuthBackground({
           </>
         ) : null}
 
-        {resolvedSource ? (
-          <Image
-            source={resolvedSource}
-            resizeMode="cover"
-            style={[styles.backgroundImage, { opacity: preset.imageOpacity }]}
-            onError={() => setImageLoadFailed(true)}
-            accessible={false}
-            testID={`${testID}-image`}
-          />
-        ) : null}
+        {variant === 'loginWelcome' && artwork ? (
+          <View style={styles.loginArtworkFrame} pointerEvents="none" testID={`${testID}-artwork-frame`}>
+            {artwork}
+          </View>
+        ) : artwork}
 
         {/* Camada global de proteção de contraste */}
         <View
           style={[
             styles.overlayLayer,
-            { backgroundColor: colors.background.canvas, opacity: preset.topOverlayOpacity },
+            { backgroundColor: preset.overlayColor ?? colors.background.canvas, opacity: preset.topOverlayOpacity },
           ]}
           pointerEvents="none"
           testID={`${testID}-overlay-top`}
         />
+
+        {variant === 'loginWelcome' ? (
+          <View style={styles.overlayLayer} pointerEvents="none" testID={`${testID}-form-scrim`}>
+            {LOGIN_SCRIM_WEIGHTS.map((weight, index) => (
+              <View
+                // eslint-disable-next-line react/no-array-index-key
+                key={`login-scrim-${index}`} style={[styles.scrimBand, {
+                  backgroundColor: '#000000', opacity: Number((weight * preset.formScrimOpacity).toFixed(4)),
+                }]} pointerEvents="none" />
+            ))}
+          </View>
+        ) : null}
 
         {logoTopScrim && variant !== 'welcome' ? (
           <View style={styles.logoTopScrim} pointerEvents="none" testID={`${testID}-logo-scrim`}>
@@ -257,7 +289,7 @@ export function AuthBackground({
             />
           ))}
         </View>
-      </View>
+      </View> : null}
 
       {/* Conteúdo interativo respeitando Safe Areas */}
       <ContentWrapper style={[styles.safeArea, contentStyle]}>
@@ -272,6 +304,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.base,
   },
+  solid: { backgroundColor: colors.background.base },
   backdropContainer: {
     ...StyleSheet.absoluteFill,
     backgroundColor: colors.background.canvas,
@@ -298,6 +331,14 @@ const styles = StyleSheet.create({
   backgroundImage: {
     ...StyleSheet.absoluteFill,
     width: '100%',
+    height: '100%',
+  },
+  loginArtworkFrame: {
+    position: 'absolute',
+    top: '34%',
+    right: 0,
+    width: '100%',
+    maxWidth: 560,
     height: '100%',
   },
   overlayLayer: {

@@ -94,7 +94,7 @@ for (const full of [true, false]) {
     });
     try {
       await h.actAsync(flush); input(h, 'evaluation-edit-comment', 'Muito bom');
-      await h.actAsync(() => h.press(full ? 'Salvar avaliação' : 'Adicionar primeiro comentário'));
+      await h.actAsync(() => h.press('Salvar alterações'));
       assert.equal(calls[0].path, `/evaluations/${EVAL}`);
       assert.equal(Object.hasOwn(calls[0].payload, 'rating'), false);
       assert.equal(calls[0].payload.comment, 'Muito bom');
@@ -155,7 +155,7 @@ test('P03 Perfil relê estatísticas oficiais na retomada sem calcular valores l
   } finally { h.unmount(); }
 });
 
-test('P03 saída da espera exige confirmação em Card e descarta confirmação de outra sessão', async () => {
+test('P03 saída da espera exige confirmação em modal e descarta confirmação de outra sessão', async () => {
   const { createExternalRig } = require('./helpers/externalQueueR01Harness.cjs');
   const { Renderer } = require('./helpers/visualR01Harness.cjs');
   let attempts = 0;

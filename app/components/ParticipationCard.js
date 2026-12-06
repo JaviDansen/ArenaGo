@@ -48,26 +48,33 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${eventName}${date ? `, ${date}` : ''}`}
+      accessibilityLabel={participantVisual
+        ? [eventName, date, stayDuration ? `Permanência: ${stayDuration}` : 'Permanência não registrada', evaluationLabel].filter(Boolean).join(', ')
+        : `${eventName}${date ? `, ${date}` : ''}`}
       accessibilityState={{ disabled: !onPress }}
     >
       <View style={styles.cardRow}>
       <View style={styles.cardContent}>
-      <View style={styles.headingRow}>
-        <Text style={styles.eventName}>{eventName}</Text>
-        {evaluationLabel ? (
+      <View style={participantVisual ? styles.participantHeading : styles.headingRow}>
+        <Text style={[styles.eventName, participantVisual && styles.participantEventName]}>{eventName}</Text>
+        {!participantVisual && evaluationLabel ? (
           <View style={[styles.badge, { backgroundColor: evaluationColor.bg, borderColor: evaluationColor.border }]}>
             <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
           </View>
         ) : null}
       </View>
-      {date ? <View style={styles.infoRow}>{participantVisual ? <LineIcon name="calendar" color={participantColors.accent} size={16} /> : null}<Text style={styles.info}>{date}</Text></View> : null}
+      {date ? <View style={styles.infoRow}>{participantVisual ? <LineIcon name="calendar" color={participantColors.accent} size={16} /> : null}<Text style={[styles.info, participantVisual && styles.participantDate]}>{date}</Text></View> : null}
       {stayDuration ? (
         <View style={styles.infoRow}>{participantVisual ? <LineIcon name="clock" color={participantColors.accent} size={16} /> : null}<Text style={styles.info}>Permanência: {stayDuration}</Text></View>
       ) : (
         // Sem saída registrada não há permanência válida: não estimamos um valor.
         <View style={styles.infoRow}>{participantVisual ? <LineIcon name="clock" color={participantColors.accent} size={16} /> : null}<Text style={styles.infoMuted}>Permanência não registrada</Text></View>
       )}
+      {participantVisual && evaluationLabel ? (
+        <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
+          <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
+        </View>
+      ) : null}
       </View>
       {participantVisual && onPress ? <Text style={styles.chevron} accessibilityElementsHidden importantForAccessibility="no">›</Text> : null}
       </View>
@@ -88,7 +95,10 @@ const styles = StyleSheet.create({
     opacity: 0.82,
     borderColor: colors.brand.primaryLight,
   },
-  participantCard: { borderColor: '#44306B', paddingVertical: spacing.md },
+  participantCard: { backgroundColor: participantColors.surface, borderColor: colors.border.subtle, paddingVertical: spacing.lg },
+  participantHeading: { marginBottom: spacing.xxs },
+  participantEventName: { ...typography.titleMedium, flex: 0 },
+  participantDate: { color: colors.text.primary, fontWeight: typography.weights.semiBold },
   cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   cardContent: { flex: 1, minWidth: 0 },
   headingRow: {
@@ -113,6 +123,7 @@ const styles = StyleSheet.create({
     ...typography.micro,
     fontWeight: '700',
   },
+  participantBadge: { alignSelf: 'flex-start', maxWidth: '100%', borderWidth: 0, marginTop: spacing.md },
   info: {
     ...typography.bodySmall,
     color: colors.text.secondary,
