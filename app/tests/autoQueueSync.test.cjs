@@ -1160,6 +1160,7 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
+      if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
       if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
       if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
       return require(dep);
@@ -1494,6 +1495,7 @@ test('HomeFlowScreen: ExternalQueueScreen suspende polling ao perder foco e reto
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
+      if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
       if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
       if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
       return require(dep);

@@ -13,13 +13,20 @@ import { TotpActivationController } from "./totp-activation.controller";
 import { TotpActivationService } from "./totp-activation.service";
 import { TotpEnrollmentController } from "./totp-enrollment.controller";
 import { TotpEnrollmentService } from "./totp-enrollment.service";
+import { PasswordResetController } from "./password-reset.controller";
+import { PasswordResetIpLimiter, PasswordResetService } from "./password-reset.service";
+import { PasswordResetMailer, RESEND_PASSWORD_DELIVERY } from "./password-reset.mailer";
 
 @Module({
   imports: [DatabaseModule],
-  controllers: [AuthController, TotpActivationController, TotpEnrollmentController],
+  controllers: [AuthController, TotpActivationController, TotpEnrollmentController, PasswordResetController],
   providers: [
     TotpActivationService,
     TotpEnrollmentService,
+    PasswordResetService,
+    PasswordResetIpLimiter,
+    ResendEmailVerificationMailer,
+    { provide: RESEND_PASSWORD_DELIVERY, useClass: PasswordResetMailer },
     EmailVerificationPolicy,
     EmailVerificationService,
     EmailVerificationHttpService,
@@ -28,7 +35,7 @@ import { TotpEnrollmentService } from "./totp-enrollment.service";
       return readEmailVerificationConfig();
     } },
     { provide: RESEND_TRANSPORT, useValue: resendFetchTransport },
-    { provide: EMAIL_DELIVERY, useClass: ResendEmailVerificationMailer },
+    { provide: EMAIL_DELIVERY, useExisting: ResendEmailVerificationMailer },
     AuthService,
     LoginRateLimiterService,
     RegistrationRateLimiterService,

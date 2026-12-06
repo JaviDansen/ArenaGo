@@ -82,7 +82,7 @@ test('login and registration password controls preserve the entered values', () 
   }
 });
 
-test('password recovery accepts an email while submission remains unavailable', () => {
+test('password recovery accepts an email and exposes the real recovery action', () => {
   const h = createHarness('screens/auth/ForgotPasswordScreen.js');
   const input = () => h.nodes.find((node) => node.type === 'TextInput'
     && node.props?.testID === 'forgot-password-email-input');
@@ -91,10 +91,9 @@ test('password recovery accepts an email while submission remains unavailable', 
   assert.ok(input());
   h.act(() => input().props.onChangeText('pessoa@example.com'));
   assert.equal(input().props.value, 'pessoa@example.com');
-  assert.equal(submit().props.disabled, true);
-  assert.equal(submit().props.onPress, undefined);
-  assert.ok(h.nodes.some((node) => node.type === 'Text'
-    && textOf(node).includes('A recuperação de senha ainda não está disponível.')));
+  assert.equal(submit().props.disabled, false);
+  assert.equal(typeof submit().props.onPress, 'function');
+  assert.ok(h.nodes.some(node => textOf(node) === 'Já tenho um código'));
   assert.ok(h.nodes.some((node) => node.type === 'Pressable'
     && node.props?.testID === 'forgot-password-return-button' && !node.props.disabled));
 });

@@ -13,7 +13,8 @@ const item = {
 function harness(historyItem = item, get = async () => ({ evaluation: {
   id: '33333333-3333-4333-8333-333333333333', participationId: ID, rating: 4, comment: null,
 } })) {
-  let currentState, effect;
+  const states = [];
+  let stateIndex = 0, effect;
   const calls = [];
   const service = loadModule('services/participationHistoryService.js', require).exports;
   const participation = loadModule('utils/participation.js', require).exports;
@@ -21,18 +22,24 @@ function harness(historyItem = item, get = async () => ({ evaluation: {
     if (name === 'react') return {
       useContext: () => ({ isAuthenticated: true, user: { id: 'A' }, httpClient: { get }, getSessionEpoch: () => 1 }),
       useEffect: fn => { effect = fn; },
-      useState: initial => { if (currentState === undefined) currentState = initial; return [currentState, next => { currentState = next; }]; },
+      useState: initial => {
+        const index = stateIndex++;
+        if (!(index in states)) states[index] = initial;
+        return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+      },
     };
     if (name === 'react-native') return { ScrollView: 'ScrollView', Text: 'Text', View: 'View', StyleSheet: { create: s => s } };
     if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
     if (name === '../../components/ui') return createParticipantUiStubs();
     if (name === '../../context/AuthContext') return { AuthContext: {} };
+    if (name === '../../services/participationActionService') return { defaultParticipationActionStorage: { get: async () => null } };
     if (name === '../../theme') return createParticipantThemeStub();
     if (name === '../../services/participationHistoryService') return service;
     if (name === '../../utils/participation') return participation;
     return require(name);
   }).exports;
   const render = () => {
+    stateIndex = 0;
     const tree = module.default({ route: { params: { historyItem, participationId: ID } },
       navigation: { goBack: () => calls.push('back'), navigate: (...args) => calls.push(args) } });
     const all = nodes(tree);

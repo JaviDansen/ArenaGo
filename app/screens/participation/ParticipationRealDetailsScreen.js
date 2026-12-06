@@ -1,13 +1,14 @@
 import { useContext, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground, Badge, Button, Card, LineIcon, ScreenHeader } from '../../components/ui';
 import { AuthContext } from '../../context/AuthContext';
-import { fetchParticipationEvaluation, validateHistoryItem } from '../../services/participationHistoryService';
+import { fetchCompletedExperiences, fetchParticipationEvaluation, fetchParticipationHistoryItem, validateHistoryItem } from '../../services/participationHistoryService';
 import { formatStayDuration } from '../../utils/participation';
 import { colors, spacing, typography } from '../../theme';
 import participantColors from '../../theme/participantColors';
+import { defaultParticipationActionStorage } from '../../services/participationActionService';
 
 export function dateText(value) {
   if (!value) return 'Não registrado';
@@ -80,11 +81,67 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
   const client = auth?.httpClient;
   const userId = auth?.isAuthenticated ? auth?.user?.id : null;
   const epoch = auth?.getSessionEpoch?.() ?? null;
-  const item = route?.params?.historyItem;
+  const providedItem = route?.params?.historyItem;
   const participationId = route?.params?.participationId;
+  const [historyState, setHistoryState] = useState(null);
+  const ownsHistory = historyState?.userId === userId && historyState?.epoch === epoch
+    && historyState?.client === client && historyState?.participationId === participationId;
+  const item = ownsHistory && historyState.item ? historyState.item : providedItem;
   const valid = validateHistoryItem(item) && item.participationId === participationId;
   const submitted = valid && item.evaluation.submitted;
   const [evaluationState, setEvaluationState] = useState({ loading: false, evaluation: null, error: null });
+  const [servicesState, setServicesState] = useState({ loading: true, items: [], error: null });
+  const [reload, setReload] = useState(0);
+  const [editIntentState, setEditIntentState] = useState(null);
+
+  useEffect(() => {
+    let current = true;
+    if (userId && participationId) {
+      defaultParticipationActionStorage.get(userId, 'evaluation-edit').then(intent => {
+        if (current) setEditIntentState({ userId, epoch, client, participationId, intent, error: false });
+      }).catch(() => {
+        if (current) setEditIntentState({ userId, epoch, client, participationId, intent: null, error: true });
+      });
+    }
+    return () => { current = false; };
+  }, [userId, epoch, client, participationId, reload]);
+
+  useEffect(() => {
+    let current = true;
+    if (userId && client && participationId) {
+      fetchParticipationHistoryItem(client, participationId, { isCurrent: () => current }).then(item => {
+        if (current) setHistoryState({ userId, epoch, client, participationId, item, error: null });
+      }).catch(() => {
+        if (current) setHistoryState(previous => ({ userId, epoch, client, participationId,
+          item: previous?.userId === userId && previous?.epoch === epoch && previous?.client === client
+            && previous?.participationId === participationId ? previous.item : null,
+          error: 'Não foi possível atualizar a participação. Exibindo os últimos dados disponíveis.' }));
+      });
+    }
+    return () => { current = false; };
+  }, [client, userId, epoch, participationId, reload]);
+
+  useEffect(() => {
+    const refresh = () => setReload(value => value + 1);
+    const unsubscribe = navigation?.addListener?.('focus', refresh);
+    const subscription = AppState?.addEventListener?.('change', next => {
+      if (next === 'active' && navigation?.isFocused?.() !== false) refresh();
+    });
+    return () => { unsubscribe?.(); subscription?.remove(); };
+  }, [navigation]);
+
+  useEffect(() => {
+    let current = true;
+    setServicesState({ loading: true, items: [], error: null });
+    if (valid && userId && client) {
+      fetchCompletedExperiences(client, participationId).then(items => {
+        if (current) setServicesState({ loading: false, items, error: null });
+      }).catch(() => {
+        if (current) setServicesState({ loading: false, items: [], error: 'Não foi possível carregar as experiências concluídas.' });
+      });
+    }
+    return () => { current = false; };
+  }, [client, userId, epoch, participationId, valid, reload]);
 
   useEffect(() => {
     let current = true;
@@ -100,7 +157,7 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
         error: 'Não foi possível carregar a avaliação registrada.' });
     });
     return () => { current = false; };
-  }, [client, userId, epoch, participationId, submitted]);
+  }, [client, userId, epoch, participationId, submitted, reload]);
 
   if (!valid) {
     return (
@@ -120,7 +177,11 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
   }
 
   const evaluation = evaluationState.evaluation;
-  const entry = item.arenaEnteredAt ?? item.joinedAt;
+  const ownEditState = editIntentState?.userId === userId && editIntentState?.epoch === epoch
+    && editIntentState?.client === client && editIntentState?.participationId === participationId;
+  const pendingEdit = ownEditState && editIntentState.intent?.participationId === participationId
+    && editIntentState.intent?.evaluationId === evaluation?.id;
+  const entry = item.arenaEnteredAt;
   const statusLabel = `PARTICIPAÇÃO ${participationStatusText(item.status).toLocaleUpperCase('pt-BR')}`;
   const statusVariant = item.status === 'finished' || item.status === 'active' ? 'success' : item.status === 'canceled' ? 'default' : 'warning';
   const finishNotice = ['finished', 'canceled'].includes(item.status) ? exceptionalFinishNotice(item.finishReason) : null;
@@ -130,6 +191,8 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
       <StatusBar style="light" />
       <ScreenHeader title="Detalhes da participação" onBack={() => navigation.goBack()} testID="participation-details-header" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {ownsHistory && historyState.error ? <><Text style={styles.error} accessibilityRole="alert">{historyState.error}</Text>
+          <Button title="Atualizar participação" onPress={() => setReload(value => value + 1)} /></> : null}
         {item.status !== 'finished' ? <Badge label={statusLabel} variant={statusVariant} style={item.status === 'canceled' ? styles.neutralBadge : undefined} /> : null}
         <Text style={styles.title}>{item.event.name}</Text>
         <View style={styles.summary} testID="participation-summary">
@@ -146,11 +209,24 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
             <Text style={styles.note}>{finishNotice.message}</Text>
           </View> : null}
         </Card>
+        <Card variant="elevated" padding={spacing.md} style={styles.detailCard}>
+          <Text style={styles.section}>Experiências concluídas</Text>
+          {servicesState.loading ? <Text style={styles.notice}>Carregando experiências...</Text>
+            : servicesState.error ? <><Text style={styles.error}>{servicesState.error}</Text>
+              <Button title="Tentar carregar experiências novamente" onPress={() => setReload(value => value + 1)} /></>
+              : servicesState.items.length === 0 ? <Text style={styles.notice}>Nenhum atendimento concluído nesta participação.</Text>
+                : servicesState.items.map(service => <View key={service.id} style={styles.rowDivider}>
+                  <Text style={styles.note}>{service.experienceName} • {service.stationLabel}</Text>
+                  <Text style={styles.note}>Chamada: {dateText(service.calledAt)}</Text>
+                  <Text style={styles.note}>Conclusão: {dateText(service.completedAt)}</Text>
+                </View>)}
+        </Card>
         <Card variant="elevated" padding={spacing.md} style={[styles.detailCard, styles.evaluationCard]}>
           <Text style={styles.section} accessibilityRole="header">Sua avaliação</Text>
           {submitted ? (
             evaluationState.loading ? <Text style={styles.notice}>Carregando avaliação...</Text>
-            : evaluationState.error ? <Text style={styles.error}>{evaluationState.error}</Text>
+            : evaluationState.error ? <><Text style={styles.error}>{evaluationState.error}</Text>
+              <Button title="Tentar carregar avaliação novamente" onPress={() => setReload(value => value + 1)} /></>
             : evaluation ? (
               <>
                 <View style={styles.ratingRow} accessible accessibilityLabel={`${evaluation.rating} de 5 estrelas`} testID="participation-rating">
@@ -168,6 +244,15 @@ export default function ParticipationRealDetailsScreen({ route, navigation }) {
                   <Text style={styles.commentLabel}>Seu comentário</Text>
                   <Text style={styles.comment}>{evaluation.comment}</Text>
                 </View> : null}
+                {evaluation.permissions?.canEditRating || evaluation.permissions?.canEditComment || evaluation.permissions?.canAddFirstComment ? (
+                  <Button title={evaluation.permissions.canEditRating ? 'Editar avaliação' : 'Adicionar primeiro comentário'}
+                    style={styles.actionButton} onPress={() => navigation.navigate('RealEvaluationEdit', { participationId })} />
+                ) : <Text style={styles.note}>Edição indisponível conforme o prazo da avaliação.</Text>}
+                {pendingEdit ? <Button title="Conferir tentativa anterior" style={styles.actionButton}
+                  onPress={() => navigation.navigate('RealEvaluationEdit', { participationId })} /> : null}
+                {ownEditState && editIntentState.error ? <Text style={styles.error} accessibilityRole="alert">
+                  Não foi possível conferir as tentativas armazenadas. Atualize a participação antes de editar.
+                </Text> : null}
               </>
             ) : <Text style={styles.notice}>Avaliação indisponível.</Text>
           ) : item.evaluation.pending ? (

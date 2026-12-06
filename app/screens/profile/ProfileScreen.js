@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  AppState,
   Image,
   Pressable,
   ScrollView,
@@ -115,6 +115,9 @@ export default function ProfileScreen({ navigation, route }) {
     const refresh = () => { void loadProfile(); void loadStatistics(); };
     if (navigation?.isFocused?.() !== false) refresh();
     const unsubscribeFocus = navigation?.addListener?.('focus', refresh);
+    const resumeSubscription = AppState?.addEventListener?.('change', next => {
+      if (next === 'active' && navigation?.isFocused?.() !== false) refresh();
+    });
     const unsubscribeBlur = navigation?.addListener?.('blur', () => {
       requestVersion += 1;
       pending = false;
@@ -126,6 +129,7 @@ export default function ProfileScreen({ navigation, route }) {
       reloadRef.current = null;
       reloadStatisticsRef.current = null;
       unsubscribeFocus?.();
+      resumeSubscription?.remove();
       unsubscribeBlur?.();
     };
   }, [client, userId, isAuthenticated, sessionEpoch, navigation]);
@@ -196,8 +200,8 @@ export default function ProfileScreen({ navigation, route }) {
                   style={[styles.emailStatus, styles.emailActionTarget]}
                   accessibilityRole="button"
                   accessibilityLabel="Confirmar e-mail"
-                  accessibilityHint="Informa a disponibilidade da confirmação de e-mail"
-                  onPress={() => Alert.alert('Confirmação de e-mail', 'A confirmação de e-mail ainda não está disponível no aplicativo.')}
+                  accessibilityHint="Abre a confirmação de e-mail e a solicitação de novo envio"
+                  onPress={() => navigation?.navigate('EmailVerification')}
                   hitSlop={8}
                 >
                   <View style={styles.envelope} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

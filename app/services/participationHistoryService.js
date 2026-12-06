@@ -156,3 +156,36 @@ export async function fetchParticipationEvaluation(client, participationId) {
   }
   return evaluation;
 }
+
+export async function fetchCompletedExperiences(client, participationId) {
+  if (!UUID.test(participationId)) throw new Error('Identificador de participação inválido.');
+  const body = await client.get(`/participations/${participationId}/completed-experiences`, { auth: true });
+  const seen = new Set();
+  if (body?.participationId !== participationId || !Array.isArray(body.items)) throw new Error('Atendimentos inválidos.');
+  for (const item of body.items) {
+    if (!UUID.test(item?.id) || seen.has(item.id) || !UUID.test(item.experienceId) || !UUID.test(item.stationId)
+      || typeof item.experienceName !== 'string' || !item.experienceName.trim()
+      || typeof item.stationLabel !== 'string' || !item.stationLabel.trim()
+      || typeof item.calledAt !== 'string' || typeof item.completedAt !== 'string'
+      || !validInstant(item.calledAt) || !validInstant(item.completedAt)) throw new Error('Atendimentos inválidos.');
+    seen.add(item.id);
+  }
+  return body.items;
+}
+
+export async function fetchParticipationHistoryItem(client, participationId, { isCurrent = () => true } = {}) {
+  if (!UUID.test(participationId)) throw new Error('Identificador de participação inválido.');
+  let cursor = null;
+  const seen = new Set();
+  do {
+    if (!isCurrent()) return null;
+    const page = await fetchParticipationHistory(client, { limit: 50, cursor });
+    if (!isCurrent()) return null;
+    const item = page.items.find(value => value.participationId === participationId);
+    if (item) return item;
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new Error('Cursor de histórico repetido.');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  throw new Error('Participação indisponível nesta conta.');
+}

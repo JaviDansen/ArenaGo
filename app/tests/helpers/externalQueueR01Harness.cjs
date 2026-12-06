@@ -9,7 +9,7 @@ const historyItem = (participation = waiting, name = 'Evento real') => ({
   evaluation: { eligible: false, submitted: false, pending: false },
 });
 
-async function createExternalRig({ syncStale = false, clock = createClock(), httpClient,
+async function createExternalRig({ syncStale = false, clock = createClock(), httpClient, cancellationService, onAlert,
   getPage = async () => ({ items: [historyItem()], nextCursor: null }) } = {}) {
   const requests = [], navigation = [], contexts = React.createContext(null);
   let epoch = 1, focused = true, refreshes = 0, syncs = 0;
@@ -33,13 +33,14 @@ async function createExternalRig({ syncStale = false, clock = createClock(), htt
   };
   const { default: Screen } = loadWithClock('screens/home/HomeFlowScreen.js', name => {
     if (name === 'react') return React;
-    if (name === 'react-native') return { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    if (name === 'react-native') return { Alert: { alert: (...args) => onAlert?.(...args) }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
       ScrollView: 'ScrollView', Text: 'Text', View: 'View', StyleSheet: { create: x => x } };
     if (name === '@react-navigation/native') return { useIsFocused: () => focused };
     if (name === 'expo-status-bar') return { StatusBar: () => null };
     if (name === '../../components/ui') return ui;
     if (name === '../../context/ParticipationContext') return { ParticipationContext: contexts };
     if (name === '../../context/AuthContext') return { useAuth: () => auth };
+    if (name === '../../services/participationActionService') return cancellationService ?? { createParticipationActionCoordinator: () => ({}) };
     if (name === '../../services/participationHistoryService') return service;
     if (name === '../../utils/waitingEventName') return nameReader;
     if (name === './useHomeOverview') return { useHomeOverview: () => ({}) };

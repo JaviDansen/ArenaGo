@@ -1,7 +1,7 @@
 import { useCallback, useContext, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, FlatList, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
 import ParticipationCard from '../../components/ParticipationCard';
 import { AuthBackground, Badge, Button, Card } from '../../components/ui';
@@ -31,10 +31,13 @@ export default function ParticipationsRealScreen({ navigation }) {
 
   useFocusEffect(useCallback(() => {
     const requestId = ++generation.current;
+    const resumeSubscription = AppState?.addEventListener?.('change', next => {
+      if (next === 'active') setReload(value => value + 1);
+    });
     setState({ ...INITIAL });
     if (!userId || !client) {
       setState({ ...INITIAL, status: 'error', error: 'Entre novamente para consultar o histórico.' });
-      return () => { generation.current += 1; };
+      return () => { generation.current += 1; resumeSubscription?.remove(); };
     }
     fetchParticipationHistory(client).then(result => {
       if (requestId !== generation.current) return;
@@ -44,7 +47,7 @@ export default function ParticipationsRealScreen({ navigation }) {
       if (requestId !== generation.current) return;
       setState({ ...INITIAL, status: 'error', error: errorMessage(error) });
     });
-    return () => { generation.current += 1; };
+    return () => { generation.current += 1; resumeSubscription?.remove(); };
   }, [client, userId, sessionEpoch, reload]));
 
   async function loadMore() {

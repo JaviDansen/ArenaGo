@@ -35,6 +35,26 @@ export class EvaluationReadService {
       return row ? { evaluation: ownEvaluation(row), eligibility: eligibility(row) } : null;
     });
   }
+  async getCompletedExperiences(userId: string, participationId: string) {
+    return this.snapshot(async tx => {
+      const owner = (await tx.execute(sql`SELECT id FROM participations
+        WHERE id=${participationId}::uuid AND user_id=${userId}::uuid`)).rows[0];
+      if (!owner) return null;
+      const items = (await tx.execute<{ id: string; experienceId: string; experienceName: string;
+        stationId: string; stationLabel: string; calledAt: string; completedAt: string }>(sql`
+        SELECT s.id,x.id AS "experienceId",x.name AS "experienceName",st.id AS "stationId",st.label AS "stationLabel",
+          to_char(s.called_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "calledAt",
+          to_char(s.resolved_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "completedAt"
+        FROM participations p JOIN queue_entries q ON q.participation_id=p.id AND q.event_id=p.event_id
+        JOIN service_sessions s ON s.queue_entry_id=q.id AND s.experience_id=q.experience_id
+        JOIN experiences x ON x.id=s.experience_id AND x.event_id=p.event_id
+        JOIN stations st ON st.id=s.station_id AND st.experience_id=x.id
+        WHERE p.id=${participationId}::uuid AND p.user_id=${userId}::uuid AND s.status='completed'
+        ORDER BY s.resolved_at,s.id`)).rows;
+      for (const item of items) ensureRead(isPreciseInstant(item.calledAt) && isPreciseInstant(item.completedAt));
+      return { participationId, items };
+    });
+  }
   private async pending(tx: DatabaseTransactionExecutor, at: string, userId: string): Promise<PendingEvaluation[]> {
     const query = evaluationReadProjection(this.selection(userId, sql`p.status='finished' AND p.finished_at+interval '720 hours'>=${at}::timestamptz
       AND NOT EXISTS(SELECT 1 FROM evaluations v WHERE v.participation_id=p.id)`), at);

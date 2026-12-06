@@ -13,7 +13,7 @@ const keys = readTotpKeys(process.env);
 const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 const isCode = (code: string) => (error: unknown) => error instanceof ProblemException && error.problem.code === code;
 
-function fixture(options: { fail?: string; count?: number; role?: boolean; verified?: boolean; credential?: boolean; expired?: boolean } = {}) {
+function fixture(options: { fail?: string; count?: number; role?: boolean; verified?: boolean; credential?: boolean; expired?: boolean; challengeMissing?: boolean } = {}) {
   const id = randomUUID();
   const authorization = randomUUID();
   const now = Date.now();
@@ -25,6 +25,7 @@ function fixture(options: { fail?: string; count?: number; role?: boolean; verif
     let rows: unknown[] = [];
     if (text.includes("FROM users")) rows = [{ id, email: "bootstrap@example.test", active: true, verified: true }];
     else if (text.includes("FROM user_roles r")) rows = options.role === false ? [] : [{ id: randomUUID() }];
+    else if (text.includes("FROM admin_2fa_challenges")) rows = options.challengeMissing ? [] : [{ jti: values[0] }];
     else if (text.includes("FROM user_totp_credentials")) rows = options.credential === false ? [] : [{ id: randomUUID(), is_verified: options.verified ?? false, secret_encrypted: encryptTotpSecret(secret, keys.encryption, id, authorization) }];
     else if (text.includes("FROM totp_activation_tokens")) rows = [{ id: authorization, expires_at: new Date(now + (options.expired ? -1 : 1800_000)) }];
     else if (text.includes("SELECT clock_timestamp()")) rows = [{ now: new Date(now) }];
@@ -52,6 +53,39 @@ test("B2 confirmação grava credencial, autorização, dez hashes e auditoria a
   for (const raw of response.recoveryCodes) assert.equal(stored.includes(raw), false);
   assert.equal(stored.includes(secret), false);
   assert.equal(f.released(), true);
+});
+
+for (const operation of ["setup", "confirm"] as const) {
+  test(`P03.R1 bootstrap ${operation} exige desafio persistido vinculado e ativo sob lock da conta`, async () => {
+    const f = fixture({ challengeMissing: true });
+    await assert.rejects(f.service[operation](f.input), isCode("TOTP_CHALLENGE_INVALID"));
+    const accountIndex = f.calls.findIndex(call => call.text.includes("FROM users") && call.text.includes("FOR UPDATE"));
+    const index = f.calls.findIndex(call => call.text.includes("FROM admin_2fa_challenges"));
+    assert.ok(index > accountIndex);
+    const query = f.calls[index];
+    for (const predicate of ["jti=$1", "user_id=$2", "issued_at=to_timestamp($3)", "expires_at=to_timestamp($4)",
+      "consumed_at IS NULL", "invalidated_at IS NULL", "FOR UPDATE"]) assert.ok(query.text.includes(predicate));
+    assert.ok(!f.calls.some(call => /^(INSERT|UPDATE)/.test(call.text)));
+  });
+  test(`P03.R1 bootstrap ${operation} legítimo revalida persistência e relógio antes do commit`, async () => {
+    const f = fixture(); await f.service[operation](f.input);
+    const checks = f.calls.filter(call => call.text.includes("FROM admin_2fa_challenges"));
+    assert.equal(checks.length, 3);
+    assert.equal(checks[0].values[4], null);
+    for (const check of checks.slice(1)) assert.ok(Number.isFinite(Date.parse(String(check.values[4]))));
+    assert.equal(f.calls.at(-1)?.text, "COMMIT");
+  });
+}
+
+test("P03.R1 bootstrap preserva primeira ativação e não exige novo vínculo na autorização histórica", async () => {
+  const f = fixture({ credential: false });
+  const result = await f.service.setup(f.input);
+  assert.ok(result.secret && result.otpauthUri);
+  assert.ok(f.calls.some(call => call.text.startsWith("INSERT INTO user_totp_credentials")));
+  assert.ok(!f.calls.some(call => /UPDATE admin_2fa_challenges.*consumed_at/s.test(call.text)));
+  const authorization = f.calls.find(call => call.text.includes("FROM totp_activation_tokens"))!;
+  assert.ok(authorization.text.includes("purpose='bootstrap'"));
+  assert.ok(!authorization.text.includes("challenge_jti="));
 });
 
 test("B2 tentativa inválida persiste auditoria e COMMIT antes do erro", async () => {

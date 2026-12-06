@@ -9,7 +9,7 @@ const auth = (account, epoch = 1, getProfile = () => account) => ({
     ? { participationCount: 0, totalMinutes: 0 } : { hasCompleted: false } },
 });
 
-test('email verification uses the real account, has an effective target and never sends an email', async () => {
+test('email verification opens the real flow without sending email from the profile', async () => {
   for (const verified of [true, false, undefined]) {
     const alerts = [];
     const h = createHarness('screens/profile/ProfileScreen.js', {
@@ -25,8 +25,8 @@ test('email verification uses the real account, has an effective target and neve
       } else {
         assert.ok(Object.assign({}, ...action.props.style).minHeight >= 48);
         h.act(() => h.press('Confirmar e-mail'));
-        assert.equal(alerts.length, 1);
-        assert.match(alerts[0][1], /ainda não está disponível/);
+        assert.equal(alerts.length, 0);
+        assert.ok(h.navigationCalls.some(call => call.type === 'navigate' && call.name === 'EmailVerification'));
       }
     } finally { h.unmount(); }
   }

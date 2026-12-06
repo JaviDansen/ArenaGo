@@ -14,6 +14,7 @@ import { fetchReturnEvaluationHistoryItem } from '../../services/participationHi
 import { fetchWaitingEventName } from '../../utils/waitingEventName';
 import participantColors from '../../theme/participantColors';
 import { useHomeOverview } from './useHomeOverview';
+import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
 
 function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
   const { syncCurrentParticipation } = useContext(ParticipationContext) || {};
@@ -37,6 +38,57 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
   context.current = { userId, client, epoch, verified, isFocused, status: participation.status,
     participationId: participation.id, eventId: participation.eventId };
   const appStateRef = useRef(typeof AppState !== 'undefined' && AppState?.currentState ? AppState.currentState : 'active');
+  const mounted = useRef(false), cancelBusy = useRef(false);
+  const [canceling, setCanceling] = useState(false), [cancelError, setCancelError] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
+  const confirmationRef = useRef(null), focusVersion = useRef(0);
+  const isCancellationCurrent = () => mounted.current && context.current?.verified && context.current.isFocused
+    && context.current.status === 'waiting' && appStateRef.current === 'active'
+    && context.current.userId === userId && context.current.epoch === epoch && context.current.client === client
+    && auth.getSessionEpoch?.() === epoch && context.current.participationId === participation.id;
+  const cancellation = createParticipationActionCoordinator({ client, isCurrent: isCancellationCurrent });
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    focusVersion.current += 1;
+    confirmationRef.current = null;
+    setConfirmation(null);
+    if (cancelBusy.current && (cancelBusy.current.key !== key || cancelBusy.current.client !== client)) {
+      cancelBusy.current = false;
+    }
+    // A intenção continua persistida. O indicador acompanha a operação real na retomada.
+    if (isFocused) { setCanceling(Boolean(cancelBusy.current)); setCancelError(''); }
+  }, [isFocused, userId, epoch, client, participation.id]);
+  async function cancelWaiting() {
+    if (cancelBusy.current || !isCancellationCurrent()) return;
+    const version = focusVersion.current;
+    const operation = { key, client };
+    cancelBusy.current = operation; setCanceling(true); setCancelError('');
+    try {
+      await cancellation.cancel(userId, participation.id);
+      if (isCancellationCurrent() && focusVersion.current === version) await onRefresh?.();
+    } catch (error) {
+      if (isCancellationCurrent() && focusVersion.current === version) setCancelError(describeParticipationActionError(error, 'cancel'));
+    } finally {
+      if (cancelBusy.current === operation) {
+        cancelBusy.current = false;
+        // Atualizar somente o indicador local da mesma identidade; não navegar/recarregar com resposta antiga.
+        if (isCancellationCurrent()) setCanceling(false);
+      }
+    }
+  }
+  function confirmCancellation() {
+    if (!isCancellationCurrent() || cancelBusy.current) return;
+    const value = { key, client, version: focusVersion.current };
+    confirmationRef.current = value;
+    setConfirmation(value);
+  }
+  function closeConfirmation() { confirmationRef.current = null; setConfirmation(null); }
+  function acceptCancellation() {
+    if (!confirmation || confirmationRef.current !== confirmation || confirmation.key !== key
+      || confirmation.client !== client || confirmation.version !== focusVersion.current || !isCancellationCurrent()) return;
+    closeConfirmation();
+    void cancelWaiting();
+  }
 
   useEffect(() => {
     if (!isFocused || participation.status !== 'waiting' || !verified || !client || !userId
@@ -119,6 +171,17 @@ function ExternalQueueScreen({ participation, onRefresh, syncStale = false }) {
         </Card>
         {syncStale || nameError ? <Button palette={participantColors} title="Tentar novamente" variant="secondary"
           onPress={() => { if (syncStale && typeof onRefresh === 'function') onRefresh(); if (nameError) setNameAttempt(n => n + 1); }} /> : null}
+        {cancelError ? <Text accessibilityRole="alert" style={styles.syncWarningText}>{cancelError}</Text> : null}
+        <Button title={canceling ? 'Conferindo saída...' : 'Sair da espera de entrada'} variant="ghost"
+          disabled={canceling || !verified} onPress={confirmCancellation} testID="external-queue-cancel" />
+        {isFocused && confirmation?.key === key && confirmation.client === client ? (
+          <Card palette={participantColors} variant="highlight" testID="external-queue-cancel-confirmation">
+            <Text accessibilityRole="header" style={styles.externalQueueTitle}>Sair da espera de entrada?</Text>
+            <Text style={styles.externalQueueText}>Sua participação será cancelada e você perderá a posição. Um novo ingresso criará outra participação, se ainda permitido.</Text>
+            <Button title="Confirmar saída da espera" disabled={canceling} onPress={acceptCancellation} />
+            <Button title="Continuar aguardando" variant="ghost" disabled={canceling} onPress={closeConfirmation} />
+          </Card>
+        ) : null}
       </ScrollView>
     </AuthBackground>
   );

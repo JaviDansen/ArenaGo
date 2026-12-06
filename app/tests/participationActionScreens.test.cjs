@@ -58,6 +58,7 @@ test('histórico real oferece Avaliar evento somente para avaliação pendente',
 test('detalhes reais oferecem avaliação pendente e bloqueiam a já enviada', () => {
   const calls = [];
   const screen = loadModule('screens/participation/ParticipationRealDetailsScreen.js', name => {
+    if (name === '../../services/participationActionService') return { defaultParticipationActionStorage: { get: async () => null } };
     if (name === 'react') return {
       useContext: () => ({ isAuthenticated: true, user: { id: USER }, httpClient: {}, getSessionEpoch: () => 1 }),
       useEffect: () => {}, useState: initial => [initial, () => {}],

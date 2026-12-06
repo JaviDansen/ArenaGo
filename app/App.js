@@ -16,6 +16,8 @@ import RealEvaluationScreen from './screens/participation/RealEvaluationScreen';
 import EventConfirmationScreen from './screens/event-entry/EventConfirmationScreen';
 import EventEntryScreen from './screens/event-entry/EventEntryScreen';
 import ForgotPasswordScreen from './screens/auth/ForgotPasswordScreen';
+import EmailVerificationScreen from './screens/auth/EmailVerificationScreen';
+import RealEvaluationEditScreen from './screens/participation/RealEvaluationEditScreen';
 import LoginScreen from './screens/auth/LoginScreen';
 import ParticipationDetailsScreen from './screens/participation/ParticipationRealDetailsScreen';
 import ProfileQuestionnaireScreen from './screens/profile/ProfileQuestionnaireScreen';
@@ -63,9 +65,12 @@ export function AppNavigation() {
     { name: 'Cadastro', component: RegisterScreen },
     { name: 'ForgotPassword', component: ForgotPasswordScreen },
     { name: 'EsqueciSenha', component: ForgotPasswordScreen },
+    { name: 'EmailVerification', component: EmailVerificationScreen },
   ];
 
   const appScreens = [
+    { name: 'EmailVerification', component: EmailVerificationScreen },
+    { name: 'RealEvaluationEdit', component: RealEvaluationEditScreen },
     { name: 'ProfileQuestionnaire', component: ProfileQuestionnaireScreen },
     { name: 'Questionario', component: ProfileQuestionnaireScreen },
     { name: 'MainTabs', component: MainTabs },

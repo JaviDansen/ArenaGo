@@ -20,6 +20,7 @@ function renderHomeFlow(participation, extra = {}) {
     };
     if (name === '@react-navigation/native') return { useIsFocused: () => false };
     if (name === '../../context/AuthContext') return { useAuth: () => null };
+    if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
     if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
       if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
       return require(dep);

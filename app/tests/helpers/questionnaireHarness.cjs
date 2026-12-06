@@ -387,6 +387,9 @@ function createHarness(relativePath, options = {}) {
     deleteItemAsync: async key => { secureValues.delete(key); },
   };
   function resolveInternalModule(fromRelativePath, name) {
+    if (options.participationActions && name.startsWith('.')
+      && path.resolve(path.dirname(path.join(appDirectory, fromRelativePath)), name)
+        === path.join(appDirectory, 'services', 'participationActionService')) return options.participationActions;
     if (name === 'react') return react;
     if (name === 'react-native') return native;
     if (name === 'expo-crypto') return { randomUUID: () => '00000000-0000-4000-8000-000000000001' };

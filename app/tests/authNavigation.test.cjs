@@ -155,7 +155,7 @@ test('logout, troca de conta e alteração de papel descartam a árvore anterior
   assert.notEqual(staff.tree.key, other.tree.key);
   assert.notEqual(staff.tree.key, changedRole.tree.key);
   assert.notEqual(staff.tree.key, logout.tree.key);
-  assert.deepEqual(logout.names, ['Login', 'Welcome', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha']);
+  assert.deepEqual(logout.names, ['Login', 'Welcome', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha', 'EmailVerification']);
   assert.equal(renderStack(session('a', ['staff'], 3)).names[0], 'StaffPending');
 });
 
@@ -216,7 +216,7 @@ test('React Navigation replaces Login with MainTabs immediately when login authe
   const publicTree = renderStack({ isAuthenticated: false, sessionStatus: 'unauthenticated' });
   assert.equal(publicTree.names[0], 'Welcome');
   assert.deepEqual(publicTree.names, [
-    'Welcome', 'Login', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha',
+    'Welcome', 'Login', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha', 'EmailVerification',
   ]);
 
   const publicRouter = StackRouter(routerOptions(publicTree.names));

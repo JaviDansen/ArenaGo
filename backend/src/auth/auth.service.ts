@@ -240,17 +240,19 @@ export class AuthService {
         id: string;
         name: string;
         email: string;
+        password_hash: string;
         email_verified_at: Date | null;
         is_active: boolean;
       }>(
-        `SELECT id, name, email, email_verified_at, is_active
+        `SELECT id, name, email, password_hash, email_verified_at, is_active
          FROM users
          WHERE id = $1
          FOR UPDATE`,
         [candidateUser.id],
       );
 
-      if (lockedUserResult.rowCount === 0 || !lockedUserResult.rows[0].is_active) {
+      if (lockedUserResult.rowCount === 0 || !lockedUserResult.rows[0].is_active
+        || lockedUserResult.rows[0].password_hash !== candidateUser.password_hash) {
         await client.query("ROLLBACK");
         this.rateLimiter.recordFailure(dto.email, ipAddress);
         throw this.buildInvalidCredentialsException();

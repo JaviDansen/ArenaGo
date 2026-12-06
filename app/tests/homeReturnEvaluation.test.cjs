@@ -55,6 +55,7 @@ function rig({ current = null, returnState = returned, read, realHook = false } 
     if (name === 'react-native') return { StyleSheet: { create: v => v } };
     if (name === 'expo-status-bar') return {};
     if (name === '../../context/AuthContext') return { useAuth: () => auth };
+    if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
     if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
     if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
       if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
