@@ -31,10 +31,12 @@ test('REF01 troca de conta, sessão ou participação descarta avisos e resposta
   }
 });
 
-test('REF01 conclusão identifica estação; ausência exige prova vigente; remoção identifica a equipe', () => {
+test('REF01 conclusão omite estação; ausência exige prova vigente; remoção identifica a equipe', () => {
   const complete = describeArenaResult(result('done'), null);
   assert.equal(complete.title, 'Experiência concluída!'); assert.match(complete.message, /VR.*concluído/);
-  assert.match(complete.detail, /Estação A/);
+  assert.equal(complete.detail, null);
+  assert.equal(complete.action, 'Continuar explorando');
+  assert.equal(complete.icon, 'check');
   const absent = { ...result('missed', 'absent'), requeuedEntryId: 'next' };
   const current = { id: 'next', status: 'waiting', experienceId: 'vr' };
   assert.equal(describeArenaResult(absent, current).detail, 'Você voltou ao fim da fila.');

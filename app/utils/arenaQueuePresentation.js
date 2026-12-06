@@ -39,7 +39,7 @@ export function createArenaResultFeedback() {
 export function describeArenaResult(result, currentEntry) {
   if (result.kind === 'completed') return {
     title: 'Experiência concluída!', message: `O atendimento da experiência ${result.experienceName} foi concluído.`,
-    detail: `Estação: ${result.stationLabel}`, action: 'Continuar explorando', icon: 'check',
+    detail: null, action: 'Continuar explorando', icon: 'check',
   };
   if (result.kind === 'absent') return {
     title: 'Você perdeu sua vez!', message: `Você não compareceu à chamada de ${result.experienceName}.`,

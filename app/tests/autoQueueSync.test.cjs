@@ -2188,14 +2188,16 @@ const auditResult = (queueEntryId, kind = 'completed', requeuedEntryId = null) =
   stationLabel: kind === 'completed' ? 'Estação oficial 2' : null, requeuedEntryId,
 });
 
-test('REF01 resultados oficiais entre leituras usam cores, estação, fila de avisos e deduplicação', async () => {
+test('REF01 resultados oficiais entre leituras usam cores, fila de avisos e deduplicação sem exibir estação na conclusão', async () => {
   const old = auditResult(auditIds.history), completed = auditResult(auditIds.entry), removed = auditResult(auditIds.nextEntry, 'staff_removed');
   const snapshot = { ...auditArena(), recentResults: [old, completed, removed] };
   const h = createArenaAuditRig({ initialState: { ...auditArena(), recentResults: [old] } });
   try {
     await h.flush(); assert.equal(h.modal(), undefined);
     h.response(snapshot); h.tick(); await h.flush();
-    assert.match(textOf(h.modal()), /Experiência concluída!.*VR oficial.*Estação oficial 2/);
+    assert.match(textOf(h.modal()), /Experiência concluída!.*VR oficial.*concluído/);
+    assert.doesNotMatch(textOf(h.modal()), /Estação:|Estação oficial 2/);
+    assert.ok(h.button('Continuar explorando', h.modal()));
     assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'check' && n.props?.color === '#00E676'));
     h.blur(); await h.flush(); assert.equal(h.modal(), undefined);
     h.focus(); await h.flush(); assert.ok(h.modal());

@@ -1,5 +1,27 @@
 # REFINAMENTO-01 — Experiência do Participante
 
+## R6 — conclusão sem linha de estação e homologação visual
+
+O responsável confirmou a homologação visual no Expo Go com o backend publicado no Render e o banco Neon atualizado. Todas as alterações visuais foram aprovadas, com a solicitação pontual de remover a linha de estação do modal “Experiência concluída!”. Os modais de ausência e remoção receberam aprovação.
+
+Segundo o relato do responsável, a migration `0012_queue_recent_results_index.sql` foi aplicada com sucesso na Neon e o commit `87d9f10` foi publicado no Render. Esses registros têm proveniência manual, fornecida na conversa. A homologação antecede a alteração R6.
+
+A R6 define `detail: null` somente na apresentação do resultado `completed` em `app/utils/arenaQueuePresentation.js`. O modal mantém o ícone de sucesso, o título, a mensagem de conclusão com o nome dinâmico da experiência e o botão “Continuar explorando”. `stationLabel` continua no contrato e nos dados recebidos. As regressões diretamente afetadas exigem ausência da estação e presença dos demais elementos. As descrições anteriores sobre estação no pop-up documentam a implementação anterior à R6.
+
+Validação dirigida preparada em `app/`, com `NODE_ENV=test` e transporte simulado, sem carregar arquivos de ambiente reais:
+
+```powershell
+node --test --test-reporter=spec --test-name-pattern="REF01 conclusão omite estação|REF01 resultados oficiais entre leituras" tests/arenaResultFeedback.test.cjs tests/autoQueueSync.test.cjs
+```
+
+Validação automatizada R6 executada pelo Codex após seleção manual de Luna Medium e autorização do responsável. O comando foi executado em `app/` com `NODE_ENV=test`, sem URLs de banco disponíveis:
+
+```powershell
+node --test --test-reporter=spec --test-name-pattern="REF01 conclusão omite estação|REF01 resultados oficiais entre leituras" tests/arenaResultFeedback.test.cjs tests/autoQueueSync.test.cjs
+```
+
+Resultado TAP: 2 testes, 2 aprovados, 0 falhos, 0 cancelados, 0 ignorados, 0 TODO. Exit code 0. Duração reportada pelo Node: 824,3904 ms. Não foram repetidas campanhas anteriores.
+
 ## Consolidação das validações
 
 A etapa PostgreSQL local está concluída. O responsável executou a migration e os testes físicos manualmente pelo PowerShell, fora do ambiente do Codex, e forneceu os resultados abaixo. O relatório registra esse relato como evidência manual. A consolidação não repetiu validações nem acessou o banco.
@@ -82,7 +104,7 @@ A lista de participações e o card Evento recente solicitam `completedOnly=true
 
 No Perfil, apenas o texto das tags de Jogos de Interesse usa `colors.text.primary`; título, bordas, fundo, formato e questionário permanecem como antes. Regressões preparadas cobrem o filtro antes do limite/cursor, contrato padrão e parâmetro da Home. Não foram executados testes nem acessados bancos nesta rodada. A extensão requer publicação coordenada da API e do app; versões anteriores da API rejeitam o parâmetro por validação estrita.
 
-**Estado:** implementação visual e reincorporação autorizada dos três resultados do Staff com validações dirigidas consolidadas. O roteiro de homologação visual permanece pendente. A correção de escopo da R1 foi preservada, com a exceção posterior explicitamente autorizada para os resultados oficiais. Base `develop`, commit `47ac92fce5c0db30026408d2a022e98b26e790df`. Os totais funcionais 3/3 e 22/22 e o aceite da PARTICIPANTE-03 permanecem registrados no Panorama.
+**Estado:** implementação visual e reincorporação autorizada dos três resultados do Staff com validações dirigidas consolidadas. A homologação visual anterior à R6 foi aprovada pelo responsável. A correção de escopo da R1 foi preservada, com a exceção posterior explicitamente autorizada para os resultados oficiais. Base `develop`, commit `47ac92fce5c0db30026408d2a022e98b26e790df`. Os totais funcionais 3/3 e 22/22 e o aceite da PARTICIPANTE-03 permanecem registrados no Panorama.
 
 ## Correções dirigidas da revisão Astra High — P2 e P3
 
@@ -183,7 +205,7 @@ A expectativa visual existente em `authVisualIntegration.test.cjs` foi atualizad
 ## Contratos e limitações atuais
 
 - A extensão autorizada limita-se a `recentResults` na leitura da fila e aos dois índices que sustentam a projeção e a localização do recibo de ausência. Operações de escrita, admissão, disponibilidade, regras de negócio e autenticação permanecem preservadas.
-- A API anterior, sem `recentResults`, continua sendo aceita pelo app: fila e experiências funcionam, com pop-ups indisponíveis até a atualização do backend. A aplicação da migration foi confirmada somente no banco local de testes.
+- A API anterior, sem `recentResults`, continua sendo aceita pelo app: fila e experiências funcionam, com pop-ups indisponíveis até a atualização do backend. O responsável confirmou posteriormente a aplicação da 0012 na Neon e a publicação do backend no Render para homologação.
 - A memória é local ao episódio do componente e não constitui caixa de notificações persistente. Reinício/nova montagem suprime a primeira lista histórica. Mais de 20 ocorrências entre leituras podem ultrapassar a janela recuperável; a consulta não promete recuperar todo intervalo offline. Deduplicação e ciência valem para o episódio corrente, com separação por conta, sessão e participação.
 - O retorno ao fim da fila depende da prova explícita descrita acima. A ausência pode ser informada sem essa frase quando não houver recibo correspondente disponível ou espera vigente.
 - Na confirmação de ingresso, o código oficial `EVENT_REGISTRATION_CLOSED` comprova indisponibilidade de entrada. Ele não permite distinguir o encerramento das entradas do encerramento do evento. A tela informa somente “Entradas encerradas”, sem deduzir término operacional pelo relógio do aparelho ou pela programação. A distinção precisa fica como melhoria futura dependente de contrato autorizado.
@@ -221,7 +243,7 @@ $env:TSX_TSCONFIG_PATH = 'tsconfig.test.json'
 node --import=tsx --test --test-reporter=spec test/unit/queue-state.test.ts test/unit/participant-queue-http.test.ts test/unit/queue-recent-results-index.test.ts test/unit/push-migration.test.ts test/unit/evaluation-read.test.ts test/unit/evaluation-read-http.test.ts
 ```
 
-## Roteiro de homologação visual pendente
+## Roteiro de homologação visual aprovado pelo responsável antes da R6
 
 1. Comparar Welcome, login e cadastro no iOS, Android e Web. Alternar campos, senha visível, erros e teclado; conferir autofill, foco e rolagem.
 2. Conferir entrada direta, fila externa e bloqueio oficial de entradas. Verificar “Voltar”, programação original e recuperação de intenção anterior, sem afirmação de término do evento.
@@ -247,4 +269,4 @@ node --import=tsx --test --test-reporter=spec test/unit/queue-state.test.ts test
 | Índices e metadados | `backend/drizzle/0012_queue_recent_results_index.sql`, `backend/drizzle/meta/_journal.json`, `0011_snapshot.json`, `backend/src/database/schema/participations.schema.ts`, `idempotency.schema.ts`, `backend/test/unit/queue-recent-results-index.test.ts` |
 | Compatibilidade das guardas | `backend/test/integration/admin-event-operations-db-guard.ts`, `backend/scripts/prepare-staff-homologation.cjs`, `prepare-staff-a4-homologation.cjs`, `backend/test/unit/push-migration.test.ts` |
 
-Evidência única em `qa-evidence/REFINAMENTO_01-changes.diff`, incluindo este relatório sobre a base indicada. SHA-256 informado na entrega. A validação PostgreSQL local está concluída e o roteiro de homologação visual permanece pendente.
+Evidência única em `qa-evidence/REFINAMENTO_01-changes.diff`, incluindo este relatório sobre a base indicada. SHA-256 informado na entrega. A validação PostgreSQL local e a homologação visual anterior à R6 estão concluídas, conforme relato do responsável.
