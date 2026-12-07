@@ -1,5 +1,5 @@
 diff --git a/app/components/ParticipationCard.js b/app/components/ParticipationCard.js
-index 7ac3913..e8ea3c0 100644
+index 7ac3913..b7830ed 100644
 --- a/app/components/ParticipationCard.js
 +++ b/app/components/ParticipationCard.js
 @@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -10,15 +10,17 @@ index 7ac3913..e8ea3c0 100644
  import { EVALUATION_SITUATIONS } from '../utils/evaluation';
  import {
    formatParticipationDate,
-@@ -41,6 +42,7 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
+@@ -41,6 +42,9 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
      ? EVALUATION_LABELS[evaluationSituation]
      : null;
    const evaluationColor = EVALUATION_COLORS[evaluationSituation];
 +  const rating = participantVisual && evaluationSituation === EVALUATION_SITUATIONS.EVALUATED ? participationRating(participation) : null;
++  const showParticipantEvaluationBadge = Boolean(evaluationLabel)
++    && !(evaluationSituation === EVALUATION_SITUATIONS.EVALUATED && rating !== null);
  
    return (
      <Pressable
-@@ -49,7 +51,8 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
+@@ -49,7 +53,8 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
        disabled={!onPress}
        accessibilityRole={onPress ? 'button' : undefined}
        accessibilityLabel={participantVisual
@@ -28,20 +30,23 @@ index 7ac3913..e8ea3c0 100644
          : `${eventName}${date ? `, ${date}` : ''}`}
        accessibilityState={{ disabled: !onPress }}
      >
-@@ -71,9 +74,12 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
+@@ -71,8 +76,13 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
          <View style={styles.infoRow}>{participantVisual ? <LineIcon name="clock" color={participantColors.accent} size={16} /> : null}<Text style={styles.infoMuted}>Permanência não registrada</Text></View>
        )}
        {participantVisual && evaluationLabel ? (
+-        <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
+-          <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
 +        <View style={styles.evaluationRow}>
-         <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
-           <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
++          {showParticipantEvaluationBadge ? (
++            <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
++              <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
++            </View>
++          ) : null}
++          <ReadOnlyRating rating={rating} />
          </View>
-+        <ReadOnlyRating rating={rating} />
-+        </View>
        ) : null}
        </View>
-       {participantVisual && onPress ? <Text style={styles.chevron} accessibilityElementsHidden importantForAccessibility="no">›</Text> : null}
-@@ -123,7 +129,8 @@ const styles = StyleSheet.create({
+@@ -123,7 +133,8 @@ const styles = StyleSheet.create({
      ...typography.micro,
      fontWeight: '700',
    },
@@ -51,11 +56,46 @@ index 7ac3913..e8ea3c0 100644
    info: {
      ...typography.bodySmall,
      color: colors.text.secondary,
+diff --git a/app/components/ui/ReadOnlyRating.js b/app/components/ui/ReadOnlyRating.js
+new file mode 100644
+index 0000000..9a70863
+--- /dev/null
++++ b/app/components/ui/ReadOnlyRating.js
+@@ -0,0 +1,29 @@
++import { StyleSheet, Text, View } from 'react-native';
++import { colors, spacing } from '../../theme';
++
++export function participationRating(participation) {
++  const evaluation = participation?.evaluation;
++  const rating = evaluation?.rating;
++  return participation?.status === 'finished' && evaluation?.submitted === true
++    && evaluation.pending === false && Number.isInteger(rating) && rating >= 1 && rating <= 5
++    ? rating : null;
++}
++
++export default function ReadOnlyRating({ rating }) {
++  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return null;
++  return (
++    <View style={styles.row} accessible accessibilityRole="text"
++      accessibilityLabel={`Avaliação: ${rating} de 5 estrelas`}>
++      {[1, 2, 3, 4, 5].map(value => (
++        <Text key={value} accessible={false} accessibilityElementsHidden importantForAccessibility="no"
++          style={[styles.star, value <= rating && styles.filled]}>{value <= rating ? '★' : '☆'}</Text>
++      ))}
++    </View>
++  );
++}
++
++const styles = StyleSheet.create({
++  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
++  star: { color: colors.text.muted, fontSize: 18 },
++  filled: { color: colors.semantic.warning },
++});
 diff --git a/app/screens/home/HomeScreen.js b/app/screens/home/HomeScreen.js
-index d074df0..f3a04b4 100644
+index d074df0..6e63bb4 100644
 --- a/app/screens/home/HomeScreen.js
 +++ b/app/screens/home/HomeScreen.js
-@@ -4,6 +4,7 @@ import { useContext } from 'react';
+@@ -4,9 +4,11 @@ import { useContext } from 'react';
  import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
  
  import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
@@ -63,25 +103,49 @@ index d074df0..f3a04b4 100644
  import { AuthContext } from '../../context/AuthContext';
  import { colors, radii, spacing, typography } from '../../theme';
  import { describePendingEvaluation, describeRecentParticipation } from '../../utils/homeOverview';
-@@ -247,7 +248,8 @@ function OverviewSection({ overview, navigation }) {
++import { EVALUATION_SITUATIONS, getEvaluationSituation } from '../../utils/evaluation';
+ 
+ const TUTORIAL_STEPS = [
+   { icon: 'qr', title: 'Acesse o evento', text: 'Escaneie o QR Code ou digite o código.' },
+@@ -221,6 +223,17 @@ function OverviewSection({ overview, navigation }) {
+ 
+   if (overview.status !== 'history') return null;
+   const recent = describeRecentParticipation(overview.recent);
++  const recentRating = participationRating(overview.recent);
++  const evaluationSituation = getEvaluationSituation({ ...overview.recent, id: overview.recent.participationId });
++  const recentStatusLabel = evaluationSituation === EVALUATION_SITUATIONS.PENDING
++    ? 'Avaliação pendente'
++    : evaluationSituation === EVALUATION_SITUATIONS.EXPIRED
++      ? 'Prazo de avaliação encerrado'
++      : evaluationSituation === EVALUATION_SITUATIONS.EVALUATED && recentRating !== null
++        ? null
++        : recent.statusLabel;
++  const recentStatusVariant = evaluationSituation === EVALUATION_SITUATIONS.PENDING
++    ? 'warning' : recent.statusVariant;
+   return (
+     <View testID="home-recent-section">
+       <View style={styles.sectionHeader}>
+@@ -247,7 +260,8 @@ function OverviewSection({ overview, navigation }) {
          })}
          style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
          accessibilityRole="button"
 -        accessibilityLabel={[recent.eventName, recent.date, recent.statusLabel].filter(Boolean).join(', ')}
-+        accessibilityLabel={[recent.eventName, recent.date, recent.statusLabel,
-+          participationRating(overview.recent) ? `Avaliação: ${participationRating(overview.recent)} de 5 estrelas` : null].filter(Boolean).join(', ')}
++        accessibilityLabel={[recent.eventName, recent.date, recentStatusLabel,
++          recentRating ? `Avaliação: ${recentRating} de 5 estrelas` : null].filter(Boolean).join(', ')}
          accessibilityHint="Abre os detalhes desta participação"
          testID="home-recent-event-card"
        >
-@@ -257,6 +259,7 @@ function OverviewSection({ overview, navigation }) {
+@@ -256,7 +270,8 @@ function OverviewSection({ overview, navigation }) {
+           <Text style={styles.recentName} numberOfLines={2}>{recent.eventName}</Text>
            {recent.date ? <Text style={styles.recentDate} testID="home-recent-participation-date">{recent.date}</Text> : null}
            <View style={styles.recentBadge}>
-             <Badge palette={participantColors} label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
-+            <ReadOnlyRating rating={participationRating(overview.recent)} />
+-            <Badge palette={participantColors} label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
++            {recentStatusLabel ? <Badge palette={participantColors} label={recentStatusLabel.toUpperCase()} variant={recentStatusVariant} /> : null}
++            <ReadOnlyRating rating={recentRating} />
            </View>
          </View>
          <Text style={styles.chevron} importantForAccessibility="no">›</Text>
-@@ -528,6 +531,9 @@ const styles = StyleSheet.create({
+@@ -528,6 +543,9 @@ const styles = StyleSheet.create({
    },
    recentBadge: {
      flexDirection: 'row',
@@ -495,6 +559,28 @@ index 06719af..3897dca 100644
 +  content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 840,
      alignSelf: 'center', gap: 12 },
  });
+diff --git a/app/screens/staff/components/StaffRefreshContext.js b/app/screens/staff/components/StaffRefreshContext.js
+new file mode 100644
+index 0000000..619f80a
+--- /dev/null
++++ b/app/screens/staff/components/StaffRefreshContext.js
+@@ -0,0 +1,16 @@
++import { createContext, useContext, useEffect, useRef } from 'react';
++
++export const StaffRefreshContext = createContext(null);
++
++// A tela mantém a leitura e suas guardas. O contêiner mantém somente o gesto e o indicador.
++export function useStaffPullToRefresh(onRefresh, scope, enabled = true) {
++  const register = useContext(StaffRefreshContext);
++  const latest = useRef({ onRefresh, enabled });
++  latest.current = { onRefresh, enabled };
++  useEffect(() => {
++    if (typeof register !== 'function' || !scope) return undefined;
++    return register(() => latest.current.onRefresh(), () => (
++      typeof latest.current.enabled === 'function' ? latest.current.enabled() : latest.current.enabled
++    ));
++  }, [register, scope]);
++}
 diff --git a/app/screens/staff/components/StaffStationSections.js b/app/screens/staff/components/StaffStationSections.js
 index c540e6c..9efde55 100644
 --- a/app/screens/staff/components/StaffStationSections.js
@@ -522,6 +608,19 @@ index c540e6c..9efde55 100644
      </Pressable>
    );
  }
+diff --git a/app/screens/staff/components/staffDisabledButton.js b/app/screens/staff/components/staffDisabledButton.js
+new file mode 100644
+index 0000000..281ea7f
+--- /dev/null
++++ b/app/screens/staff/components/staffDisabledButton.js
+@@ -0,0 +1,7 @@
++import { StyleSheet } from 'react-native';
++import { liveColors } from '../../admin/components/AdminLiveUI';
++
++export const staffDisabledButton = StyleSheet.create({
++  box: { backgroundColor: liveColors.iconFill, borderColor: liveColors.muted, borderWidth: 1, opacity: 1 },
++  text: { color: liveColors.muted },
++});
 diff --git a/app/tests/helpers/questionnaireHarness.cjs b/app/tests/helpers/questionnaireHarness.cjs
 index bc463f6..0964c5f 100644
 --- a/app/tests/helpers/questionnaireHarness.cjs
@@ -567,6 +666,27 @@ index bc463f6..0964c5f 100644
      // Carrega os componentes visuais reais com os mesmos controles/plataforma do consumidor.
      const participantComponent = typeof id === 'string' && id.match(/(?:^|\/)(ParticipantDialog|StarRating)(?:\.js)?$/);
      if (participantComponent) {
+diff --git a/app/tests/helpers/staffLiveHarness.cjs b/app/tests/helpers/staffLiveHarness.cjs
+new file mode 100644
+index 0000000..9a73f56
+--- /dev/null
++++ b/app/tests/helpers/staffLiveHarness.cjs
+@@ -0,0 +1,15 @@
++const { loadModule } = require('./questionnaireHarness.cjs');
++
++function loadStaffLiveScreen(React, jsx, native, liveUI) {
++  return loadModule('screens/staff/components/StaffLiveScreen.js', name => {
++    if (name === 'react') return React;
++    if (name === 'react/jsx-runtime') return jsx;
++    if (name === 'react-native') return { ...native, RefreshControl: 'RefreshControl', Image: 'Image' };
++    if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
++    if (name.endsWith('/AdminLiveUI')) return liveUI;
++    if (name.endsWith('.png')) return { uri: name };
++    return require(name);
++  }).exports.default;
++}
++
++module.exports = { loadStaffLiveScreen };
 diff --git a/app/tests/participante01Home.test.cjs b/app/tests/participante01Home.test.cjs
 index 1b5aa5d..4a59cbe 100644
 --- a/app/tests/participante01Home.test.cjs
@@ -595,6 +715,216 @@ index 1b5aa5d..4a59cbe 100644
  // ---------------------------------------------------------------- horários
  
  test('P01-22: horários do evento usam o fuso IANA informado, não o do aparelho', () => {
+diff --git a/app/tests/refinamento02Rating.test.cjs b/app/tests/refinamento02Rating.test.cjs
+new file mode 100644
+index 0000000..761397a
+--- /dev/null
++++ b/app/tests/refinamento02Rating.test.cjs
+@@ -0,0 +1,112 @@
++const assert = require('node:assert/strict');
++const test = require('node:test');
++const { createHarness, loadModule, textOf } = require('./helpers/questionnaireHarness.cjs');
++const history = loadModule('services/participationHistoryService.js', require).exports;
++const item = {
++  participationId: '11111111-1111-4111-8111-111111111111', event: { id: '22222222-2222-4222-8222-222222222222', name: 'Arena' },
++  status: 'finished', joinedAt: '2026-12-01T10:00:00Z', arenaEnteredAt: null, finishedAt: '2026-12-01T12:00:00Z',
++  completedServicesCount: 1, evaluation: { eligible: true, submitted: true, pending: false, rating: 4 },
++};
++
++test('REF02 cards usam cinco estrelas informativas, cores e nota da participação', () => {
++  for (const rating of [1, 2, 3, 4, 5]) {
++    let opened = false;
++    const h = createHarness('components/ParticipationCard.js', { props: {
++      participantVisual: true, participation: history.toParticipationCardItem({ ...item, evaluation: { ...item.evaluation, rating } }),
++      evaluationSituation: 'evaluated', onPress() { opened = true; },
++    } });
++    const stars = h.nodes.filter(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n)));
++    assert.equal(stars.length, 5);
++    assert.equal(h.nodes.some(n => n.type === 'Text' && textOf(n) === 'Avaliada'), false,
++      'a classificação visual é substituída pelas estrelas quando a nota está disponível');
++    assert.equal(stars.filter(n => textOf(n) === '★').length, rating);
++    const starRow = h.nodes.find(n => n.type === 'View' && n.props.accessible === true
++      && n.props.accessibilityLabel === `Avaliação: ${rating} de 5 estrelas`);
++    const rowStyle = Object.assign({}, ...[starRow.props.style].flat(Infinity).filter(Boolean));
++    assert.equal(rowStyle.flexDirection, 'row');
++    assert.ok(rowStyle.justifyContent === undefined || rowStyle.justifyContent === 'flex-start');
++    for (const star of stars) {
++      assert.equal(star.props.onPress, undefined);
++      const style = Object.assign({}, ...[star.props.style].flat(Infinity).filter(Boolean));
++      assert.equal(style.color, textOf(star) === '★' ? '#FFB800' : '#6C6C8A');
++    }
++    const button = h.nodes.find(n => n.type === 'Pressable');
++    assert.match(button.props.accessibilityLabel, new RegExp(`Avaliação: ${rating} de 5 estrelas`));
++    button.props.onPress(); assert.equal(opened, true);
++    assert.equal(h.nodes.filter(n => n.type === 'Pressable').length, 1);
++    h.unmount();
++  }
++});
++
++test('REF02 mantém Avaliada como fallback quando a participação avaliada não tem nota disponível', () => {
++  const current = { ...item, evaluation: { eligible: true, submitted: true, pending: false } };
++  const h = createHarness('components/ParticipationCard.js', { props: {
++    participantVisual: true, participation: history.toParticipationCardItem(current), evaluationSituation: 'evaluated',
++  } });
++  assert.equal(h.nodes.some(n => n.type === 'Text' && textOf(n) === 'Avaliada'), true);
++  assert.equal(h.nodes.some(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n))), false);
++  h.unmount();
++});
++
++test('REF02 Home substitui Encerrada por estrelas ou pelo estado de avaliação aplicável', () => {
++  const renderRecent = recent => createHarness('screens/home/HomeScreen.js', { props: {
++    overview: { status: 'history', recent, pending: null, retry() {} },
++  } });
++  const getCard = h => h.nodes.find(n => n.props?.testID === 'home-recent-event-card');
++  const texts = h => h.nodes.filter(n => n.type === 'Text').map(textOf);
++
++  for (const rating of [1, 2, 3, 4, 5]) {
++    const h = renderRecent({ ...item, evaluation: { eligible: true, submitted: true, pending: false, rating } });
++    const card = getCard(h);
++    const cardTexts = texts(h);
++    const stars = h.nodes.filter(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n)));
++    assert.equal(stars.length, 5);
++    assert.equal(stars.filter(n => textOf(n) === '★').length, rating);
++    assert.equal(cardTexts.includes('ENCERRADA'), false);
++    assert.ok(cardTexts.indexOf('01/12/2026') < cardTexts.indexOf('★'));
++    assert.match(card.props.accessibilityLabel, new RegExp(`Avaliação: ${rating} de 5 estrelas`));
++    const starRow = h.nodes.find(n => n.type === 'View' && n.props.accessible === true
++      && n.props.accessibilityLabel === `Avaliação: ${rating} de 5 estrelas`);
++    const rowStyle = Object.assign({}, ...[starRow.props.style].flat(Infinity).filter(Boolean));
++    assert.equal(rowStyle.flexDirection, 'row');
++    assert.ok(rowStyle.justifyContent === undefined || rowStyle.justifyContent === 'flex-start');
++    card.props.onPress();
++    assert.equal(h.navigationCalls.at(-1).params.participationId, item.participationId);
++    h.unmount();
++  }
++
++  const pending = renderRecent({ ...item, evaluation: { eligible: true, submitted: false, pending: true } });
++  assert.ok(texts(pending).includes('AVALIAÇÃO PENDENTE'));
++  assert.equal(texts(pending).some(value => value === 'ENCERRADA'), false);
++  assert.equal(pending.nodes.some(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n))), false);
++  pending.unmount();
++
++  const expired = renderRecent({ ...item, evaluation: { eligible: true, submitted: false, pending: false } });
++  assert.ok(texts(expired).includes('PRAZO DE AVALIAÇÃO ENCERRADO'));
++  expired.unmount();
++
++  const legacy = renderRecent({ ...item, evaluation: { eligible: true, submitted: true, pending: false } });
++  assert.ok(texts(legacy).includes('ENCERRADA'));
++  assert.equal(legacy.nodes.some(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n))), false);
++  legacy.unmount();
++
++  const canceled = renderRecent({ ...item, status: 'canceled', evaluation: { eligible: false, submitted: false, pending: false } });
++  assert.ok(texts(canceled).includes('CANCELADA'));
++  canceled.unmount();
++});
++
++test('REF02 histórico antigo, notas inválidas e participações sem avaliação não inventam estrelas', () => {
++  for (const change of [
++    { evaluation: { eligible: true, submitted: true, pending: false } },
++    ...[null, 0, 6, 2.5, '4'].map(rating => ({ evaluation: { ...item.evaluation, rating } })),
++    { status: 'canceled' }, { status: 'active' }, { evaluation: { ...item.evaluation, submitted: false, pending: true } },
++  ]) {
++    const current = { ...item, ...change };
++    assert.equal(history.parseHistoryResponse({ items: [current], nextCursor: null }).items.length, 1);
++    const h = createHarness('components/ParticipationCard.js', { props: {
++      participantVisual: true, participation: history.toParticipationCardItem(current), evaluationSituation: 'evaluated',
++    } });
++    assert.equal(h.nodes.some(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n))), false);
++    h.unmount();
++  }
++});
+diff --git a/app/tests/refinamento02StaffRefresh.test.cjs b/app/tests/refinamento02StaffRefresh.test.cjs
+new file mode 100644
+index 0000000..6d89c28
+--- /dev/null
++++ b/app/tests/refinamento02StaffRefresh.test.cjs
+@@ -0,0 +1,86 @@
++const assert = require('node:assert/strict');
++const path = require('node:path');
++const test = require('node:test');
++const { createRequire } = require('node:module');
++const { loadStaffLiveScreen } = require('./helpers/staffLiveHarness.cjs');
++const qaRequire = createRequire(path.resolve(__dirname, '../../qa/regression/package.json'));
++let deps;
++try { deps = { React: qaRequire('react'), Renderer: qaRequire('react-test-renderer'), jsx: qaRequire('react/jsx-runtime') }; }
++catch { deps = null; }
++const skip = deps ? false : 'Dependências QA ausentes';
++const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
++
++function rig() {
++  const { React, Renderer, jsx } = deps;
++  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
++  const native = { StyleSheet: { create: value => value }, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView' };
++  const Shell = loadStaffLiveScreen(React, jsx, native, { AdminIcon: 'Icon', liveColors: { background: '#090412', accent: '#b960f5', text: '#fff' } });
++  let tree, reads = 0, work = async () => {}, scope = 'user-A:event-A', enabled = true;
++  const element = () => React.createElement(Shell, { actionLabel: 'Voltar', onAction() {}, refreshScope: scope,
++    refreshEnabled: enabled, onRefresh() { reads++; return work(); } }, React.createElement('Text', null, 'Conteúdo curto'));
++  return {
++    async mount() { await Renderer.act(async () => { tree = Renderer.create(element()); }); },
++    control: () => tree.root.findByType('ScrollView').props.refreshControl,
++    async pull() { await Renderer.act(async () => { await tree.root.findByType('ScrollView').props.refreshControl.props.onRefresh(); }); },
++    async update(nextScope, nextEnabled = true) { scope = nextScope; enabled = nextEnabled; await Renderer.act(async () => { tree.update(element()); }); },
++    async act(fn) { await Renderer.act(fn); },
++    work(fn) { work = fn; }, reads: () => reads,
++    assertShortContent() {
++      const scroll = tree.root.findByType('ScrollView');
++      assert.equal(scroll.props.alwaysBounceVertical, true);
++      assert.equal(scroll.props.contentContainerStyle.flexGrow, 1);
++    },
++    dispose() { Renderer.act(() => tree.unmount()); },
++  };
++}
++
++for (const fail of [false, true]) test(`REF02 refresh nativo deduplica gesto e termina após sucesso/erro: ${fail}`, { skip }, async () => {
++  const h = rig(), gate = deferred(); let operation;
++  h.work(() => gate.promise);
++  await h.mount(); h.assertShortContent();
++  try {
++    await h.act(async () => { operation = h.control().props.onRefresh(); });
++    assert.equal(h.control().props.refreshing, true);
++    await h.act(async () => { await h.control().props.onRefresh(); });
++    assert.equal(h.reads(), 1);
++    await h.act(async () => { if (fail) gate.reject(new Error('network')); else gate.resolve(); await operation; });
++    assert.equal(h.control().props.refreshing, false);
++  } finally { h.dispose(); }
++});
++
++test('REF02 blur/conta/seção invalida indicador antigo e permite nova leitura isolada', { skip }, async () => {
++  const h = rig(), old = deferred(), next = deferred(); let first, second;
++  h.work(() => old.promise); await h.mount();
++  try {
++    await h.act(async () => { first = h.control().props.onRefresh(); });
++    await h.update(null); assert.equal(h.control(), undefined);
++    h.work(() => next.promise); await h.update('user-B:station-B');
++    await h.act(async () => { second = h.control().props.onRefresh(); });
++    await h.act(async () => { old.resolve(); await first; });
++    assert.equal(h.control().props.refreshing, true);
++    await h.act(async () => { next.resolve(); await second; });
++    assert.equal(h.control().props.refreshing, false);
++    await h.update('user-B:station-B', false); await h.pull();
++    assert.equal(h.reads(), 2, 'ação bloqueada não inicia leitura');
++  } finally { h.dispose(); }
++});
++
++test('REF02 R1 gesto capturado consulta bloqueio atual antes de iniciar indicador e volta após liberação', { skip }, async () => {
++  const h = rig(), gate = deferred(); let operation;
++  h.work(() => gate.promise); await h.mount();
++  const captured = h.control().props.onRefresh;
++  try {
++    await h.update('user-A:event-A', false);
++    await h.act(async () => { assert.equal(await captured(), false); });
++    assert.equal(h.reads(), 0);
++    assert.equal(h.control().props.refreshing, false);
++    await h.update('user-A:event-A', true);
++    await h.act(async () => { operation = captured(); });
++    assert.equal(h.reads(), 1);
++    assert.equal(h.control().props.refreshing, true);
++    await h.act(async () => { assert.equal(await captured(), false); });
++    assert.equal(h.reads(), 1);
++    await h.act(async () => { gate.resolve(); assert.equal(await operation, true); });
++    assert.equal(h.control().props.refreshing, false);
++  } finally { await h.act(async () => { gate.resolve(); await operation; }); h.dispose(); }
++});
 diff --git a/app/tests/roleRoutingIntegration.test.cjs b/app/tests/roleRoutingIntegration.test.cjs
 index 785fdb4..83c0001 100644
 --- a/app/tests/roleRoutingIntegration.test.cjs
@@ -1812,254 +2142,17 @@ index c15739f..c06bf31 100644
  test("E08.10 pending e return-state usam a mesma seleção e recent não depende de janela inventada", async () => {
    const f = fixture(), pending = await f.service.getPending(id(5)), returned = await f.service.getReturnState(id(5));
    assert.deepEqual(returned.pendingEvaluationParticipationIds, pending.items.map(p => p.participationId)); assert.equal(returned.recentFinalization?.finishReason, "automatic_operational_deadline");
-diff --git a/app/components/ui/ReadOnlyRating.js b/app/components/ui/ReadOnlyRating.js
-new file mode 100644
-index 0000000..9a70863
---- /dev/null
-+++ b/app/components/ui/ReadOnlyRating.js
-@@ -0,0 +1,29 @@
-+import { StyleSheet, Text, View } from 'react-native';
-+import { colors, spacing } from '../../theme';
-+
-+export function participationRating(participation) {
-+  const evaluation = participation?.evaluation;
-+  const rating = evaluation?.rating;
-+  return participation?.status === 'finished' && evaluation?.submitted === true
-+    && evaluation.pending === false && Number.isInteger(rating) && rating >= 1 && rating <= 5
-+    ? rating : null;
-+}
-+
-+export default function ReadOnlyRating({ rating }) {
-+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return null;
-+  return (
-+    <View style={styles.row} accessible accessibilityRole="text"
-+      accessibilityLabel={`Avaliação: ${rating} de 5 estrelas`}>
-+      {[1, 2, 3, 4, 5].map(value => (
-+        <Text key={value} accessible={false} accessibilityElementsHidden importantForAccessibility="no"
-+          style={[styles.star, value <= rating && styles.filled]}>{value <= rating ? '★' : '☆'}</Text>
-+      ))}
-+    </View>
-+  );
-+}
-+
-+const styles = StyleSheet.create({
-+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-+  star: { color: colors.text.muted, fontSize: 18 },
-+  filled: { color: colors.semantic.warning },
-+});
-diff --git a/app/screens/staff/components/StaffRefreshContext.js b/app/screens/staff/components/StaffRefreshContext.js
-new file mode 100644
-index 0000000..619f80a
---- /dev/null
-+++ b/app/screens/staff/components/StaffRefreshContext.js
-@@ -0,0 +1,16 @@
-+import { createContext, useContext, useEffect, useRef } from 'react';
-+
-+export const StaffRefreshContext = createContext(null);
-+
-+// A tela mantém a leitura e suas guardas. O contêiner mantém somente o gesto e o indicador.
-+export function useStaffPullToRefresh(onRefresh, scope, enabled = true) {
-+  const register = useContext(StaffRefreshContext);
-+  const latest = useRef({ onRefresh, enabled });
-+  latest.current = { onRefresh, enabled };
-+  useEffect(() => {
-+    if (typeof register !== 'function' || !scope) return undefined;
-+    return register(() => latest.current.onRefresh(), () => (
-+      typeof latest.current.enabled === 'function' ? latest.current.enabled() : latest.current.enabled
-+    ));
-+  }, [register, scope]);
-+}
-diff --git a/app/screens/staff/components/staffDisabledButton.js b/app/screens/staff/components/staffDisabledButton.js
-new file mode 100644
-index 0000000..281ea7f
---- /dev/null
-+++ b/app/screens/staff/components/staffDisabledButton.js
-@@ -0,0 +1,7 @@
-+import { StyleSheet } from 'react-native';
-+import { liveColors } from '../../admin/components/AdminLiveUI';
-+
-+export const staffDisabledButton = StyleSheet.create({
-+  box: { backgroundColor: liveColors.iconFill, borderColor: liveColors.muted, borderWidth: 1, opacity: 1 },
-+  text: { color: liveColors.muted },
-+});
-diff --git a/app/tests/helpers/staffLiveHarness.cjs b/app/tests/helpers/staffLiveHarness.cjs
-new file mode 100644
-index 0000000..9a73f56
---- /dev/null
-+++ b/app/tests/helpers/staffLiveHarness.cjs
-@@ -0,0 +1,15 @@
-+const { loadModule } = require('./questionnaireHarness.cjs');
-+
-+function loadStaffLiveScreen(React, jsx, native, liveUI) {
-+  return loadModule('screens/staff/components/StaffLiveScreen.js', name => {
-+    if (name === 'react') return React;
-+    if (name === 'react/jsx-runtime') return jsx;
-+    if (name === 'react-native') return { ...native, RefreshControl: 'RefreshControl', Image: 'Image' };
-+    if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
-+    if (name.endsWith('/AdminLiveUI')) return liveUI;
-+    if (name.endsWith('.png')) return { uri: name };
-+    return require(name);
-+  }).exports.default;
-+}
-+
-+module.exports = { loadStaffLiveScreen };
-diff --git a/app/tests/refinamento02Rating.test.cjs b/app/tests/refinamento02Rating.test.cjs
-new file mode 100644
-index 0000000..eaf4651
---- /dev/null
-+++ b/app/tests/refinamento02Rating.test.cjs
-@@ -0,0 +1,48 @@
-+const assert = require('node:assert/strict');
-+const test = require('node:test');
-+const { createHarness, loadModule, textOf } = require('./helpers/questionnaireHarness.cjs');
-+const history = loadModule('services/participationHistoryService.js', require).exports;
-+const item = {
-+  participationId: '11111111-1111-4111-8111-111111111111', event: { id: '22222222-2222-4222-8222-222222222222', name: 'Arena' },
-+  status: 'finished', joinedAt: '2026-12-01T10:00:00Z', arenaEnteredAt: null, finishedAt: '2026-12-01T12:00:00Z',
-+  completedServicesCount: 1, evaluation: { eligible: true, submitted: true, pending: false, rating: 4 },
-+};
-+
-+test('REF02 cards usam cinco estrelas informativas, cores e nota da participação', () => {
-+  for (const rating of [1, 2, 3, 4, 5]) {
-+    let opened = false;
-+    const h = createHarness('components/ParticipationCard.js', { props: {
-+      participantVisual: true, participation: history.toParticipationCardItem({ ...item, evaluation: { ...item.evaluation, rating } }),
-+      evaluationSituation: 'evaluated', onPress() { opened = true; },
-+    } });
-+    const stars = h.nodes.filter(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n)));
-+    assert.equal(stars.length, 5);
-+    assert.equal(stars.filter(n => textOf(n) === '★').length, rating);
-+    for (const star of stars) {
-+      assert.equal(star.props.onPress, undefined);
-+      const style = Object.assign({}, ...[star.props.style].flat(Infinity).filter(Boolean));
-+      assert.equal(style.color, textOf(star) === '★' ? '#FFB800' : '#6C6C8A');
-+    }
-+    const button = h.nodes.find(n => n.type === 'Pressable');
-+    assert.match(button.props.accessibilityLabel, new RegExp(`Avaliação: ${rating} de 5 estrelas`));
-+    button.props.onPress(); assert.equal(opened, true);
-+    assert.equal(h.nodes.filter(n => n.type === 'Pressable').length, 1);
-+    h.unmount();
-+  }
-+});
-+
-+test('REF02 histórico antigo, notas inválidas e participações sem avaliação não inventam estrelas', () => {
-+  for (const change of [
-+    { evaluation: { eligible: true, submitted: true, pending: false } },
-+    ...[null, 0, 6, 2.5, '4'].map(rating => ({ evaluation: { ...item.evaluation, rating } })),
-+    { status: 'canceled' }, { status: 'active' }, { evaluation: { ...item.evaluation, submitted: false, pending: true } },
-+  ]) {
-+    const current = { ...item, ...change };
-+    assert.equal(history.parseHistoryResponse({ items: [current], nextCursor: null }).items.length, 1);
-+    const h = createHarness('components/ParticipationCard.js', { props: {
-+      participantVisual: true, participation: history.toParticipationCardItem(current), evaluationSituation: 'evaluated',
-+    } });
-+    assert.equal(h.nodes.some(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n))), false);
-+    h.unmount();
-+  }
-+});
-diff --git a/app/tests/refinamento02StaffRefresh.test.cjs b/app/tests/refinamento02StaffRefresh.test.cjs
-new file mode 100644
-index 0000000..6d89c28
---- /dev/null
-+++ b/app/tests/refinamento02StaffRefresh.test.cjs
-@@ -0,0 +1,86 @@
-+const assert = require('node:assert/strict');
-+const path = require('node:path');
-+const test = require('node:test');
-+const { createRequire } = require('node:module');
-+const { loadStaffLiveScreen } = require('./helpers/staffLiveHarness.cjs');
-+const qaRequire = createRequire(path.resolve(__dirname, '../../qa/regression/package.json'));
-+let deps;
-+try { deps = { React: qaRequire('react'), Renderer: qaRequire('react-test-renderer'), jsx: qaRequire('react/jsx-runtime') }; }
-+catch { deps = null; }
-+const skip = deps ? false : 'Dependências QA ausentes';
-+const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
-+
-+function rig() {
-+  const { React, Renderer, jsx } = deps;
-+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-+  const native = { StyleSheet: { create: value => value }, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView' };
-+  const Shell = loadStaffLiveScreen(React, jsx, native, { AdminIcon: 'Icon', liveColors: { background: '#090412', accent: '#b960f5', text: '#fff' } });
-+  let tree, reads = 0, work = async () => {}, scope = 'user-A:event-A', enabled = true;
-+  const element = () => React.createElement(Shell, { actionLabel: 'Voltar', onAction() {}, refreshScope: scope,
-+    refreshEnabled: enabled, onRefresh() { reads++; return work(); } }, React.createElement('Text', null, 'Conteúdo curto'));
-+  return {
-+    async mount() { await Renderer.act(async () => { tree = Renderer.create(element()); }); },
-+    control: () => tree.root.findByType('ScrollView').props.refreshControl,
-+    async pull() { await Renderer.act(async () => { await tree.root.findByType('ScrollView').props.refreshControl.props.onRefresh(); }); },
-+    async update(nextScope, nextEnabled = true) { scope = nextScope; enabled = nextEnabled; await Renderer.act(async () => { tree.update(element()); }); },
-+    async act(fn) { await Renderer.act(fn); },
-+    work(fn) { work = fn; }, reads: () => reads,
-+    assertShortContent() {
-+      const scroll = tree.root.findByType('ScrollView');
-+      assert.equal(scroll.props.alwaysBounceVertical, true);
-+      assert.equal(scroll.props.contentContainerStyle.flexGrow, 1);
-+    },
-+    dispose() { Renderer.act(() => tree.unmount()); },
-+  };
-+}
-+
-+for (const fail of [false, true]) test(`REF02 refresh nativo deduplica gesto e termina após sucesso/erro: ${fail}`, { skip }, async () => {
-+  const h = rig(), gate = deferred(); let operation;
-+  h.work(() => gate.promise);
-+  await h.mount(); h.assertShortContent();
-+  try {
-+    await h.act(async () => { operation = h.control().props.onRefresh(); });
-+    assert.equal(h.control().props.refreshing, true);
-+    await h.act(async () => { await h.control().props.onRefresh(); });
-+    assert.equal(h.reads(), 1);
-+    await h.act(async () => { if (fail) gate.reject(new Error('network')); else gate.resolve(); await operation; });
-+    assert.equal(h.control().props.refreshing, false);
-+  } finally { h.dispose(); }
-+});
-+
-+test('REF02 blur/conta/seção invalida indicador antigo e permite nova leitura isolada', { skip }, async () => {
-+  const h = rig(), old = deferred(), next = deferred(); let first, second;
-+  h.work(() => old.promise); await h.mount();
-+  try {
-+    await h.act(async () => { first = h.control().props.onRefresh(); });
-+    await h.update(null); assert.equal(h.control(), undefined);
-+    h.work(() => next.promise); await h.update('user-B:station-B');
-+    await h.act(async () => { second = h.control().props.onRefresh(); });
-+    await h.act(async () => { old.resolve(); await first; });
-+    assert.equal(h.control().props.refreshing, true);
-+    await h.act(async () => { next.resolve(); await second; });
-+    assert.equal(h.control().props.refreshing, false);
-+    await h.update('user-B:station-B', false); await h.pull();
-+    assert.equal(h.reads(), 2, 'ação bloqueada não inicia leitura');
-+  } finally { h.dispose(); }
-+});
-+
-+test('REF02 R1 gesto capturado consulta bloqueio atual antes de iniciar indicador e volta após liberação', { skip }, async () => {
-+  const h = rig(), gate = deferred(); let operation;
-+  h.work(() => gate.promise); await h.mount();
-+  const captured = h.control().props.onRefresh;
-+  try {
-+    await h.update('user-A:event-A', false);
-+    await h.act(async () => { assert.equal(await captured(), false); });
-+    assert.equal(h.reads(), 0);
-+    assert.equal(h.control().props.refreshing, false);
-+    await h.update('user-A:event-A', true);
-+    await h.act(async () => { operation = captured(); });
-+    assert.equal(h.reads(), 1);
-+    assert.equal(h.control().props.refreshing, true);
-+    await h.act(async () => { assert.equal(await captured(), false); });
-+    assert.equal(h.reads(), 1);
-+    await h.act(async () => { gate.resolve(); assert.equal(await operation, true); });
-+    assert.equal(h.control().props.refreshing, false);
-+  } finally { await h.act(async () => { gate.resolve(); await operation; }); h.dispose(); }
-+});
 diff --git a/docs/REFINAMENTO_02_IMPLEMENTACAO.md b/docs/REFINAMENTO_02_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000..614a537
+index 0000000..0d73ac1
 --- /dev/null
 +++ b/docs/REFINAMENTO_02_IMPLEMENTACAO.md
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,282 @@
 +# REFINAMENTO-02 — Staff e avaliações do Participante
 +
 +## Estado e base
 +
-+Implementação e regressões preparadas sobre `develop`, commit `ded2ac5e947cc01be970db26864eeaf98f7001db`. A primeira campanha teve falhas no frontend, bloqueio ambiental nos testes backend e não concluiu o build isolado do Nest. A revalidação R1 teve 352/355 aprovados. A R2 corrige as três regressões de teste restantes e aguarda execução dirigida; a task permanece não aprovada. O estado inicial continha somente `.gitattributes` não rastreado, que permanece fora do escopo e do patch. Recomendação de implementação/correção: GPT-6.1 Sol High.
++Implementação originalmente preparada sobre `develop`, commit-base `ded2ac5e947cc01be970db26864eeaf98f7001db`. O histórico das campanhas iniciais, falhas e bloqueios ambientais está preservado abaixo. A consolidação R2 foi aprovada com frontend 355/355, backend 46/46, typechecks, lint e build oficial Nest aprovados; o commit `30990db7036e35e61c9ffb6722fef68111f21050` foi publicado em `origin/develop`. Em 07/12/2026, o responsável aprovou a homologação visual R2 no Expo e solicitou exclusivamente o ajuste visual R3 documentado ao final. O ajuste R3 está preparado; a validação dirigida permanece pendente. `.gitattributes` continua fora do escopo.
 +
 +## Situação dos nove ajustes
 +
@@ -2320,8 +2413,20 @@ index 0000000..614a537
 +
 +## Migration, publicação e riscos
 +
-+A nota está disponível no schema atual. Não há migration nova. Para disponibilizar rating aos novos cards, será necessária uma publicação posterior do backend no Render, além da atualização do app. A transição admite ausência de estrelas enquanto a API antiga estiver em execução.
++A nota está disponível no schema atual. Não há migration nova. O backend publicado no Render em 07/12/2026 inclui o commit `30990db`; a transição admite ausência de estrelas enquanto uma API anterior sem a nota estiver em execução.
 +
 +O indicador nativo e o contraste visual ainda dependem de homologação no Expo. As provas unitárias do SQL usam executor simulado e não representam uma campanha física. A implementação e as validações automatizadas estão concluídas; a homologação visual e eventual autorização para versionamento permanecem pendentes.
 +
-+Esta etapa não realizou acesso a banco, Neon ou Render, migrations, staging, commit ou push. O patch representa somente a REFINAMENTO-02 contra `ded2ac5`, com `.gitattributes` excluído. SHA-256 informado na entrega.
++Esta etapa não realizou acesso a banco, Neon ou Render, migrations, staging, commit ou push.
++
++## R3 — homologação visual e apresentação da avaliação
++
++Em 07/12/2026, o responsável homologou visualmente no Expo as alterações R2 e confirmou o deploy bem-sucedido no Render do commit `30990db` (`30990db7036e35e61c9ffb6722fef68111f21050`). A única solicitação visual foi remover a tag verde “Avaliada” dos cards de “Minhas participações” quando as cinco estrelas já representam a nota disponível.
++
++No histórico, o card omite “Avaliada” somente quando `evaluationSituation` é `evaluated` e a nota é válida e disponível. As cinco estrelas mantêm o componente e tokens existentes, nota real, cores, tamanho e alinhamento inicial à esquerda. Quando a nota não está disponível, “Avaliada” continua como fallback.
++
++A homologação solicitou também ajustar o card “Evento recente” da Home. Com avaliação confirmada e nota válida, o card remove “Encerrada” e apresenta somente as estrelas abaixo da data. Para avaliações pendentes, exibe “Avaliação pendente”; prazo expirado mantém “Prazo de avaliação encerrado”; outros estados preservam o status existente. Respostas compatíveis com o histórico antigo sem nota válida não exibem estrelas e mantêm “Encerrada”. A identificação acessível acompanha o estado e a nota quando disponíveis. Navegação, demais informações e identidade visual foram mantidas.
++
++A regressão dirigida em `app/tests/refinamento02Rating.test.cjs` cobre os dois cards: ausência de “Avaliada”/“Encerrada” para notas 1–5, estrelas abaixo da data alinhadas à esquerda, navegação, fallback de respostas sem nota, avaliação pendente, prazo expirado e estado cancelado. Após confirmação manual de Luna Medium, foi executado uma vez o arquivo completo, `node --test --test-reporter=spec tests/refinamento02Rating.test.cjs`, no diretório `app`, com `NODE_ENV=test` e `DOTENV_CONFIG_PATH` apontando para arquivo inexistente no ambiente temporário. Resultado consolidado após a inclusão da Home: 4/4 aprovados, 0 falhas, 0 cancelados, 0 skipped, 0 todo, exit code 0, duração 3286.9067 ms. Log integral e exit code: `%TEMP%\arenago-ref02-r3-tests-5487c5a3c40f4f8ebeeabefbd26943f8\spec.log` e `exit-code.txt`. O primeiro resultado 3/3, executado antes da extensão da R3 à Home, permanece como histórico e não é somado ao resultado consolidado. Nenhuma campanha maior foi repetida.
++
++O cumulativo foi atualizado em relação à base `ded2ac5`, preservando os 27 caminhos de conteúdo; `.gitattributes` permanece fora dele. Aplicação direta, reconstrução dos 27 arquivos, reversibilidade e whitespace dos arquivos de conteúdo foram conferidos estaticamente. O SHA-256 atualizado será informado na entrega. Commit/push da correção R3 aguardam autorização posterior.

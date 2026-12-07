@@ -8,6 +8,7 @@ import ReadOnlyRating, { participationRating } from '../../components/ui/ReadOnl
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { describePendingEvaluation, describeRecentParticipation } from '../../utils/homeOverview';
+import { EVALUATION_SITUATIONS, getEvaluationSituation } from '../../utils/evaluation';
 
 const TUTORIAL_STEPS = [
   { icon: 'qr', title: 'Acesse o evento', text: 'Escaneie o QR Code ou digite o código.' },
@@ -222,6 +223,17 @@ function OverviewSection({ overview, navigation }) {
 
   if (overview.status !== 'history') return null;
   const recent = describeRecentParticipation(overview.recent);
+  const recentRating = participationRating(overview.recent);
+  const evaluationSituation = getEvaluationSituation({ ...overview.recent, id: overview.recent.participationId });
+  const recentStatusLabel = evaluationSituation === EVALUATION_SITUATIONS.PENDING
+    ? 'Avaliação pendente'
+    : evaluationSituation === EVALUATION_SITUATIONS.EXPIRED
+      ? 'Prazo de avaliação encerrado'
+      : evaluationSituation === EVALUATION_SITUATIONS.EVALUATED && recentRating !== null
+        ? null
+        : recent.statusLabel;
+  const recentStatusVariant = evaluationSituation === EVALUATION_SITUATIONS.PENDING
+    ? 'warning' : recent.statusVariant;
   return (
     <View testID="home-recent-section">
       <View style={styles.sectionHeader}>
@@ -248,8 +260,8 @@ function OverviewSection({ overview, navigation }) {
         })}
         style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={[recent.eventName, recent.date, recent.statusLabel,
-          participationRating(overview.recent) ? `Avaliação: ${participationRating(overview.recent)} de 5 estrelas` : null].filter(Boolean).join(', ')}
+        accessibilityLabel={[recent.eventName, recent.date, recentStatusLabel,
+          recentRating ? `Avaliação: ${recentRating} de 5 estrelas` : null].filter(Boolean).join(', ')}
         accessibilityHint="Abre os detalhes desta participação"
         testID="home-recent-event-card"
       >
@@ -258,8 +270,8 @@ function OverviewSection({ overview, navigation }) {
           <Text style={styles.recentName} numberOfLines={2}>{recent.eventName}</Text>
           {recent.date ? <Text style={styles.recentDate} testID="home-recent-participation-date">{recent.date}</Text> : null}
           <View style={styles.recentBadge}>
-            <Badge palette={participantColors} label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
-            <ReadOnlyRating rating={participationRating(overview.recent)} />
+            {recentStatusLabel ? <Badge palette={participantColors} label={recentStatusLabel.toUpperCase()} variant={recentStatusVariant} /> : null}
+            <ReadOnlyRating rating={recentRating} />
           </View>
         </View>
         <Text style={styles.chevron} importantForAccessibility="no">›</Text>

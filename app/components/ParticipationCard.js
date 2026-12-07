@@ -43,6 +43,8 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
     : null;
   const evaluationColor = EVALUATION_COLORS[evaluationSituation];
   const rating = participantVisual && evaluationSituation === EVALUATION_SITUATIONS.EVALUATED ? participationRating(participation) : null;
+  const showParticipantEvaluationBadge = Boolean(evaluationLabel)
+    && !(evaluationSituation === EVALUATION_SITUATIONS.EVALUATED && rating !== null);
 
   return (
     <Pressable
@@ -75,10 +77,12 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
       )}
       {participantVisual && evaluationLabel ? (
         <View style={styles.evaluationRow}>
-        <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
-          <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
-        </View>
-        <ReadOnlyRating rating={rating} />
+          {showParticipantEvaluationBadge ? (
+            <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
+              <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
+            </View>
+          ) : null}
+          <ReadOnlyRating rating={rating} />
         </View>
       ) : null}
       </View>

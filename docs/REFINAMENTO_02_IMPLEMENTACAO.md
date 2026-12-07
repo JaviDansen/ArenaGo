@@ -2,7 +2,7 @@
 
 ## Estado e base
 
-Implementação e regressões preparadas sobre `develop`, commit `ded2ac5e947cc01be970db26864eeaf98f7001db`. A primeira campanha teve falhas no frontend, bloqueio ambiental nos testes backend e não concluiu o build isolado do Nest. A revalidação R1 teve 352/355 aprovados. A R2 corrige as três regressões de teste restantes e aguarda execução dirigida; a task permanece não aprovada. O estado inicial continha somente `.gitattributes` não rastreado, que permanece fora do escopo e do patch. Recomendação de implementação/correção: GPT-6.1 Sol High.
+Implementação originalmente preparada sobre `develop`, commit-base `ded2ac5e947cc01be970db26864eeaf98f7001db`. O histórico das campanhas iniciais, falhas e bloqueios ambientais está preservado abaixo. A consolidação R2 foi aprovada com frontend 355/355, backend 46/46, typechecks, lint e build oficial Nest aprovados; o commit `30990db7036e35e61c9ffb6722fef68111f21050` foi publicado em `origin/develop`. Em 07/12/2026, o responsável aprovou a homologação visual R2 no Expo e solicitou exclusivamente o ajuste visual R3 documentado ao final. O ajuste R3 está preparado; a validação dirigida permanece pendente. `.gitattributes` continua fora do escopo.
 
 ## Situação dos nove ajustes
 
@@ -263,8 +263,20 @@ Typechecks de produção/testes e ESLint backend foram aprovados anteriormente, 
 
 ## Migration, publicação e riscos
 
-A nota está disponível no schema atual. Não há migration nova. Para disponibilizar rating aos novos cards, será necessária uma publicação posterior do backend no Render, além da atualização do app. A transição admite ausência de estrelas enquanto a API antiga estiver em execução.
+A nota está disponível no schema atual. Não há migration nova. O backend publicado no Render em 07/12/2026 inclui o commit `30990db`; a transição admite ausência de estrelas enquanto uma API anterior sem a nota estiver em execução.
 
 O indicador nativo e o contraste visual ainda dependem de homologação no Expo. As provas unitárias do SQL usam executor simulado e não representam uma campanha física. A implementação e as validações automatizadas estão concluídas; a homologação visual e eventual autorização para versionamento permanecem pendentes.
 
-Esta etapa não realizou acesso a banco, Neon ou Render, migrations, staging, commit ou push. O patch representa somente a REFINAMENTO-02 contra `ded2ac5`, com `.gitattributes` excluído. SHA-256 informado na entrega.
+Esta etapa não realizou acesso a banco, Neon ou Render, migrations, staging, commit ou push.
+
+## R3 — homologação visual e apresentação da avaliação
+
+Em 07/12/2026, o responsável homologou visualmente no Expo as alterações R2 e confirmou o deploy bem-sucedido no Render do commit `30990db` (`30990db7036e35e61c9ffb6722fef68111f21050`). A única solicitação visual foi remover a tag verde “Avaliada” dos cards de “Minhas participações” quando as cinco estrelas já representam a nota disponível.
+
+No histórico, o card omite “Avaliada” somente quando `evaluationSituation` é `evaluated` e a nota é válida e disponível. As cinco estrelas mantêm o componente e tokens existentes, nota real, cores, tamanho e alinhamento inicial à esquerda. Quando a nota não está disponível, “Avaliada” continua como fallback.
+
+A homologação solicitou também ajustar o card “Evento recente” da Home. Com avaliação confirmada e nota válida, o card remove “Encerrada” e apresenta somente as estrelas abaixo da data. Para avaliações pendentes, exibe “Avaliação pendente”; prazo expirado mantém “Prazo de avaliação encerrado”; outros estados preservam o status existente. Respostas compatíveis com o histórico antigo sem nota válida não exibem estrelas e mantêm “Encerrada”. A identificação acessível acompanha o estado e a nota quando disponíveis. Navegação, demais informações e identidade visual foram mantidas.
+
+A regressão dirigida em `app/tests/refinamento02Rating.test.cjs` cobre os dois cards: ausência de “Avaliada”/“Encerrada” para notas 1–5, estrelas abaixo da data alinhadas à esquerda, navegação, fallback de respostas sem nota, avaliação pendente, prazo expirado e estado cancelado. Após confirmação manual de Luna Medium, foi executado uma vez o arquivo completo, `node --test --test-reporter=spec tests/refinamento02Rating.test.cjs`, no diretório `app`, com `NODE_ENV=test` e `DOTENV_CONFIG_PATH` apontando para arquivo inexistente no ambiente temporário. Resultado consolidado após a inclusão da Home: 4/4 aprovados, 0 falhas, 0 cancelados, 0 skipped, 0 todo, exit code 0, duração 3286.9067 ms. Log integral e exit code: `%TEMP%\arenago-ref02-r3-tests-5487c5a3c40f4f8ebeeabefbd26943f8\spec.log` e `exit-code.txt`. O primeiro resultado 3/3, executado antes da extensão da R3 à Home, permanece como histórico e não é somado ao resultado consolidado. Nenhuma campanha maior foi repetida.
+
+O cumulativo foi atualizado em relação à base `ded2ac5`, preservando os 27 caminhos de conteúdo; `.gitattributes` permanece fora dele. Aplicação direta, reconstrução dos 27 arquivos, reversibilidade e whitespace dos arquivos de conteúdo foram conferidos estaticamente. O SHA-256 atualizado será informado na entrega. Commit/push da correção R3 aguardam autorização posterior.
