@@ -2593,15 +2593,15 @@ index c15739fee5f4a5c13afd274aed044d03baa749e6..c06bf31d4b160fdcb25650b6bc99b5cd
    assert.deepEqual(returned.pendingEvaluationParticipationIds, pending.items.map(p => p.participationId)); assert.equal(returned.recentFinalization?.finishReason, "automatic_operational_deadline");
 diff --git a/docs/REFINAMENTO_02_IMPLEMENTACAO.md b/docs/REFINAMENTO_02_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..2de8c19009de3e4cd55773365e09f9b19fe203bc
+index 0000000000000000000000000000000000000000..c7637af286145d2b65b3f54445d14a4d23cd2722
 --- /dev/null
 +++ b/docs/REFINAMENTO_02_IMPLEMENTACAO.md
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,409 @@
 +# REFINAMENTO-02 — Staff e avaliações do Participante
 +
 +## Estado e base
 +
-+Implementação originalmente preparada sobre `develop`, commit-base `ded2ac5e947cc01be970db26864eeaf98f7001db`. O histórico das campanhas iniciais, falhas e bloqueios ambientais está preservado abaixo. A consolidação R2 foi aprovada com frontend 355/355, backend 46/46, typechecks, lint e build oficial Nest aprovados; o commit `30990db7036e35e61c9ffb6722fef68111f21050` foi publicado em `origin/develop`. Em 07/12/2026, o responsável aprovou a homologação visual R2 no Expo e solicitou exclusivamente o ajuste visual R3 documentado ao final. O ajuste R3 está preparado; a validação dirigida permanece pendente. `.gitattributes` continua fora do escopo.
++Implementação preparada sobre a base `ded2ac5e947cc01be970db26864eeaf98f7001db`. Os nove ajustes originais e as correções R1–R5.4 estão concluídos. A investigação confirmou e corrigiu a remontagem contínua do painel Staff no Android. O responsável aprovou a homologação visual definitiva em Expo Go para Android e iOS. A publicação R4/R5 foi confirmada independentemente no GitHub: `develop`, commit `409f802a4bdf8681275fb83d8e8db63b67a01eea`, pai `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, mensagem `fix(frontend): estabiliza atualização do staff e simplifica interfaces`, nove arquivos, 931 inserções e 276 remoções. O backend foi publicado anteriormente no Render pelo commit `30990db`; a R4/R5 não exige migration ou novo deploy manual. O relatório abaixo preserva a cronologia completa das campanhas, falhas, investigações e limitações já resolvidas. `.gitattributes` permanece fora do escopo.
 +
 +## Situação dos nove ajustes
 +
@@ -2979,6 +2979,25 @@ index 0000000000000000000000000000000000000000..2de8c19009de3e4cd55773365e09f9b1
 +Os resultados históricos permanecem separados: R4 consolidado 359/359; R5.2, seis arquivos e 89/89, ambos anteriores às mudanças posteriores. A execução R5.4 substitui somente a validação Staff pertinente, sem somar campanhas sobrepostas. Nenhuma homologação manual Android/iOS é declarada; aguarda-se validação visual definitiva.
 +
 +O relatório e o cumulativo foram atualizados com a evidência R5.4. Não houve testes backend, build, acesso a banco, Neon ou Render, staging, commit ou deploy.
++
++## Encerramento documental definitivo
++
++### Resultado consolidado das validações
++
++| Escopo e arquivos | Resultado mais recente aplicável | Observação |
++| --- | --- | --- |
++| Frontend R4, 15 arquivos da campanha consolidada | 359/359 aprovados | Campanha aprovada após substituir a expectativa antiga da Home pelo estado R3; resultado preservado como total de campanha. |
++| Frontend R5.2, seis arquivos autorizados | 89/89 aprovados | Evidência anterior à remoção R5.3; preservada separadamente como histórico. |
++| `app/tests/staffEntryControlScreen.test.cjs` | 25/25 aprovados | R5.4 é a execução mais recente dessa suíte e substitui seu resultado anterior para o estado final. |
++| Backend `evaluation-read.test.ts` e `evaluation-read-http.test.ts` | 46/46 aprovados | Execução manual pelo responsável em ambiente sintético; sem resultados individuais por arquivo disponíveis no registro. |
++| Regressão estrutural R4 Android/iOS | Original 0/2; corrigida 2/2 | A versão original atingiu o limite protetivo de 80 renders; a corrigida passou nas duas plataformas simuladas. |
++| Typecheck backend produção/testes, lint backend e build oficial Nest | Aprovados, exit code 0 | Validações anteriores documentadas; não repetidas em R4/R5. |
++
++Os relatórios TAP/spec disponíveis para as campanhas combinadas não preservam uma discriminação completa e confiável das contagens por arquivo. Por isso, os totais são apresentados por campanha, sem inferir quantidades individuais nem somar campanhas que se sobrepõem. R4 (359/359), R5.2 (89/89) e R5.4 (25/25) são resultados históricos/consolidados distintos; não existe um total único deduplicado demonstrável a partir das evidências locais. O resultado atual mais recente para a suíte Staff é 25/25. Nenhum teste foi executado para este encerramento documental.
++
++### Publicação e pendências
++
++A conferência independente do responsável no GitHub confirmou que o commit `409f802a4bdf8681275fb83d8e8db63b67a01eea` está publicado em `origin/develop`, com pai, mensagem, data e nove arquivos correspondentes. A homologação final Android/iOS está aprovada. Não há migration nova, alteração de backend nesta publicação ou deploy manual pendente; o backend pertinente já está no Render pelo commit `30990db`. A única pendência é a conferência documental independente final solicitada pelo responsável. As limitações e bloqueios registrados nas campanhas anteriores foram resolvidos ou permanecem identificados como históricos; não há pendência funcional aberta nesta task.
 +
 +## Consolidação R4/R5 e homologação final
 +
