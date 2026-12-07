@@ -1,10 +1,55 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AdminIcon, liveColors as c } from '../../admin/components/AdminLiveUI';
+import { StaffRefreshContext } from './StaffRefreshContext';
 
 const staffLogo = require('../../../assets/images/logo-arenago-staff.png');
 
-export default function StaffLiveScreen({ testID, actionLabel, onAction, logout = false, children }) {
+export default function StaffLiveScreen({ testID, actionLabel, onAction, logout = false, children,
+  onRefresh, refreshScope, refreshEnabled = true }) {
+  const handler = useRef(null);
+  const flight = useRef(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [available, setAvailable] = useState(false);
+  const external = useRef(null);
+  external.current = { onRefresh, refreshEnabled };
+  const register = useCallback((run, canRun) => {
+    const registration = { run, canRun };
+    handler.current = registration;
+    flight.current = null;
+    setRefreshing(false);
+    setAvailable(true);
+    return () => {
+      if (handler.current !== registration) return;
+      handler.current = null;
+      flight.current = null;
+      setRefreshing(false);
+      setAvailable(false);
+    };
+  }, []);
+  useEffect(() => {
+    if (!refreshScope || !external.current.onRefresh) return undefined;
+    return register(() => external.current.onRefresh(), () => external.current.refreshEnabled);
+  }, [register, refreshScope]);
+  useEffect(() => () => { handler.current = null; flight.current = null; }, []);
+  async function refresh() {
+    const registration = handler.current;
+    // A guarda lê o estado atual antes de aceitar o gesto e iniciar o indicador.
+    if (!registration || flight.current || !registration.canRun()) return false;
+    const token = {};
+    flight.current = token;
+    setRefreshing(true);
+    try { await registration.run(); }
+    catch { /* A tela responsável publica o erro e mantém sua recuperação. */ }
+    finally {
+      if (flight.current === token) {
+        flight.current = null;
+        setRefreshing(false);
+      }
+    }
+    return true;
+  }
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']} testID={testID}>
       <View pointerEvents="none" accessible={false} accessibilityElementsHidden
@@ -25,9 +70,14 @@ export default function StaffLiveScreen({ testID, actionLabel, onAction, logout 
         <Image source={staffLogo} style={styles.brand} resizeMode="contain"
           accessible accessibilityRole="image" accessibilityLabel="ArenaGO" />
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
+      <StaffRefreshContext.Provider value={register}>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" alwaysBounceVertical
+        refreshControl={available ? <RefreshControl refreshing={refreshing} onRefresh={refresh}
+          tintColor={c.accent} colors={[c.accent]} /> : undefined}
+        contentContainerStyle={styles.content}>
         {children}
       </ScrollView>
+      </StaffRefreshContext.Provider>
     </SafeAreaView>
   );
 }
@@ -48,6 +98,6 @@ const styles = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 4 },
   backText: { color: '#ddc4f2', fontSize: 15, fontWeight: '600', flexShrink: 1 },
   pressed: { opacity: 0.7 },
-  content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 840,
+  content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 840,
     alignSelf: 'center', gap: 12 },
 });

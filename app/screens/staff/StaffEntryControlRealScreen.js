@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
+import { useStaffPullToRefresh } from './components/StaffRefreshContext';
 import { randomUUID } from 'expo-crypto';
 import { useAuth } from '../../context/AuthContext';
 import { createStaffEntryStore } from '../../services/staffEntryService';
@@ -179,7 +180,7 @@ export default function StaffEntryControlRealScreen({
       dialogRef.current = null;
       store.setContext(null);
     };
-  }, [store, event.id, auth.user?.id, auth.sessionId, epoch, revision]);
+  }, [store, event.id, auth.user?.id, auth.sessionId, epoch, revision, accessDenied]);
 
   useEffect(() => {
     if (!accessDenied) return;
@@ -270,6 +271,24 @@ export default function StaffEntryControlRealScreen({
     network: 'Não foi possível conectar. Verifique sua conexão e atualize.',
     unavailable: 'Não foi possível consultar a fila de entrada. Tente atualizar.',
   };
+
+  const canRefreshManually = () => {
+    const latest = store.getSnapshot();
+    return focused && appState === 'active' && Boolean(getContext())
+      && store.isCurrent(latest.context) && !latest.busy && latest.status !== 'loading';
+  };
+  const refresh = () => {
+    if (!canRefreshManually()) return;
+    dialogRef.current = null;
+    setDialog(null);
+    setStaleDialogMessage(null);
+    autoAttempt.current = null;
+    return store.refresh();
+  };
+  useStaffPullToRefresh(refresh,
+    focused && appState === 'active' && getContext() && store.isCurrent(snapshot.context)
+      ? `${auth.user?.id}:${auth.sessionId}:${event.id}:${epoch}:${revision}` : null,
+    canRefreshManually);
 
   if (accessDenied) {
     return (
@@ -376,15 +395,6 @@ export default function StaffEntryControlRealScreen({
         setBusyStage(null);
       }
     });
-  };
-
-  const refresh = () => {
-    if (liveRef.current.accessDenied) return;
-    dialogRef.current = null;
-    setDialog(null);
-    setStaleDialogMessage(null);
-    autoAttempt.current = null;
-    void store.refresh();
   };
 
   const noticeText = (!notice || snapshot.pending || snapshot.storageError)
@@ -605,12 +615,12 @@ export default function StaffEntryControlRealScreen({
 
       <StaffPollingStatusPill indicator={pollingIndicator} />
 
-      <EntryActionButton
-        label="Atualizar fila de entrada"
+      {snapshot.error || snapshot.storageError ? <EntryActionButton
+        label="Tentar novamente"
         variant="secondary"
         disabled={snapshot.busy || snapshot.status === 'loading'}
         onPress={refresh}
-      />
+      /> : null}
 
       <EntryConfirmModal
         visible={dialogVisible}

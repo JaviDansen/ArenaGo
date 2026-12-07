@@ -325,6 +325,23 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       assert.equal(views.length, 1, testID);
       return views[0].findAllByType('Text').map(node => String(node.props.children));
     },
+    async pullRefresh() {
+      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1, 'um gesto na tela Staff atual');
+      let accepted;
+      await Renderer.act(async () => { accepted = await controls[0].props.onRefresh(); });
+      return accepted;
+    },
+    refreshHandler() {
+      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1, 'um gesto na tela Staff atual');
+      return controls[0].props.onRefresh;
+    },
+    isRefreshing() {
+      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1);
+      return controls[0].props.refreshing;
+    },
     async press(label) {
       const buttons = tree.root.findAllByType('Pressable').filter((node) => node.props.accessibilityLabel === label);
       assert.equal(buttons.length, 1, `botão ${label}`);
@@ -2535,17 +2552,17 @@ test('HOMOL-02/03 painel exibe fila por experiência e atendimento externo indep
     for (const count of [0, 3]) {
       pending = false; entryCount = count;
       summary = [{ experienceId: realExperienceId, waitingCount: 5 }, { experienceId: otherExperience, waitingCount: 0 }];
-      await app.press('Atualizar estações');
+      await app.pullRefresh();
       assert.ok(app.hasExactText('Sem chamada pendente'));
       assert.ok(app.hasExactText(`${count} aguardando na fila`));
       assert.ok(app.hasExactText('5 aguardando'));
     }
     enabled = false; entryCount = 0;
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasExactText('Entrada direta — fila externa desativada'));
     assert.ok(app.hasExactText('0 aguardando na fila'));
     summary = undefined;
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasExactText('Fila indisponível'));
   } finally { app.dispose(); }
 });
@@ -2606,7 +2623,7 @@ test('tela real remove chamado somente após confirmação e atualiza estação 
     assert.ok(app.hasText('Nenhum participante chamado'));
     assert.ok(app.hasText('Operação confirmada pelo servidor.'));
     assert.equal(app.hasButton('Entendi o resultado'), false);
-    await app.press('Atualizar atendimento'); assert.equal(posts, 1);
+    await app.pullRefresh(); assert.equal(posts, 1);
   } finally { app.dispose(); }
 });
 
@@ -2625,7 +2642,7 @@ test('painel real apresenta estações por experiência e abre atendimento diret
   await app.act(() => app.manager.login({ email: participant.email, password: 'password' }));
   await app.press('Selecionar evento Evento autorizado');
   await app.press('Controle de Entrada');
-  assert.ok(app.hasText('Fila de acesso ao evento'));
+  assert.ok(app.hasText('Controle de Entrada'));
   await app.press('Voltar ao painel');
   assert.ok(app.hasText('Just Dance')); assert.ok(app.hasText('Nenhuma estação associada.'));
   assert.ok(app.hasText('PlayStation'));
@@ -2648,7 +2665,7 @@ test('painel real apresenta estações por experiência e abre atendimento diret
   assert.ok(app.hasText('FILA DA EXPERIÊNCIA'));
   assert.ok(app.calls.includes(`/staff/events/${staffEvent.id}/experiences/${secondExperienceId}/stations/${secondExperienceStation.id}/operational-state`));
   await app.press('Voltar ao painel');
-  await app.press('Controle de Entrada'); assert.ok(app.hasText('Fila de acesso ao evento'));
+  await app.press('Controle de Entrada'); assert.ok(app.hasText('Controle de Entrada'));
   app.dispose();
 });
 
@@ -2712,7 +2729,7 @@ test('chamada direta da estação não reenvia após resposta incerta nem após 
     await app.press('Chamar próximo');
     assert.equal(posts, 1); assert.equal(app.modal().props.visible, false);
     assert.ok(app.hasText('Resultado incerto'));
-    await app.press('Atualizar atendimento');
+    await app.pullRefresh();
     assert.equal(posts, 1);
     assert.ok([...secure.values()].some(raw => raw.includes('dispatching')));
   } finally { app.dispose(); }
@@ -2796,7 +2813,7 @@ test('painel Staff real exibe estação e fila e limpa os dados ao receber 403',
   assert.ok(app.hasText('Fila vazia'));
   assert.ok(!app.hasText('Rafael T.'));
   denied = true;
-  await app.press('Atualizar atendimento');
+  await app.pullRefresh();
   assert.ok(app.hasText('Acesso ao evento ou à experiência indisponível'));
   assert.ok(!app.hasText('Estação real'));
   assert.equal(app.hasButton('Chamar próximo'), false);
@@ -2879,7 +2896,7 @@ test('Staff real consulta eventos, seleciona, volta e não aceita rota com ID ma
   assert.ok(!app.hasText('Status: Aberto'));
   await app.press('Voltar aos eventos');
   control.events = [];
-  await app.press('Atualizar eventos');
+  await app.pullRefresh();
   assert.ok(app.hasText('Nenhum evento autorizado'));
   app.dispose();
 });
@@ -2895,7 +2912,7 @@ test('Staff real trata erro de rede, atualização manual e troca de conta sem r
   await app.act(() => app.manager.login({ email: participant.email, password: 'password' }));
   assert.ok(app.hasText('Não foi possível conectar'));
   offline = false;
-  await app.press('Atualizar eventos');
+  await app.pullRefresh();
   await app.press('Selecionar evento Evento autorizado');
   assert.ok(app.hasText('Status: Aberto'));
   await app.act(() => app.manager.logout());
@@ -3062,7 +3079,7 @@ test('chamada direta externa mantém intenção incerta e não repete POST após
     await app.press('Chamar próximo');
     assert.equal(posts, 1); assert.equal(app.modal().props.visible, false);
     assert.ok(app.hasText('O resultado de uma solicitação ainda não foi confirmado'));
-    await app.press('Atualizar fila de entrada');
+    await app.pullRefresh();
     assert.equal(posts, 1);
     assert.ok([...values.values()].some(raw => raw.includes('dispatching')));
   } finally { app.dispose(); }
@@ -3105,7 +3122,7 @@ test('401 terminal no Controle de Entrada remove lista nominal e área Staff', a
     } } });
   await app.mount(); await app.act(() => app.manager.login({ email: staffUser.email, password: 'ficticia' }));
   await app.press('Selecionar evento Evento autorizado'); await app.press('Controle de Entrada'); assert.ok(app.hasEntryQueueRow(1, 'Ana'));
-  revoked = true; await app.press('Atualizar fila de entrada');
+  revoked = true; await app.pullRefresh();
   assert.equal(app.route(), 'Login'); assert.ok(!app.hasText('Ana')); app.dispose();
 });
 
@@ -3228,7 +3245,7 @@ test('AUD-01 + AUD-05: perda de autorização propaga entre painel e Controle de
     await appPanelRevoke.act(() => appPanelRevoke.manager.login({ email: staffUser.email, password: 'ficticia' }));
     await appPanelRevoke.press('Selecionar evento Evento autorizado');
     pendingStationsFlight = deferred();
-    await appPanelRevoke.press('Atualizar estações');
+    await appPanelRevoke.pullRefresh();
     await appPanelRevoke.press('Controle de Entrada');
     postOffline = true;
     await appPanelRevoke.press('Chamar próximo');
@@ -3311,7 +3328,7 @@ test('AUD-02 + AUD-05: bloqueio persiste em atualização manual, GET 403 concor
 
     // Atualização manual pendente NÃO habilita card antes de confirmação positiva completa
     mode = 'deferred';
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.equal(app.isDisabled('Controle de Entrada'), true);
     assert.ok(app.hasText('SEM ACESSO'));
     await app.act(async () => {
@@ -3330,12 +3347,12 @@ test('AUD-02 + AUD-05: bloqueio persiste em atualização manual, GET 403 concor
     assert.equal(app.isDisabled('Controle de Entrada'), true);
 
     mode = 'err500';
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.equal(app.isDisabled('Controle de Entrada'), true);
 
     // Confirmação positiva 200 restaura painel, métricas associadas aos rótulos e botão
     mode = 'ok';
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('Estação real'));
     assert.equal(app.metricValueFor('Estações ativas'), '1/1');
     assert.equal(app.metricValueFor('Em atendimento'), '0');
@@ -3344,7 +3361,7 @@ test('AUD-02 + AUD-05: bloqueio persiste em atualização manual, GET 403 concor
 
     // Troca de evento após negativa mantém novo evento funcional sem herdar bloqueio
     mode = 'deny403';
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.equal(app.isDisabled('Controle de Entrada'), true);
     await app.press('Voltar aos eventos');
     await app.press('Selecionar evento Segundo Evento');
@@ -3461,7 +3478,7 @@ test('AUD-04 + AUD-05: retorno unificado, ciclo de vida foco/AppState no polling
 
     // Quando a experiência passa a existir no servidor, atualização confirma e habilita a estação
     resolveMissingExperience = true;
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('Arena VR'));
     assert.ok(!app.hasText('Experiência não vinculada'));
     assert.equal(app.hasButton('Selecionar estação Estação VR da experiência Arena VR'), true);
@@ -3489,6 +3506,7 @@ test('R3-01, R3-02, R3-03 e R3-04: revalidação parcial não trava botão Atual
   let pendingQueueReq = null;
   let queueReads = 0;
   const pendingEntryReqs = [];
+  let manualEntryRefresh;
 
   const app = createIntegration({
     initialUser: staffUser,
@@ -3569,7 +3587,8 @@ test('R3-01, R3-02, R3-03 e R3-04: revalidação parcial não trava botão Atual
     entryMode = 'deferred';
     await app.tickTimers(5000);
     assert.equal(pendingEntryReqs.length, 1, 'o polling inicia o GET A');
-    await app.press('Atualizar fila de entrada');
+    // Inicia B sem aguardá-lo: as duas respostas serão entregues explicitamente abaixo.
+    await app.act(async () => { manualEntryRefresh = app.refreshHandler()(); });
     assert.equal(pendingEntryReqs.length, 2);
 
     await app.act(async () => {
@@ -3577,6 +3596,7 @@ test('R3-01, R3-02, R3-03 e R3-04: revalidação parcial não trava botão Atual
     });
     await app.act(async () => {
       pendingEntryReqs[1].resolve({ statusCode: 500, body: { code: 'INTERNAL_SERVER_ERROR' } });
+      await manualEntryRefresh;
     });
     assert.ok(app.hasText('Acesso ao evento indisponível'));
 
@@ -3586,18 +3606,18 @@ test('R3-01, R3-02, R3-03 e R3-04: revalidação parcial não trava botão Atual
 
     // 3. R3-01: revalidação parcial (200 em stations, 200 em experiences, 500 em entry-control) mantém bloqueio mas reabilita botão "Atualizar estações"
     entryMode = 'err500';
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('SEM ACESSO'));
     assert.ok(!app.hasText('Just Dance'), 'não expõe dados parciais antes de confirmação completa');
     assert.equal(app.isDisabled('Controle de Entrada'), true);
-    assert.equal(app.isDisabled('Atualizar estações'), false, 'botão Atualizar estações não fica preso em loading');
+    assert.equal(app.isRefreshing(), false, 'botão Atualizar estações não fica preso em loading');
 
     // Nova tentativa após falha parcial com os três retornando 200 restaura o painel
     entryMode = 'ok';
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('Just Dance'));
     assert.equal(app.isDisabled('Controle de Entrada'), false);
-    assert.equal(app.isDisabled('Atualizar estações'), false);
+    assert.equal(app.isRefreshing(), false);
 
     // 4. R3-04: estação com experiência desconhecida cuja sincronização inicial falha por rede se recupera no próximo ciclo de 5s mantendo a mesma assinatura
     includeUnknownStation = true;
@@ -3618,6 +3638,7 @@ test('R3-01, R3-02, R3-03 e R3-04: revalidação parcial não trava botão Atual
   } finally {
     pendingQueueReq?.resolve({ statusCode: 500 });
     for (const request of pendingEntryReqs) request.resolve({ statusCode: 500 });
+    await app.act(async () => { await manualEntryRefresh; });
     app.dispose();
   }
 });
@@ -4140,7 +4161,8 @@ test('STAFF02-AUD-01: 404 contextual em operational-state protege cache nominal 
     assert.equal(app.metricValueFor('Em atendimento'), '—');
     assert.equal(app.metricValueFor('Fila externa'), '—');
     assert.equal(app.isDisabled('Controle de Entrada'), true);
-    assert.equal(app.isDisabled('Atualizar estações'), true);
+    assert.equal(app.isRefreshing(), false, 'verificação de acesso não é refresh manual');
+    assert.equal(await app.pullRefresh(), false, 'verificação em curso bloqueia leitura manual');
 
     // Caso A (200 no fallback): não publica lista de verificação direto no Painel e reabre com nova rodada limpa
     station1Label = 'Estação Recuperada';
@@ -4173,10 +4195,10 @@ test('STAFF02-AUD-01: 404 contextual em operational-state protege cache nominal 
     assert.ok(!app.hasText('Estação Recuperada'));
     assert.ok(app.hasExactText('INDISPONÍVEL'));
     assert.equal(app.isDisabled('Controle de Entrada'), true);
-    assert.equal(app.isDisabled('Atualizar estações'), false);
+    assert.equal(app.isRefreshing(), false);
 
     panelEntry500 = false;
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('Estação Recuperada'));
     assert.ok(app.hasText('JulianaEntrada'));
     assert.equal(app.isDisabled('Controle de Entrada'), false);
@@ -4593,7 +4615,7 @@ test('STAFF02-AUD-05 + AUD-06: indicador de polling espelha modal, foco, AppStat
 
     // Erro de rede durante mutação coloca estado incerto bloqueando repetição sem POST duplicado
     waiting = [{ queueEntryId: '77777777-7777-4777-8777-777777777712', displayName: 'Diego Costa', position: 1 }];
-    await app.press('Atualizar atendimento');
+    await app.pullRefresh();
     callShouldNetworkFail = true;
     await app.press('Chamar próximo');
     assert.ok(app.hasText('O resultado exige verificação ou reconciliação. Não repita a operação.'));
@@ -4851,7 +4873,14 @@ test('STAFF03-AUD-04 integração com timer real: substituição da chamada dura
     await app.press('Selecionar evento Evento autorizado');
     await app.press('Controle de Entrada');
     assert.ok(app.hasExactText('Ana'));
+    assert.ok(app.hasText('1 participante aguarda na fila. Ao desativá-la, a entrada será liberada sem encerrar o evento.'));
+    await app.press('Desativar fila externa');
+    assert.equal(app.modal().props.visible, true);
     assert.ok(app.hasText('No estado observado, 2 participantes (1 aguardando e 1 em chamada pendente) serão liberados.'));
+    assert.ok(app.hasText('Outros participantes podem entrar ou sair antes da execução, e a quantidade final será confirmada pelo servidor.'));
+    await app.press('CANCELAR ALTERAÇÃO');
+    assert.equal(app.modal().props.visible, false);
+    assert.equal(mutations, 0, 'conferir a contagem e cancelar não envia operação');
 
     await app.press('Confirmar entrada');
     assert.equal(app.modal().props.visible, true);
@@ -5402,7 +5431,7 @@ test('STAFF04-AUD-01/02/04/05 integração ponta a ponta: poll em voo sem sobrep
     assert.ok(app.hasText('O atendimento ou recurso informado não foi encontrado no servidor.'));
 
     op404AndStations500 = true;
-    await app.press('Atualizar atendimento');
+    await app.pullRefresh();
     assert.ok(app.hasExactText('Atualização indisponível · aguardando recuperação manual'));
     await app.press('Voltar ao painel');
     assert.ok(app.hasExactText('Atualização indisponível · aguardando recuperação manual'));
@@ -5413,7 +5442,7 @@ test('STAFF04-AUD-01/02/04/05 integração ponta a ponta: poll em voo sem sobrep
 
     // AUD-02: recuperação manual restaura painel, e 403 no polling de Eventos desmonta o painel dependente
     op404AndStations500 = false;
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('Arena VR'));
     assert.ok(app.hasText('Cabine A'));
 
@@ -5544,7 +5573,7 @@ test('STAFF04-AUD-04 integração ponta a ponta: 403 em mutação de Estação e
       assert.ok(!app.hasText('Cabine A'));
       assert.ok(app.hasText('SEM ACESSO'));
       assert.equal(app.isDisabled('Controle de Entrada'), true);
-      await app.press('Atualizar estações');
+      await app.pullRefresh();
       assert.ok(app.hasText('SEM ACESSO'));
       assert.equal(app.isDisabled('Controle de Entrada'), true);
       assert.equal(stationPostCount, 1);
@@ -5844,7 +5873,7 @@ test('STAFF04-AUD-06 + AUD-04 (integrado): agendador único de 60s em todas as s
     // 9 e 10: acesso operacional incerto desliga agendador de eventos e exibe recuperação manual
     await app.press('Selecionar estação Cabine B da experiência Arena B');
     op404Stations500 = true;
-    await app.press('Atualizar atendimento');
+    await app.pullRefresh();
     await app.press('Voltar ao painel');
     assert.ok(app.hasExactText('Eventos e fase: atualização indisponível · aguardando recuperação manual'));
     before = eventsGets;
@@ -5853,7 +5882,7 @@ test('STAFF04-AUD-06 + AUD-04 (integrado): agendador único de 60s em todas as s
 
     // Recupera manualmente -> volta a ativo 60s; 403 encerra e limpa painel
     op404Stations500 = false;
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasExactText('Eventos e fase: atualização automática ativa · a cada 60s'));
 
     eventsMode = '403';
@@ -5867,7 +5896,7 @@ test('STAFF04-AUD-06 + AUD-04 (integrado): agendador único de 60s em todas as s
     // AUD-04 integrado com persistência pendente: 403 em POST /call-next trava ANTES de .receipt finalizar
     eventsMode = 'ok';
     await app.press('Voltar aos eventos');
-    await app.press('Atualizar eventos');
+    await app.pullRefresh();
     await app.press(`Selecionar evento ${eventB.name}`);
     await app.press('Selecionar estação Cabine B da experiência Arena B');
     assert.ok(app.hasQueueRow(1, 'Participante B'));
@@ -6044,7 +6073,7 @@ test('STAFF04-AUD-08/09/10 integração ponta a ponta: 403 tardio após 503 em p
     preconditionMode = 'ok';
     await app.press('Voltar ao painel');
     assert.ok(app.hasText('SEM ACESSO'));
-    await app.press('Atualizar estações');
+    await app.pullRefresh();
     assert.ok(app.hasText('Cabine A'));
     await app.press('Selecionar estação Cabine A da experiência Arena VR');
     assert.ok(app.hasQueueRow(1, 'Diego Costa'));

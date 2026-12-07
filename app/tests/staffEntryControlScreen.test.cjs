@@ -77,6 +77,23 @@ const pureEntrySections = (() => {
   }).exports;
 })();
 
+test('REF02 textos da fila são curtos e o modal mantém impacto observado e confirmação oficial', () => {
+  const { textOf } = require('./helpers/questionnaireHarness.cjs');
+  for (const [count, expected] of [[0, 'Nenhum participante aguarda'], [1, '1 participante aguarda'], [3, '3 participantes aguardam']]) {
+    const card = pureEntrySections.EntryQueueToggleCard({ externalQueueEnabled: true, waitingCount: count, canManage: true });
+    assert.ok(textOf(card).includes(`${expected} na fila. Ao desativá-la, a entrada será liberada sem encerrar o evento.`));
+    assert.equal(textOf(card).includes('quantidade final'), false);
+  }
+  const header = pureEntrySections.EntryHeaderCard({ eventName: 'Arena', externalQueueEnabled: true });
+  assert.ok(textOf(header).includes('Controle de Entrada'));
+  assert.ok(textOf(header).includes('Arena'));
+  assert.equal(textOf(header).includes('Fila de acesso ao evento'), false);
+  for (const waiting of [[], [{ participationId: PART_1, displayName: 'Ana', position: 1 }]]) {
+    const list = pureEntrySections.EntryQueueListCard({ waiting, waitingCount: waiting.length, externalQueueEnabled: true });
+    assert.equal(textOf(list).includes('A ordem da fila externa é mantida exclusivamente pelo servidor.'), false);
+  }
+});
+
 test('STAFF-03: formatEntryCallTimestamp formata instante ISO válido e descarta entradas inválidas', () => {
   assert.equal(pureEntrySections.formatEntryCallTimestamp('2026-11-19T15:30:12.000Z', { timeZone: 'UTC' }), 'Chamado às 15:30');
   assert.equal(pureEntrySections.formatEntryCallTimestamp('2026-11-19T15:05:00.123456Z', { timeZone: 'America/Sao_Paulo' }), 'Chamado às 12:05');
@@ -118,11 +135,11 @@ test('HOMOL-04: chamada externa usa violeta aprovado e preserva acessibilidade e
     assert.equal(button.props.accessibilityLabel, 'Chamar próximo');
     assert.equal(button.props.accessibilityState.disabled, blocked);
     assert.equal(button.props.disabled, blocked);
-    assert.equal(flat(button.props.style({ pressed: false })).backgroundColor, '#b960f5');
+    assert.equal(flat(button.props.style({ pressed: false })).backgroundColor, blocked ? '#38204f' : '#b960f5');
     assert.equal(flat(button.props.style({ pressed: false })).minHeight, 48);
-    assert.equal(flat(button.props.style({ pressed: true })).opacity, blocked ? 0.45 : 0.75);
+    assert.equal(flat(button.props.style({ pressed: true })).opacity, blocked ? 1 : 0.75);
     const label = [button.props.children].flat(Infinity).find(child => child?.type === 'Text');
-    assert.equal(flat(label.props.style).color, '#090412');
+    assert.equal(flat(label.props.style).color, blocked ? '#c7b9d9' : '#090412');
     assert.equal(button.props.onPress, blocked ? undefined : onCallNext);
     if (!blocked) button.props.onPress();
   }
@@ -334,17 +351,18 @@ function createEntryScreenHarness({
     patch: (url, body, opts) => onPatch(url, body, opts),
   };
 
+  const StaffLiveScreen = require('./helpers/staffLiveHarness.cjs').loadStaffLiveScreen(React, jsx, native, adminLiveUi);
   const renderEl = () => React.createElement(
     AuthCtx.Provider,
     { value: { ...authState, httpClient } },
-    React.createElement(StaffEntryControlRealScreen, {
+    React.createElement(StaffLiveScreen, { actionLabel: "Voltar", onAction() {} }, React.createElement(StaffEntryControlRealScreen, {
       event: eventProp,
       isEventCurrent: () => eventCurrentFlag,
       accessDenied: accessDeniedProp,
       accessDeniedKind: accessDeniedKindProp,
       onAccessDenied,
       getNow,
-    }),
+    })),
   );
 
   let tree = null;
@@ -355,6 +373,20 @@ function createEntryScreenHarness({
       : String(value ?? ''));
 
   return {
+    hasRefresh() {
+      return tree.root.findAllByType('ScrollView').some(node => Boolean(node.props.refreshControl));
+    },
+    refreshHandler() {
+      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1, 'gesto de refresh esperado');
+      return controls[0].props.onRefresh;
+    },
+    async pullRefresh() {
+      await Renderer.act(async () => { await this.refreshHandler()(); });
+    },
+    isRefreshing() {
+      return tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean)[0].props.refreshing;
+    },
     secureValues,
     getDeleteCalls: () => deleteCalls,
     getPolling: () => pollingRegistration,
@@ -510,7 +542,7 @@ for (const [phase, afterWrite] of [['reserved', false], ['reserved', true], ['di
       if (expectedPending) assert.equal(JSON.parse(h.secureValues.get(key)).phase, afterWrite ? phase : 'reserved');
       else assert.equal(h.secureValues.has(key), false);
       await h.act(async () => { await h.getPolling().read(); });
-      await h.press('Atualizar fila de entrada');
+      await h.pullRefresh();
       assert.ok(h.hasText('A tentativa anterior não pôde ser concluída com segurança.'));
       await h.rerender({ auth: { isAuthenticated: true, user: { id: USER_1, roles: ['staff'] },
         sessionId: '10000000-0000-4000-8000-000000000002', isIdentityVerified: () => true,
@@ -554,11 +586,81 @@ test('STAFF-03 tela Controle de Entrada: fila vazia, fila inativa, resumo e poll
 
   // Fila inativa -> FILA INATIVA e Reativar habilitado
   serverState = buildState({ enabled: false, waiting: [] });
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.ok(h.hasExactText('FILA INATIVA'));
   assert.equal(h.isDisabled('Chamar próximo'), true);
   assert.equal(h.isDisabled('Reativar fila externa'), false);
   h.unmount();
+});
+
+test('REF02 R1 entrada mantém Hooks estáveis e remove gesto em negativa, contexto inválido e blur', { skip }, async () => {
+  let reads = 0;
+  const auth = { isAuthenticated: true, user: { id: USER_1, roles: ['staff'] }, sessionId: SESSION_1,
+    isIdentityVerified: () => true, getSessionEpoch: () => 1, getIdentityRevision: () => 1 };
+  const h = createEntryScreenHarness({ onGet: async () => { reads++; return buildState({ enabled: true }); },
+    onPost: () => assert.fail('POST inesperado'), onPatch: () => assert.fail('PATCH inesperado') });
+  try {
+    await h.mount();
+    assert.equal(h.hasRefresh(), true);
+    const captured = h.refreshHandler();
+    await h.rerender({ accessDenied: true });
+    const before = reads;
+    assert.equal(h.hasRefresh(), false);
+    await h.act(async () => { assert.equal(await captured(), false); });
+    assert.equal(reads, before);
+    await h.rerender({ accessDenied: false });
+    assert.equal(h.hasRefresh(), true, 'mesma identidade recupera contexto após acesso restaurado');
+    assert.ok(reads > before);
+    await h.rerender({ auth: { ...auth, isAuthenticated: false } });
+    const signedOutReads = reads;
+    assert.equal(h.hasRefresh(), false);
+    await h.act(async () => { assert.equal(await captured(), false); });
+    assert.equal(reads, signedOutReads);
+    await h.rerender({ auth });
+    assert.equal(h.hasRefresh(), true);
+    await h.rerender({ eventCurrent: false });
+    const invalidContextReads = reads;
+    assert.equal(h.hasRefresh(), false);
+    await h.act(async () => { assert.equal(await captured(), false); });
+    assert.equal(reads, invalidContextReads);
+    await h.rerender({ eventCurrent: true }); assert.equal(h.hasRefresh(), true);
+    await h.setFocused(false); assert.equal(h.hasRefresh(), false);
+    await h.setFocused(true); assert.equal(h.hasRefresh(), true);
+    await h.setAppState('background'); assert.equal(h.hasRefresh(), false);
+    await h.setAppState('active'); assert.equal(h.hasRefresh(), true);
+  } finally { await h.act(async () => h.unmount()); }
+});
+
+test('REF02 R1 entrada recusa gesto capturado durante POST e preserva busy, intenção e escrita única', { skip }, async () => {
+  const gate = deferred(), started = deferred(); let reads = 0, posts = 0, operation, pendingCall = null;
+  const receipt = { eventId: EV_A, call: { id: CALL_1, participationId: PART_1, status: 'pending', calledAt: AT, resolvedAt: null },
+    participation: { id: PART_1, status: 'waiting', arenaEnteredAt: null, finishReason: null, externalQueueOrder: '1' }, requeued: false };
+  const h = createEntryScreenHarness({ onGet: async () => { reads++; return buildState({ enabled: true, pendingCall,
+    waiting: pendingCall ? [] : [{ participationId: PART_1, displayName: 'Participante sintético', position: 1 }] }); },
+    onPost: () => { posts++; started.resolve(); return gate.promise; }, onPatch: () => assert.fail('PATCH inesperado') });
+  try {
+    await h.mount(); const captured = h.refreshHandler();
+    assert.equal(h.isDisabled('Chamar próximo'), false, 'POST começa com fila e permissão oficiais válidas');
+    const callNext = h.handler('Chamar próximo');
+    assert.equal(typeof callNext, 'function');
+    await h.act(async () => { operation = callNext(); await waitForSignal(started, 'POST entrada'); });
+    const before = reads, persisted = [...h.secureValues.entries()];
+    await h.act(async () => { assert.equal(await captured(), false); });
+    assert.equal(reads, before);
+    assert.equal(h.isRefreshing(), false);
+    assert.ok(h.hasExactText('Processando operação no servidor...'));
+    assert.equal(h.isDisabled('Chamar próximo'), true);
+    assert.deepEqual([...h.secureValues.entries()], persisted);
+    assert.equal(h.handler('Chamar próximo'), undefined, 'botão bloqueado não expõe callback de toque');
+    assert.equal(posts, 1);
+    pendingCall = { id: CALL_1, participationId: PART_1, displayName: 'Participante sintético', calledAt: AT };
+    await h.act(async () => { gate.resolve(receipt); await operation; });
+    const after = reads;
+    await h.act(async () => { assert.equal(await captured(), true); });
+    assert.ok(reads > after);
+    assert.equal(posts, 1);
+    assert.equal(h.isRefreshing(), false);
+  } finally { await h.act(async () => { gate.resolve(receipt); await operation; h.unmount(); }); }
 });
 
 test('HOMOL-05 permanente: tela repete somente registro local e libera ações após reconhecimento', { skip }, async () => {
@@ -724,7 +826,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica�
 
   // 2. Janela residual: resumo e card da chamada comunicam restrição sem contradição
   mode = 'residual';
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.equal(h.isDisabled('Confirmar entrada'), true);
   assert.equal(h.isDisabled('Marcar ausência'), false);
   assert.equal(h.isDisabled('Remover da fila'), false);
@@ -743,7 +845,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica�
 
   // 4. Todas as ações bloqueadas pelo servidor: resumo e card refletem bloqueio integral
   mode = 'all_blocked';
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.equal(h.isDisabled('Confirmar entrada'), true);
   assert.equal(h.isDisabled('Marcar ausência'), true);
   assert.equal(h.isDisabled('Remover da fila'), true);
@@ -753,7 +855,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica�
 
   // 5. Fila inativa com gestão permitida: sem aviso indevido de !canManage
   mode = 'inactive';
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.ok(h.hasExactText('FILA INATIVA'));
   assert.equal(h.hasText(summaryRestrictedMsg), false);
   assert.equal(h.isDisabled('Chamar próximo'), true);
@@ -761,7 +863,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica�
 
   // 6. Indisponibilidade operacional
   mode = 'unavailable';
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.ok(h.hasText('Não foi possível consultar a fila de entrada. Tente atualizar.'));
   h.unmount();
 });
@@ -823,8 +925,11 @@ test('STAFF03-AUD-03 card D06 e modal de desativação refletem affectedCount ob
       },
     });
     await h.mount();
-    assert.ok(h.hasText(scenario.expectedText), `card deve exibir contagem correta (${scenario.label})`);
-    assert.ok(h.hasText('quantidade final será confirmada pelo servidor'));
+    const count = scenario.state.waitingCount;
+    const expectedCard = count === 0 ? 'Nenhum participante aguarda' : count === 1
+      ? '1 participante aguarda' : count + ' participantes aguardam';
+    assert.ok(h.hasText(expectedCard));
+    assert.equal(h.hasText('quantidade final será confirmada pelo servidor'), false);
     if (scenario.state.pendingCall) {
       // Não duplica pessoa chamada na lista FIFO nem altera waitingCount
       assert.equal(h.hasEntryRow(1, 'Ana', false), false);
@@ -834,6 +939,7 @@ test('STAFF03-AUD-03 card D06 e modal de desativação refletem affectedCount ob
     await h.press('Desativar fila externa');
     assert.equal(h.modals()[0].props.visible, true);
     assert.ok(h.hasText(scenario.expectedText), `modal deve exibir contagem correta (${scenario.label})`);
+    assert.ok(h.hasText('quantidade final será confirmada pelo servidor'));
     await h.press('CONFIRMAR ALTERAÇÃO');
     assert.ok(h.hasText(`Participantes liberados: ${scenario.releasedCount}.`));
     h.unmount();
@@ -912,7 +1018,7 @@ test('STAFF03-AUD-04 invalida modal obsoleto ao trocar chamada, perder permissã
     pendingCall: null,
     waiting: [{ participationId: PART_1, displayName: 'Ana', position: 1 }],
   });
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   await h.press('Desativar fila externa');
   assert.equal(h.modals()[0].props.visible, true);
   const staleToggleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');
@@ -983,7 +1089,7 @@ test('STAFF-03 modal seguro, incerteza dispatching e limpeza imediata em revoga�
 
   // 403 limpa imediatamente dados nominais e preserva intenção persistida em SecureStore
   mode = '403';
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.equal(deniedReason, 'denied');
   assert.equal(h.hasText('Pedro Henrique'), false);
   assert.equal(h.hasText('Beatriz Alves'), false);
@@ -1322,7 +1428,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
     enabled: null,
     phase: 'reserved',
   }));
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.ok(h.hasText('Há uma solicitação registrada que ainda não foi enviada.'));
   assert.equal(h.isDisabled('Confirmar entrada'), true);
   await h.press('Descartar solicitação não enviada');
@@ -1367,7 +1473,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
     pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
     waiting: [{ participationId: PART_2, displayName: 'Lucas Ferreira', position: 1 }],
   });
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   postMode = 'absent_cutoff';
   await h.press('Marcar ausência');
   await h.press('CONFIRMAR ALTERAÇÃO');
@@ -1380,7 +1486,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
     pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
     waiting: [],
   });
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   postMode = 'reject:ENTRY_CALL_NOT_PENDING';
   await h.press('Confirmar entrada');
   await h.press('CONFIRMAR ALTERAÇÃO');
@@ -1586,7 +1692,7 @@ test('STAFF04-AUD-03: StaffEntryControlRealScreen distingue preparação, despac
   const failingReserve = trackedGate();
   const failingReserveStarted = addSecureGate('reserved', failingReserve, new Error('write-fail'));
   currentState = makeStateFor(EV_A, true);
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   await h.press('Confirmar entrada');
   let pFailMutate;
   await h.act(async () => {
@@ -1608,11 +1714,11 @@ test('STAFF04-AUD-03: StaffEntryControlRealScreen distingue preparação, despac
   assert.equal(acknowledgedBeforeRetry.phase, 'acknowledged', 'falha antes da escrita preserva histórico anterior');
   await h.act(async () => { await h.getPolling().read(); });
   assert.ok(h.hasText('A tentativa anterior não pôde ser concluída com segurança.'));
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   assert.ok(h.hasText('Não foi possível verificar o registro seguro da solicitação.'));
 
   // Uma nova operação válida substitui o aviso, sem apagar o histórico acknowledged.
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   const nextAckGate = trackedGate();
   const nextAckStarted = addSecureGate('acknowledged', nextAckGate);
   await h.press('Confirmar entrada');
@@ -1825,7 +1931,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
 
   // 3 e 5: recusa definitiva não-auth (409) mostra 'Registrando resultado com segurança...', e falha em finish informa erro de armazenamento
   currentState = makeState(EV_A, true);
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   postGate = deferred();
   terminalGate = { deferred: deferred(), fail: new Error('finish-write-error') };
   const tGateFail = terminalGate.deferred;
@@ -1847,7 +1953,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
   // 7 e 8: troca de contexto durante finish pendente e resultado desconhecido (timeout)
   h.secureValues.delete(entrySlot);
   currentState = makeState(EV_A, true);
-  await h.press('Atualizar fila de entrada');
+  await h.pullRefresh();
   postGate = deferred();
   await h.press('Confirmar entrada');
   let pUncertain;
@@ -1941,7 +2047,7 @@ test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de 
       canRemove: true,
       pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
     };
-    await h.press('Atualizar fila de entrada');
+    await h.pullRefresh();
     await h.press('Marcar ausência');
     assert.equal(h.modals().some((m) => m.props.visible), true);
     const staleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');

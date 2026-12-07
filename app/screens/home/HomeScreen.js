@@ -4,6 +4,7 @@ import { useContext } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
+import ReadOnlyRating, { participationRating } from '../../components/ui/ReadOnlyRating';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { describePendingEvaluation, describeRecentParticipation } from '../../utils/homeOverview';
@@ -247,7 +248,8 @@ function OverviewSection({ overview, navigation }) {
         })}
         style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={[recent.eventName, recent.date, recent.statusLabel].filter(Boolean).join(', ')}
+        accessibilityLabel={[recent.eventName, recent.date, recent.statusLabel,
+          participationRating(overview.recent) ? `Avaliação: ${participationRating(overview.recent)} de 5 estrelas` : null].filter(Boolean).join(', ')}
         accessibilityHint="Abre os detalhes desta participação"
         testID="home-recent-event-card"
       >
@@ -257,6 +259,7 @@ function OverviewSection({ overview, navigation }) {
           {recent.date ? <Text style={styles.recentDate} testID="home-recent-participation-date">{recent.date}</Text> : null}
           <View style={styles.recentBadge}>
             <Badge palette={participantColors} label={recent.statusLabel.toUpperCase()} variant={recent.statusVariant} />
+            <ReadOnlyRating rating={participationRating(overview.recent)} />
           </View>
         </View>
         <Text style={styles.chevron} importantForAccessibility="no">›</Text>
@@ -528,6 +531,9 @@ const styles = StyleSheet.create({
   },
   recentBadge: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
     marginTop: spacing.xs,
   },
 });

@@ -2,6 +2,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AdminIcon, liveColors as c, liveStyles as live } from '../../admin/components/AdminLiveUI';
 import { ElapsedCallBadge } from './StaffStationSections';
+import { staffDisabledButton } from './staffDisabledButton';
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -88,12 +89,12 @@ export function EntryActionButton({ label, kind = null, variant = 'primary', dis
       style={({ pressed }) => [
         styles.semanticButton,
         tone.box,
-        disabled && styles.disabled,
+        disabled && staffDisabledButton.box,
         pressed && !disabled && styles.pressed,
       ]}
     >
-      {kind ? <EntryActionIcon kind={kind} color={tone.iconColor} /> : null}
-      <Text style={[styles.semanticButtonText, tone.text]}>{label}</Text>
+      {kind ? <EntryActionIcon kind={kind} color={disabled ? c.muted : tone.iconColor} /> : null}
+      <Text style={[styles.semanticButtonText, tone.text, disabled && staffDisabledButton.text]}>{label}</Text>
     </Pressable>
   );
 }
@@ -124,7 +125,6 @@ export function EntryHeaderCard({ eventName, externalQueueEnabled = null }) {
           <Text style={styles.eventName}>{eventName}</Text>
         </View>
       ) : null}
-      <Text style={styles.headerSubtitle}>Fila de acesso ao evento</Text>
     </View>
   );
 }
@@ -336,12 +336,6 @@ export function EntryQueueListCard({ waiting, waitingCount, externalQueueEnabled
           </View>
         )}
 
-        <View style={styles.sharedInfoBox} accessible accessibilityLabel="Ordem FIFO controlada pelo servidor">
-          <AdminIcon name="users" color={c.accent} size={18} />
-          <Text style={styles.sharedInfoText}>
-            A ordem da fila externa é mantida exclusivamente pelo servidor.
-          </Text>
-        </View>
       </View>
     </View>
   );
@@ -365,7 +359,6 @@ function describeObservedDisableImpact(waitingCount, hasPendingCall) {
 export function EntryQueueToggleCard({
   externalQueueEnabled,
   waitingCount,
-  hasPendingCall = false,
   canManage,
   disabled,
   onDisableQueue,
@@ -380,7 +373,7 @@ export function EntryQueueToggleCard({
         </Text>
         <Text style={styles.emptySubtitle}>
           {externalQueueEnabled
-            ? `${describeObservedDisableImpact(waitingCount, hasPendingCall)} Isso não encerra o evento.`
+            ? `${waitingCount === 0 ? 'Nenhum participante aguarda' : waitingCount === 1 ? '1 participante aguarda' : `${waitingCount} participantes aguardam`} na fila. Ao desativá-la, a entrada será liberada sem encerrar o evento.`
             : 'Ao reativar, apenas novas participações passarão a aguardar chamada externa.'}
         </Text>
         <EntryActionButton

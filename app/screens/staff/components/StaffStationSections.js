@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { staffDisabledButton } from './staffDisabledButton';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AdminIcon, liveColors as c, liveStyles as live } from '../../admin/components/AdminLiveUI';
 
@@ -189,12 +190,12 @@ function SemanticActionButton({ label, kind, variant, disabled, onPress }) {
       style={({ pressed }) => [
         styles.semanticButton,
         tone.box,
-        disabled && styles.disabled,
+        disabled && staffDisabledButton.box,
         pressed && !disabled && styles.pressed,
       ]}
     >
-      {kind ? <ActionIcon kind={kind} color={tone.iconColor} /> : null}
-      <Text style={[styles.semanticButtonText, tone.text]}>{label}</Text>
+      {kind ? <ActionIcon kind={kind} color={disabled ? c.muted : tone.iconColor} /> : null}
+      <Text style={[styles.semanticButtonText, tone.text, disabled && staffDisabledButton.text]}>{label}</Text>
     </Pressable>
   );
 }

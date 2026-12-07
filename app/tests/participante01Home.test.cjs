@@ -43,6 +43,23 @@ function renderHome(overview, user = { id: ids.userA, name: 'Maria Souza', hasCo
   return { h, text, byTestId };
 }
 
+test('REF02 Home mostra somente a nota registrada do evento recente e mantém navegação', () => {
+  for (const rating of [1, 2, 3, 4, 5, null, undefined, 0, 6, 2.5, '4']) {
+    const recent = historyItem({ evaluation: { eligible: true, submitted: true, pending: false, rating } });
+    const { h, byTestId } = renderHome({ status: 'history', recent, pending: null, retry() {} });
+    const valid = Number.isInteger(rating) && rating >= 1 && rating <= 5;
+    const stars = h.nodes.filter(n => n.type === 'Text' && ['★', '☆'].includes(textOf(n)));
+    assert.equal(stars.length, valid ? 5 : 0);
+    if (valid) {
+      assert.equal(stars.filter(n => textOf(n) === '★').length, rating);
+      assert.match(byTestId('home-recent-event-card').props.accessibilityLabel, new RegExp(`Avaliação: ${rating} de 5 estrelas`));
+    }
+    byTestId('home-recent-event-card').props.onPress();
+    assert.equal(h.navigationCalls.at(-1).params.participationId, recent.participationId);
+    h.unmount();
+  }
+});
+
 // ---------------------------------------------------------------- horários
 
 test('P01-22: horários do evento usam o fuso IANA informado, não o do aparelho', () => {

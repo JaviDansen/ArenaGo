@@ -20,7 +20,7 @@ test('each native Staff route renders the operational background inside its scre
     assert.doesNotMatch(source, /<SafeAreaView|<ScrollView/, screen);
   }
   assert.match(shellSource, /<SafeAreaView style=\{styles.safe\} edges=\{\['top', 'left', 'right', 'bottom'\]\}/);
-  assert.match(shellSource, /<ScrollView .*contentContainerStyle=\{styles\.content\}>/);
+  assert.match(shellSource, /<ScrollView [\s\S]*?contentContainerStyle=\{styles\.content\}>/);
   assert.match(shellSource, /pointerEvents="none"/);
   assert.match(shellSource, /safe:\s*\{\s*flex: 1, backgroundColor: c\.background/);
   assert.match(navigatorSource, /<Stack\.Navigator screenOptions=\{\{ headerShown: false, contentStyle: styles\.stackContent \}\}>/);

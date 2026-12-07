@@ -6,6 +6,7 @@ const babel = require('@babel/core');
 const types = require('@babel/types');
 
 const appDirectory = path.resolve(__dirname, '../..');
+const staffRefreshModules = new WeakMap();
 
 function loadModule(relativePath, requireModule, exposeFields = [], sourceOverride) {
   const filename = path.join(appDirectory, relativePath);
@@ -31,6 +32,32 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
   });
   const module = { exports: {} };
   const wrappedRequire = (id) => {
+    if (typeof id === 'string' && /(?:^|\/)ReadOnlyRating(?:\.js)?$/.test(id)) {
+      return loadModule('components/ui/ReadOnlyRating.js', dependency => {
+        if (dependency === '../../theme') return {
+          colors: loadModule('theme/colors.js', require).exports.default,
+          spacing: loadModule('theme/spacing.js', require).exports.default,
+        };
+        return requireModule(dependency);
+      }).exports;
+    }
+    if (typeof id === 'string' && /(?:^|\/)StaffRefreshContext(?:\.js)?$/.test(id)) {
+      const react = requireModule('react');
+      if (!staffRefreshModules.has(react)) {
+        staffRefreshModules.set(react, loadModule('screens/staff/components/StaffRefreshContext.js',
+          dependency => dependency === 'react' ? react : require(dependency)).exports);
+      }
+      return staffRefreshModules.get(react);
+    }
+    if (typeof id === 'string' && /(?:^|\/)staffDisabledButton(?:\.js)?$/.test(id)) {
+      return loadModule('screens/staff/components/staffDisabledButton.js', dependency => {
+        if (dependency === 'react-native') return requireModule(dependency);
+        return loadModule('screens/admin/components/AdminLiveUI.js', visual => {
+          if (visual === './adminTheme') return loadModule('screens/admin/components/adminTheme.js', require).exports;
+          return requireModule(visual);
+        }).exports;
+      }).exports;
+    }
     // Carrega os componentes visuais reais com os mesmos controles/plataforma do consumidor.
     const participantComponent = typeof id === 'string' && id.match(/(?:^|\/)(ParticipantDialog|StarRating)(?:\.js)?$/);
     if (participantComponent) {

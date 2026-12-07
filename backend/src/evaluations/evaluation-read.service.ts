@@ -78,9 +78,11 @@ export class EvaluationReadService {
       const selected = rows.slice(0, page.limit);
       const items: ParticipationHistoryItem[] = selected.map(row => {
         const info = eligibility(row);
+        const rating = row.evaluationId === null ? null : row.rating;
+        ensureRead(row.evaluationId === null || (Number.isInteger(rating) && rating! >= 1 && rating! <= 5));
         return { participationId: row.participationId, event: { id: row.eventId, name: row.eventName }, status: row.status,
           joinedAt: row.joinedAt, arenaEnteredAt: row.arenaEnteredAt, finishedAt: row.finishedAt, finishReason: row.finishReason,
-          completedServicesCount: info.completedServicesCount, evaluation: { eligible: info.eligible, submitted: info.submitted, pending: info.pending } };
+          completedServicesCount: info.completedServicesCount, evaluation: { eligible: info.eligible, submitted: info.submitted, pending: info.pending, rating } };
       });
       const last = selected.at(-1);
       return { items, nextCursor: rows.length > page.limit && last ? encodeHistoryCursor(last.joinedAt, last.participationId) : null };

@@ -281,10 +281,11 @@ function createStationHarness({
     post: (url, body, opts) => onPost(url, body, opts),
   };
 
+  const StaffLiveScreen = require('./helpers/staffLiveHarness.cjs').loadStaffLiveScreen(React, jsx, native, adminLiveUi);
   const renderEl = () => React.createElement(
     AuthCtx.Provider,
     { value: { ...authState, httpClient } },
-    React.createElement(StaffStationOperationalScreen, {
+    React.createElement(StaffLiveScreen, { actionLabel: "Voltar", onAction() {} }, React.createElement(StaffStationOperationalScreen, {
       event: eventProp,
       experience: experienceProp,
       station: stationProp,
@@ -296,7 +297,7 @@ function createStationHarness({
       onAccessDenied,
       onStationNotFound,
       getNow,
-    }),
+    })),
   );
 
   let tree = null;
@@ -307,6 +308,17 @@ function createStationHarness({
       : String(value ?? ''));
 
   return {
+    refreshHandler() {
+      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1, 'gesto de refresh esperado');
+      return controls[0].props.onRefresh;
+    },
+    async pullRefresh() {
+      await Renderer.act(async () => { await this.refreshHandler()(); });
+    },
+    isRefreshing() {
+      return tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean)[0].props.refreshing;
+    },
     secureValues,
     getPolling: () => pollingRegistration,
     async mount() {
@@ -475,7 +487,7 @@ test('STAFF-02: apresentação dos Estados A/B, ordem FIFO exata com linhas posi
       waitingCount: 0,
       waiting: [],
     };
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.hasExactText('0 aguardando'), true);
     assert.equal(h.hasExactText('Fila vazia'), true);
     assert.equal(h.hasExactText('Nenhuma pessoa aguardando nesta experiência.'), true);
@@ -490,7 +502,7 @@ test('STAFF-02: apresentação dos Estados A/B, ordem FIFO exata com linhas posi
       waitingCount: 1,
       waiting: [{ queueEntryId: ENTRY_2, displayName: 'Alberto Silva', position: 1 }],
     };
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.hasExactText('INDISPONÍVEL'), true);
     assert.equal(h.hasExactText('DISPONÍVEL'), false);
     assert.equal(h.hasQueueRow(1, 'Alberto Silva'), true);
@@ -504,7 +516,7 @@ test('STAFF-02: apresentação dos Estados A/B, ordem FIFO exata com linhas posi
       waitingCount: 1,
       waiting: [{ queueEntryId: ENTRY_2, displayName: 'Alberto Silva', position: 1 }],
     };
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.hasExactText('DISPONÍVEL'), true);
     assert.equal(h.isDisabled('Chamar próximo'), true);
     assert.ok(h.hasText('Novas chamadas não estão liberadas'));
@@ -523,7 +535,7 @@ test('STAFF-02: apresentação dos Estados A/B, ordem FIFO exata com linhas posi
         calledAt: '2026-11-19T15:00:00.000Z',
       },
     };
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.hasExactText('Alberto Silva'), true);
     assert.equal(h.hasExactText('Em atendimento'), true);
     assert.equal(h.hasExactText('Chamado há 00:23'), true);
@@ -572,7 +584,7 @@ test('HOMOL-01 chamar próximo usa violeta local, contraste escuro e preserva bl
     await h.triggerPoll();
     assert.equal(h.isDisabled('Chamar próximo'), true);
     assert.equal(h.handler('Chamar próximo'), undefined);
-    assert.equal(flat(h.pressables('Chamar próximo')[0].props.style({ pressed: true })).opacity, 0.45);
+    assert.equal(flat(h.pressables('Chamar próximo')[0].props.style({ pressed: true })).opacity, 1);
   } finally { h.dispose(); }
 });
 
@@ -698,7 +710,7 @@ test('STAFF-02 + STAFF02-AUD-01/05: troca de estação/evento, stale/erro no ind
 
     // 4. Caso C: 404 em /operational-state com verificação /stations retornando 500 -> bloqueia, mostra erro e permite atualizar
     await h.act(async () => {
-      const refresh500 = h.handler('Atualizar atendimento')();
+      const refresh500 = h.refreshHandler()();
       const idxOp = reqs.length - 1;
       reqs[idxOp].d.reject(Object.assign(new Error('not-found'), { status: 404 }));
       await new Promise((r) => setTimeout(r, 0));
@@ -712,7 +724,7 @@ test('STAFF-02 + STAFF02-AUD-01/05: troca de estação/evento, stale/erro no ind
 
     // 5. Caso B: 404 em /operational-state com /stations retornando 403 -> propaga onAccessDenied('denied')
     await h.act(async () => {
-      const refreshVerify403 = h.handler('Atualizar atendimento')();
+      const refreshVerify403 = h.refreshHandler()();
       const idxOp = reqs.length - 1;
       reqs[idxOp].d.reject(Object.assign(new Error('not-found'), { status: 404 }));
       await new Promise((r) => setTimeout(r, 0));
@@ -740,7 +752,7 @@ test('STAFF-02 + STAFF02-AUD-01/05: troca de estação/evento, stale/erro no ind
       key: '50000000-0000-4000-8000-000000000099', phase: 'reserved',
     }));
     await h.act(async () => {
-      const retryB = h.handler('Atualizar atendimento')();
+      const retryB = h.refreshHandler()();
       const idxB = reqs.length - 1;
       reqs[idxB].d.resolve({
         eventId: EV_B, experienceId: EXP_1, stationId: ST_1, availability: 'available', canCall: true,
@@ -922,7 +934,7 @@ test('STAFF-04 tela Estação: recuperação automática após erro inicial (pre
 
     // Limpa intenção para testar busy + confirmação específica de chamada, conclusão e remoção
     h.secureValues.delete(slot);
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.isDisabled('Chamar próximo'), false);
 
     const callPostGate = deferred();
@@ -993,7 +1005,7 @@ test('STAFF-04 tela Estação: recuperação automática após erro inicial (pre
 
     // Caso C (404 -> /stations 500) mantém acesso incerto SEM polling automático (preservando STAFF02-AUD-01)
     getMode = '404_then_500';
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.getPolling().enabled, false);
     assert.ok(h.hasExactText('Atualização indisponível · aguardando recuperação manual'));
   } finally {
@@ -1077,7 +1089,7 @@ test('STAFF04-AUD-01: poll() em voo bloqueia reentrada, descarta resposta atrasa
     // Refresh manual durante poll pendente conclui com estado novo; resposta atrasada do poll 1 é descartada
     let pManual;
     await h.act(async () => {
-      pManual = h.handler('Atualizar atendimento')();
+      pManual = h.refreshHandler()();
     });
     assert.equal(opGets, 3);
     await h.act(async () => {
@@ -1095,7 +1107,7 @@ test('STAFF04-AUD-01: poll() em voo bloqueia reentrada, descarta resposta atrasa
 
     // 2. Modal aberto pausa polling e bloqueia poll.read direta; cancelar reabilita polling
     nextState = pendingState;
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.getPolling().enabled, true);
     await h.press('Concluir experiência');
     assert.equal(h.modals()[0].props.visible, true);
@@ -1119,7 +1131,7 @@ test('STAFF04-AUD-01: poll() em voo bloqueia reentrada, descarta resposta atrasa
     let pManualConcurrent;
     await h.act(async () => {
       pLate403 = h.getPolling().read();
-      pManualConcurrent = h.handler('Atualizar atendimento')();
+      pManualConcurrent = h.refreshHandler()();
     });
     await h.act(async () => {
       poll403.reject(Object.assign(new Error('forbidden'), { status: 403, code: 'STAFF_EVENT_FORBIDDEN' }));
@@ -1270,7 +1282,7 @@ test('STAFF04-AUD-03: estágio busy precondition vs mutating e falhas transitór
     // 2. Volta para waiting e valida todas as falhas transitórias de pré-condição sem POST nem texto de recusa
     h.secureValues.clear();
     activeState = baseState;
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     const postsBeforePreFailures = postCalls;
     for (const mode of ['network', 'timeout', '503', 'malformed']) {
       preErrorMode = mode;
@@ -1283,7 +1295,7 @@ test('STAFF04-AUD-03: estágio busy precondition vs mutating e falhas transitór
       );
       assert.equal(h.hasText('Operação recusada'), false, `${mode}: não afirma recusa do servidor`);
       preErrorMode = null;
-      await h.press('Atualizar atendimento');
+      await h.pullRefresh();
     }
   } finally {
     h.dispose();
@@ -2043,19 +2055,19 @@ test('STAFF04-AUD-09 (tela Estação): isola feedback tardio entre contas, sess�
     try {
       await h.mount();
       opMode = '403';
-      await h.press('Atualizar atendimento');
+      await h.pullRefresh();
       assert.ok(h.hasText('Acesso à estação indisponível.'));
       assert.equal(h.getPolling().enabled, false);
 
       // Erro transitório 503 mantém trava 'denied' e polling desligado
       opMode = '503';
-      await h.press('Atualizar atendimento');
+      await h.pullRefresh();
       assert.ok(h.hasText('Acesso à estação indisponível.'));
       assert.equal(h.getPolling().enabled, false);
 
       // Revalidação GET 200 legítima recupera o acesso sem falhar em coordinator.readStationState
       opMode = 'ok';
-      await h.press('Atualizar atendimento');
+      await h.pullRefresh();
       assert.ok(h.hasQueueRow(1, 'Ana Revalidada'));
       assert.equal(h.getPolling().enabled, true);
     } finally {
@@ -2118,7 +2130,7 @@ for (const outcome of ['rejected', 'uncertain']) test(`STAFF04-VAL-10: novo cont
     assert.equal(stored.stationId, ST_1);
     assert.equal(stored.phase, outcome === 'rejected' ? 'terminal' : 'dispatching');
     if (outcome === 'rejected') assert.equal(stored.outcome.status, 409);
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(h.isDisabled('Chamar próximo'), true);
     await h.press('Chamar próximo');
     assert.equal(posts, 1, 'intenção histórica não permite replay após refresh');
@@ -2219,18 +2231,29 @@ test('STAFF04-VAL-10: finally da visita A não limpa operação legítima da con
 });
 
 test('STAFF04-VAL-10: refresh no mesmo contexto preserva busy e bloqueio durante POST', { skip }, async () => {
-  const gate = deferred(), started = deferred(); let operation, primaryError, posts = 0;
-  const h = createStationHarness({ onGet: async url => val10Read(url), onPost: () => { posts++; started.resolve(); return gate.promise; } });
+  const gate = deferred(), started = deferred(); let operation, primaryError, posts = 0, reads = 0;
+  const h = createStationHarness({ onGet: async url => { reads++; return val10Read(url); }, onPost: () => { posts++; started.resolve(); return gate.promise; } });
   try {
     await h.mount();
-    const refresh = h.handler('Atualizar atendimento');
+    const refresh = h.refreshHandler();
     await h.act(async () => { operation = h.handler('Chamar próximo')(); await waitForSignal(started, 'POST em andamento'); });
-    assert.equal(h.isDisabled('Atualizar atendimento'), true);
+    const readsDuringPost = reads;
+    const persistedDuringPost = [...h.secureValues.entries()];
+    assert.equal(h.isRefreshing(), false, 'POST não é uma atualização manual');
     // Callback capturado antes da operação: mesmo se já enfileirado, refresh não libera busy.
-    await h.act(async () => { await refresh(); });
+    await h.act(async () => { assert.equal(await refresh(), false, 'gesto capturado é recusado durante POST'); });
+    assert.equal(h.isRefreshing(), false);
+    assert.equal(reads, readsDuringPost, 'nenhum GET manual durante POST');
+    assert.deepEqual([...h.secureValues.entries()], persistedDuringPost, 'gesto não altera intenção persistida');
     assert.ok(h.hasExactText('Processando operação no servidor...'));
     assert.equal(h.isDisabled('Chamar próximo'), true);
     await h.press('Chamar próximo'); assert.equal(posts, 1);
+    await h.act(async () => { gate.resolve(val10Called()); await operation; });
+    const readsAfterPost = reads;
+    await h.act(async () => { assert.equal(await refresh(), true, 'gesto volta a ser aceito após operação'); });
+    assert.ok(reads > readsAfterPost);
+    assert.equal(posts, 1);
+    assert.equal(h.isRefreshing(), false);
   } catch (error) { primaryError = error; throw error; }
   finally { try { await h.act(async () => { gate.resolve(val10Called()); await operation; }); h.dispose(); }
     catch (error) { if (!primaryError) throw error; } }
@@ -2267,7 +2290,7 @@ for (const status of [401, 403]) test(`STAFF04-VAL-10: refresh ${status} de visi
   }, onAccessDenied: () => { denials++; } });
   try {
     await h.mount(); hold = true;
-    await h.act(async () => { refresh = h.handler('Atualizar atendimento')(); await waitForSignal(readStarted, 'refresh antigo'); });
+    await h.act(async () => { refresh = h.refreshHandler()(); await waitForSignal(readStarted, 'refresh antigo'); });
     hold = false;
     stationId = ST_2;
     await h.rerender({ station: { id: ST_2, experienceId: EXP_1, label: 'B' } });
@@ -2278,7 +2301,7 @@ for (const status of [401, 403]) test(`STAFF04-VAL-10: refresh ${status} de visi
     assert.ok(h.hasQueueRow(1, 'Fila atual'));
     // Uma negativa da visita atual continua prevalecendo.
     hold = true;
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     assert.equal(denials, 1);
     assert.equal(h.hasQueueRow(1, 'Fila atual'), false);
   } catch (error) { primaryError = error; throw error; }
@@ -2401,7 +2424,7 @@ test('STAFF04-AUD-10 (tela Estação): exibe "Registrando resultado com seguran�
 
     // 3: recusa definitiva não-auth (409) com persistência pendente também usa 'Registrando resultado com segurança...'
     h.secureValues.clear();
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     postGate = deferred();
     receiptGate = { deferred: deferred(), fail: null };
     const rGate409 = receiptGate.deferred;
@@ -2423,7 +2446,7 @@ test('STAFF04-AUD-10 (tela Estação): exibe "Registrando resultado com seguran�
 
     // 8: resultado desconhecido (timeout) nunca mostra 'Registrando resultado com segurança...' nem sucesso
     h.secureValues.clear();
-    await h.press('Atualizar atendimento');
+    await h.pullRefresh();
     postGate = deferred();
     await h.press('Concluir experiência');
     let pUncertain;

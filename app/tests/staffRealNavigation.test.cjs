@@ -42,7 +42,7 @@ function createRealApp(initialAuth) {
     return React.createElement(NavigationContent, null, descriptors[state.routes[state.index].key].render());
   }
   const nativeStack = { createNativeStackNavigator: Navigation.createNavigatorFactory(FocusedStack) };
-  const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Pressable', 'ScrollView',
+  const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Pressable', 'RefreshControl', 'ScrollView',
     'Text', 'TextInput', 'View'].map((name) => [name, name]));
   native.Modal = ({ visible, children }) => (visible ? React.createElement('Modal', null, children) : null);
   native.StyleSheet = { create: (styles) => styles };

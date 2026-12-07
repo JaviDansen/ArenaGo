@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
+import { useStaffPullToRefresh } from './components/StaffRefreshContext';
+import { staffDisabledButton } from './components/staffDisabledButton';
 import { randomUUID } from 'expo-crypto';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -40,11 +42,11 @@ function ActionButton({ label, onPress, disabled = false, variant = 'primary' })
         styles.button,
         variant === 'call' && styles.buttonCall,
         isSecondary && styles.buttonSecondary,
-        disabled && styles.disabled,
+        disabled && staffDisabledButton.box,
         pressed && !disabled && styles.pressed,
       ]}
     >
-      <Text style={[styles.buttonText, variant === 'call' && styles.buttonCallText, isSecondary && styles.buttonSecondaryText]}>{label}</Text>
+      <Text style={[styles.buttonText, variant === 'call' && styles.buttonCallText, isSecondary && styles.buttonSecondaryText, disabled && staffDisabledButton.text]}>{label}</Text>
     </Pressable>
   );
 }
@@ -788,6 +790,21 @@ export default function StaffStationOperationalScreen({
     }
   }
 
+  const canRefreshManually = () => focused && appState === 'active' && Boolean(getContext())
+    && same(viewRef.current.scope, getContext())
+    && !dispatching.current && !acknowledging.current && !viewRef.current.busy
+    && viewRef.current.status !== 'loading' && viewRef.current.error !== 'verifying' && !dialogVerification.current;
+  const refreshManually = async () => {
+    if (!canRefreshManually()) return;
+    autoAttempt.current = null;
+    const scope = getContext();
+    const visit = visitIdRef.current;
+    const refreshedOk = await refresh();
+    if (refreshedOk && visit === visitIdRef.current && same(scope, getContext())) await liveRef.current.onRefresh?.();
+  };
+  useStaffPullToRefresh(refreshManually, focused && appState === 'active' && context ? JSON.stringify(context) : null,
+    canRefreshManually);
+
   const messages = {
     verifying: 'Verificando acesso à estação...',
     session: 'Sessão inválida. Entre novamente.',
@@ -820,6 +837,7 @@ export default function StaffStationOperationalScreen({
       </View>
     );
   }
+
 
   const data = view.data;
   const pending = view.pending;
@@ -1005,16 +1023,12 @@ export default function StaffStationOperationalScreen({
 
       <StaffPollingStatusPill indicator={pollingIndicator} />
 
-      <ActionButton
-        label="Atualizar atendimento"
+      {view.error || view.pending?.kind === 'storage_error' ? <ActionButton
+        label="Tentar novamente"
         variant="secondary"
         disabled={view.busy || view.status === 'loading' || view.error === 'verifying'}
-        onPress={async () => {
-          autoAttempt.current = null;
-          const refreshedOk = await refresh();
-          if (refreshedOk) await liveRef.current.onRefresh?.();
-        }}
-      />
+        onPress={refreshManually}
+      /> : null}
 
       <StationConfirmModal
         visible={hasModalOpen}

@@ -453,7 +453,7 @@ function createStaffUiHarness({ initialAuth, onGet, onLogout, onRenderEntry }) {
   }).exports;
 
   const native = Object.fromEntries(
-    ['ActivityIndicator', 'Image', 'Modal', 'Pressable', 'SafeAreaView', 'ScrollView', 'Text', 'TextInput', 'View'].map((n) => [n, n]),
+    ['ActivityIndicator', 'Image', 'Modal', 'Pressable', 'RefreshControl', 'SafeAreaView', 'ScrollView', 'Text', 'TextInput', 'View'].map((n) => [n, n]),
   );
   let focused = true;
   const focusListeners = new Set();
@@ -493,6 +493,7 @@ function createStaffUiHarness({ initialAuth, onGet, onLogout, onRenderEntry }) {
   const staffLogo = { uri: 'assets/images/logo-arenago-staff.png' };
   const adminTheme = loadModule('screens/admin/components/adminTheme.js', require).exports;
   const resolveVisual = (name) => {
+    if (name === 'react') return React;
     if (name === 'react/jsx-runtime') return jsx;
     if (name === 'react-native') return native;
     if (name === 'react-native-safe-area-context') return { SafeAreaView: native.SafeAreaView };
@@ -579,6 +580,14 @@ function createStaffUiHarness({ initialAuth, onGet, onLogout, onRenderEntry }) {
   });
 
   return {
+    async pullRefresh() {
+      const controls = findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1, 'um gesto nativo na tela ativa');
+      await runtime.act(async () => { await controls[0].props.onRefresh(); });
+    },
+    isRefreshing() {
+      return findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean)[0]?.props.refreshing ?? false;
+    },
     pollingRegistrations,
     activePollingRegistrations,
     assertHeader(actionLabel) {
@@ -829,14 +838,14 @@ test('STAFF-01 UI (10.1): Seleção de Eventos cobre carregamento, erro vs vazio
 
     // 3. Lista realmente vazia após atualizar
     scenario = 'empty';
-    await rig.press('Atualizar eventos');
+    await rig.pullRefresh();
     assert.ok(rig.hasText('Nenhum evento autorizado para esta conta.'));
     assert.ok(rig.hasText('Nenhum evento ativo no momento.'));
     assert.ok(!rig.hasText('EVENTOS ENCERRADOS'));
 
     // 4. Lista autorizada com eventos reais e sem dados inventados de mockup
     scenario = 'ready';
-    await rig.press('Atualizar eventos');
+    await rig.pullRefresh();
     assert.ok(rig.hasText('Arena UNDB Real'));
     assert.ok(rig.hasText('Aberto'));
     assert.ok(rig.hasText('Disponível para operar'));
@@ -1008,7 +1017,7 @@ test('STAFF-01 UI (10.2): Painel Operacional exibe resumo real, Controle de Entr
 
     // 6. Falha parcial em /entry-control mostra indisponível sem apagar experiências/estações e mantém card navegável
     failEntry = true;
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Estado da fila externa indisponível'));
     assert.ok(rig.hasText('INDISPONÍVEL'));
@@ -1138,7 +1147,7 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
 
     // 2. Respostas com pendingCall ausente ou inconsistente com waiting são rejeitadas como inválidas
     entryMode = 'missingPendingCall';
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Estado da fila externa indisponível'));
     assert.ok(!rig.hasText('FILA ATIVA'));
@@ -1152,7 +1161,7 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
     stationsIncludeUnknownExp = false;
     includeMissingExp = false;
     entryMode = 'ready';
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
 
     // Estação órfã surge no polling de estações e a primeira tentativa de sincronizar /experiences falha por rede
@@ -1176,7 +1185,7 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
 
     // Ao atualizar manualmente quando a nova experiência passa a existir, vínculo é confirmado
     includeMissingExp = true;
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Nova Arena VR'));
     assert.ok(!rig.hasText('Experiência não vinculada'));
@@ -1193,16 +1202,16 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
 
     // 5. Atualização manual recebendo 500 posterior NÃO reabilita acesso negado (AUD-02) e NÃO deixa botão Atualizar estações travado (R3-01)
     entryMode = 'error500';
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(!rig.hasText('Just Dance'));
     assert.ok(rig.hasText('SEM ACESSO'));
     assert.equal(rig.isDisabled('Controle de Entrada'), true);
-    assert.equal(rig.isDisabled('Atualizar estações'), false, 'R3-01: Atualizar estações reabilita após revalidação parcial 200/200/500');
+    assert.equal(rig.isRefreshing(), false, 'R3-01: Atualizar estações reabilita após revalidação parcial 200/200/500');
 
     // 404 na carga manual também mantém revogação e bloqueio
     entryMode = 'notfound404';
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(!rig.hasText('Just Dance'));
     assert.ok(rig.hasText('SEM ACESSO'));
@@ -1210,7 +1219,7 @@ test('STAFF-01 UI (10.3): Recuperação automática de /entry-control, rejeiçã
 
     // Confirmação positiva 200 restaura painel e card
     entryMode = 'ready';
-    await rig.press('Atualizar estações');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Just Dance'));
     assert.ok(rig.hasText('FILA ATIVA'));
@@ -1256,7 +1265,7 @@ test('HOMOL-AUD-02 UI descobre experiência sem estação pelo resumo e retira g
     await rig.triggerPolling(':stations:'); await rig.settle();
     assert.equal(expCalls, verified, 'divergência persistente não gera loop');
     catalogueIncludes = false;
-    await rig.press('Atualizar estações'); await rig.settle();
+    await rig.pullRefresh(); await rig.settle();
     assert.ok(!rig.hasText('Resumo e catálogo de experiências divergentes'));
   } finally { rig.dispose(); }
 });
@@ -1400,7 +1409,7 @@ test('STAFF-04 UI: indicadores honestos de polling (60s/5s), recuperação autom
     // Voltar para eventos e receber 403 oculta indicador de polling e exibe mensagem de acesso negado
     await rig.press('Voltar aos eventos');
     eventsMode = '403';
-    await rig.press('Atualizar eventos');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Acesso Staff indisponível para esta conta.'));
     assert.ok(!rig.hasText('Atualização automática ativa'));
@@ -1561,7 +1570,7 @@ test('STAFF04-AUD-02: negativa 401/403 concorrente com refresh bloqueia 200 atra
     // Ao voltar e tentar atualização manual com 503, indicador afirma recuperação manual (sem 60s automático)
     await rig.press('Voltar aos eventos');
     eventsMode = '503';
-    await rig.press('Atualizar eventos');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Atualização indisponível · aguardando recuperação manual'));
     assert.ok(!rig.hasText('a cada 60s'));
@@ -1569,7 +1578,7 @@ test('STAFF04-AUD-02: negativa 401/403 concorrente com refresh bloqueia 200 atra
 
     // Confirmação 200 restaura normalmente
     eventsMode = 'ok';
-    await rig.press('Atualizar eventos');
+    await rig.pullRefresh();
     await rig.settle();
     assert.ok(rig.hasText('Arena STAFF-04 AUD02'));
     assert.ok(rig.hasText('Atualização automática ativa · a cada 60s'));

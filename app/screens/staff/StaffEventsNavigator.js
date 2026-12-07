@@ -11,6 +11,8 @@ import StaffStationOperationalScreen from './StaffStationOperationalScreen';
 import { useStaffPolling } from './useStaffPolling';
 import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as live } from '../admin/components/AdminLiveUI';
 import StaffLiveScreen from './components/StaffLiveScreen';
+import { useStaffPullToRefresh } from './components/StaffRefreshContext';
+import { staffDisabledButton } from './components/staffDisabledButton';
 import { resolveStaffPollingIndicator, StaffPollingStatusPill } from './components/StaffSyncFeedback';
 
 const Stack = createNativeStackNavigator();
@@ -112,11 +114,11 @@ function Button({ label, accessibilityLabel = label, onPress, disabled = false, 
       style={({ pressed }) => [
         styles.button,
         isSecondary && styles.buttonSecondary,
-        disabled && styles.disabled,
-        pressed && styles.pressed,
+        disabled && staffDisabledButton.box,
+        pressed && !disabled && styles.pressed,
       ]}
     >
-      <Text style={[styles.buttonText, isSecondary && styles.buttonSecondaryText]}>{label}</Text>
+      <Text style={[styles.buttonText, isSecondary && styles.buttonSecondaryText, disabled && staffDisabledButton.text]}>{label}</Text>
     </Pressable>
   );
 }
@@ -293,7 +295,9 @@ function StaffEventsScreen({ navigation }) {
   };
 
   return (
-    <StaffLiveScreen testID="staff-events-background" actionLabel="Sair da conta" onAction={staff.logout} logout>
+    <StaffLiveScreen testID="staff-events-background" actionLabel="Sair da conta" onAction={staff.logout} logout
+      onRefresh={staff.refresh} refreshScope={focused && appState === 'active' ? staff.identityKey : null}
+      refreshEnabled={staff.status !== 'loading'}>
       <View style={styles.headerBlock}>
         <Text style={styles.eyebrow}>ÁREA OPERACIONAL</Text>
         <Text style={styles.screenTitle} accessibilityRole="header">Eventos Staff</Text>
@@ -335,18 +339,14 @@ function StaffEventsScreen({ navigation }) {
         }}
       />
 
-      <Text style={styles.helperNote}>
-        Aqui aparecem somente eventos em que sua conta possui autorização Staff.
-      </Text>
-
       <StaffPollingStatusPill indicator={eventsPollingIndicator} />
 
-      <Button
-        label="Atualizar eventos"
+      {staff.status === 'error' ? <Button
+        label="Tentar novamente"
         variant="secondary"
         disabled={staff.status === 'loading'}
         onPress={() => { void staff.refresh(); }}
-      />
+      /> : null}
     </StaffLiveScreen>
   );
 }
@@ -703,6 +703,14 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
     60000,
     `${event.id}:events:${epoch}:${revision}`,
   );
+  useStaffPullToRefresh(() => store.refreshPanel(),
+    focused && appState === 'active' && section === 'panel' && store.isCurrent(snapshot.context)
+      ? `${auth.user?.id}:${auth.sessionId}:${event.id}:${epoch}:${revision}` : null,
+    () => {
+      const latest = store.getSnapshot();
+      return store.isCurrent(latest.context) && latest.stationStatus !== 'loading'
+        && latest.experienceStatus !== 'loading' && latest.entryStatus !== 'loading' && !latest.verifyingAccess;
+    });
   if (!store.isCurrent(snapshot.context)) return null;
 
   const messages = {
@@ -1030,8 +1038,8 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
           <StaffPollingStatusPill indicator={panelPollingIndicator} />
           <StaffPollingStatusPill indicator={eventPhaseIndicator} />
 
-          <Button
-            label="Atualizar estações"
+          {dashboardErrors.length > 0 ? <Button
+            label="Tentar novamente"
             variant="secondary"
             disabled={
               snapshot.stationStatus === 'loading'
@@ -1040,7 +1048,7 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
               || Boolean(snapshot.verifyingAccess)
             }
             onPress={refresh}
-          />
+          /> : null}
         </>
       )}
 

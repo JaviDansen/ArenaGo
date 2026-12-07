@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing, typography } from '../theme';
 import { LineIcon } from './ui/LineIcon';
 import participantColors from '../theme/participantColors';
+import ReadOnlyRating, { participationRating } from './ui/ReadOnlyRating';
 import { EVALUATION_SITUATIONS } from '../utils/evaluation';
 import {
   formatParticipationDate,
@@ -41,6 +42,7 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
     ? EVALUATION_LABELS[evaluationSituation]
     : null;
   const evaluationColor = EVALUATION_COLORS[evaluationSituation];
+  const rating = participantVisual && evaluationSituation === EVALUATION_SITUATIONS.EVALUATED ? participationRating(participation) : null;
 
   return (
     <Pressable
@@ -49,7 +51,8 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={participantVisual
-        ? [eventName, date, stayDuration ? `Permanência: ${stayDuration}` : 'Permanência não registrada', evaluationLabel].filter(Boolean).join(', ')
+        ? [eventName, date, stayDuration ? `Permanência: ${stayDuration}` : 'Permanência não registrada', evaluationLabel,
+          rating ? `Avaliação: ${rating} de 5 estrelas` : null].filter(Boolean).join(', ')
         : `${eventName}${date ? `, ${date}` : ''}`}
       accessibilityState={{ disabled: !onPress }}
     >
@@ -71,8 +74,11 @@ export default function ParticipationCard({ participation, onPress, evaluationSi
         <View style={styles.infoRow}>{participantVisual ? <LineIcon name="clock" color={participantColors.accent} size={16} /> : null}<Text style={styles.infoMuted}>Permanência não registrada</Text></View>
       )}
       {participantVisual && evaluationLabel ? (
+        <View style={styles.evaluationRow}>
         <View style={[styles.badge, styles.participantBadge, { backgroundColor: evaluationColor.bg }]}>
           <Text style={[styles.badgeText, { color: evaluationColor.text }]}>{evaluationLabel}</Text>
+        </View>
+        <ReadOnlyRating rating={rating} />
         </View>
       ) : null}
       </View>
@@ -123,7 +129,8 @@ const styles = StyleSheet.create({
     ...typography.micro,
     fontWeight: '700',
   },
-  participantBadge: { alignSelf: 'flex-start', maxWidth: '100%', borderWidth: 0, marginTop: spacing.md },
+  evaluationRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md },
+  participantBadge: { alignSelf: 'flex-start', maxWidth: '100%', borderWidth: 0 },
   info: {
     ...typography.bodySmall,
     color: colors.text.secondary,

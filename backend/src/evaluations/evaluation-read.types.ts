@@ -26,7 +26,7 @@ export interface ParticipationHistoryItem {
   participationId: string; event: { id: string; name: string }; status: ParticipationStatus;
   joinedAt: string; arenaEnteredAt: string | null; finishedAt: string | null; finishReason: string | null;
   completedServicesCount: number;
-  evaluation: Pick<EvaluationEligibility, "eligible" | "submitted" | "pending">;
+  evaluation: Pick<EvaluationEligibility, "eligible" | "submitted" | "pending"> & { rating: number | null };
 }
 export interface ParticipationReturnState {
   recentFinalization: { participationId: string; eventId: string; finishReason: string; finishedAt: string } | null;
