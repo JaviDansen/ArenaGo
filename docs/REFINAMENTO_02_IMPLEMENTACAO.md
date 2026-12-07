@@ -280,3 +280,111 @@ A homologação solicitou também ajustar o card “Evento recente” da Home. C
 A regressão dirigida em `app/tests/refinamento02Rating.test.cjs` cobre os dois cards: ausência de “Avaliada”/“Encerrada” para notas 1–5, estrelas abaixo da data alinhadas à esquerda, navegação, fallback de respostas sem nota, avaliação pendente, prazo expirado e estado cancelado. Após confirmação manual de Luna Medium, foi executado uma vez o arquivo completo, `node --test --test-reporter=spec tests/refinamento02Rating.test.cjs`, no diretório `app`, com `NODE_ENV=test` e `DOTENV_CONFIG_PATH` apontando para arquivo inexistente no ambiente temporário. Resultado consolidado após a inclusão da Home: 4/4 aprovados, 0 falhas, 0 cancelados, 0 skipped, 0 todo, exit code 0, duração 3286.9067 ms. Log integral e exit code: `%TEMP%\arenago-ref02-r3-tests-5487c5a3c40f4f8ebeeabefbd26943f8\spec.log` e `exit-code.txt`. O primeiro resultado 3/3, executado antes da extensão da R3 à Home, permanece como histórico e não é somado ao resultado consolidado. Nenhuma campanha maior foi repetida.
 
 O cumulativo foi atualizado em relação à base `ded2ac5`, preservando os 27 caminhos de conteúdo; `.gitattributes` permanece fora dele. Aplicação direta, reconstrução dos 27 arquivos, reversibilidade e whitespace dos arquivos de conteúdo foram conferidos estaticamente. O SHA-256 atualizado será informado na entrega. Commit/push da correção R3 aguardam autorização posterior.
+
+## R4-B — ciclo de remontagem do painel Staff no Android
+
+Base desta correção: `develop` / `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, que publicou a R3. Na homologação Android, o painel ficava vazio, com cabeçalho preservado e `Maximum update depth exceeded` repetido. A R4-A identificou estaticamente que o React Native 0.88.1 envolve o ScrollView em RefreshControl no Android quando a prop passa a existir. O registro do descendente alterava `available`, acrescentando o controle; a remontagem removia o registro e o controle, reiniciando o painel e seu store sem contexto.
+
+A R4-A.1 usou componentes reais com hierarquia simulada e não confirmou o loop: 3 renderizações, 2 montagens, 2 desmontagens incluindo encerramento, 1 registro, 1 cleanup, exit code 0. Sua limitação foi fornecer `onRefresh` e `refreshScope` ao contêiner, diferente do painel real. Esse registro externo podia estabilizar a disponibilidade. A R4-A.2 instrumentou temporariamente a execução real no Android, com IDs anônimos e limite de 500 eventos; a reprodução e captura foram realizadas pelo responsável.
+
+O Codex conferiu diretamente `%TEMP%\arenago-r4a2-448393edfab3441896bb0323eb831489\android-filtrado.log`: 11 montagens, 10 desmontagens, 11 stores, 33 inícios de consultas, 54 publicações e 17 renderizações do painel, com limite diagnóstico atingido. O contêiner 13 permaneceu com o mesmo ID e alternou `available` e `refreshControl` entre true e false (por exemplo, eventos 200, 247, 285, 332, 370, 417 e 455). A conferência local encontrou 40 mensagens de profundidade excedida após `LIMIT_REACHED`; o responsável informou 43. A divergência de contagem no arquivo filtrado fica registrada, sem atribuir à conferência local o total informado. A sequência de registro/cleanup e remontagens confirma o mecanismo independentemente dessa diferença.
+
+O `restore.cjs` externo foi executado com sucesso, validando hashes de todos os arquivos instrumentados e backups antes de restaurar os bytes originais. Antes da implementação: branch develop, HEAD 6b2ec5d, staging vazio, nenhuma alteração rastreada, auxiliar `StaffR4Diagnostics.js` removido e somente `.gitattributes` não rastreado. Logs, manifesto e backups foram preservados fora do repositório.
+
+A correção mantém RefreshControl estruturalmente presente desde o primeiro render e usa `enabled={available}` no Android. Em ambas as plataformas, o callback preserva as guardas existentes de registro, operação em curso e `canRun`. O iOS ignora `enabled`, mas o callback recusa o gesto sem escopo válido. `refreshing` continua controlado pelo contêiner. Registro/cleanup e tokens que impedem respostas antigas de encerrar o indicador atual permanecem. Stores, polling de 5s/60s, backend e ajustes visuais R3 não foram modificados.
+
+A lacuna anterior era representar ScrollView como host string, sem sua reconciliação estrutural. A suíte `refinamento02StaffRefresh.test.cjs` agora prepara dois casos com as ramificações Android/iOS da implementação instalada, registro exclusivamente pelo descendente e contexto inicial null instalado em efeito. A fixture de store permite contar preservação de identidade, estado local, montagem/desmontagem e três leituras iniciais simuladas. Verifica ausência física de remoção do controle, alternância de seção/foco, troca de identidade, busy de operação crítica, gesto duplicado, resposta tardia, erro e recuperação. O limite de 80 renders impede execução infinita na versão anterior. A versão anterior também viola a assertion de controle presente desde o primeiro render. A expectativa antiga de `undefined` foi substituída por controle presente, enabled=false, indicador encerrado, recusa efetiva do callback e ausência de leitura adicional.
+
+As regressões estão **preparadas, não executadas**. Não foi feito ensaio contra a versão anterior nesta etapa. A contagem de stores/leituras dessa regressão usa fixture local, sem rede; a comprovação com o store real veio da coleta Android. Permanecem necessárias a validação R4-C e a homologação Android/iOS, especialmente a recusa do gesto no iOS sem registro e a estabilidade ao alternar seções/foco. Não foram acrescentados timers, chamadas HTTP ou operações no backend.
+
+### Validação R4-C preparada
+
+Após autorização e seleção manual confirmada de Luna Medium, inspecionar os scripts e executar na pasta `app`, com NODE_ENV=test e dotenv inexistente. Capturar spec/TAP na mesma execução. Não somar essa campanha às anteriores:
+
+```powershell
+$logs = Join-Path $env:TEMP ('arenago-ref02-r4c-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $logs | Out-Null
+$env:NODE_ENV = 'test'
+$env:DOTENV_CONFIG_PATH = Join-Path $logs 'intentionally-absent.env'
+$env:NODE_PATH = Join-Path (Get-Location).Path 'node_modules'
+node --test --test-reporter=spec --test-reporter-destination="$logs/frontend.spec.log" --test-reporter=tap --test-reporter-destination="$logs/frontend.tap.log" tests/refinamento02StaffRefresh.test.cjs tests/staffRealNavigation.test.cjs tests/staffEntryControlScreen.test.cjs tests/staffStationOperational.test.cjs *> "$logs/runner.log"
+$campaignExit = $LASTEXITCODE
+[IO.File]::WriteAllText((Join-Path $logs 'exit-code.txt'), [string]$campaignExit)
+Write-Output "Exit code: $campaignExit; evidências: $logs"
+```
+
+Usar uma sessão PowerShell dedicada para essas variáveis. São somente quatro arquivos relacionados ao contêiner/registro compartilhado, sem repetir os 355 testes. A suíte de refresh deve executar seis casos (quatro anteriores e dois estruturais); qualquer skip por dependência ausente é bloqueio, não aprovação. Se necessário, a integração de roteamento pode ser validada separadamente com filtro dos cenários Staff afetados, após autorização específica. A homologação manual deve confirmar painel estável, pull-to-refresh, transição painel/entrada/estação e background/foreground em Android e iOS, sem repetição de leituras iniciais por remontagem.
+
+O cumulativo continua sobre ded2ac5 e exclui arquivos temporários/logs. Sintaxe, whitespace, aplicação direta, reconstrução e reversibilidade foram objeto somente de inspeção estática nesta etapa. SHA-256 na entrega para evitar autorreferência. Não houve testes, staging, commit, push, migration, acesso administrativo remoto ou deploy na R4-B.
+
+## R4-C.1 — validação automatizada e adequação da regressão
+
+O preflight confirmou `develop`, HEAD `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, staging vazio, quatro arquivos rastreados alterados, `StaffR4Diagnostics.js` ausente, `.gitattributes` não rastreado e fora do escopo, e 591 arquivos em `backend/dist`. O SHA de entrada do cumulativo era `30E802A36D1D8063D37E1842B6137B801E42829A1C8D03E05039097EB08AA81A`.
+
+A execução inicial R4-C, documentada anteriormente, terminou com 68/69: as seis regressões de estabilidade estrutural passaram, mas um caso de `staffEntryControlScreen.test.cjs` ainda exigia ausência física do RefreshControl. Na R4-C.1 foi ajustado exclusivamente esse caso: as verificações agora mantêm o controle montado, exigem `enabled=false` em negativa de acesso, sessão inválida, contexto inválido, blur e background, chamam o callback capturado e conferem recusa, indicador desligado e ausência de nova leitura. Restauração legítima de acesso, identidade e foco exige controle habilitado e leituras recuperadas. A busca estática nas suítes relacionadas encontrou essas expectativas antigas somente nesse caso; foram todas substituídas por verificações de bloqueio efetivo.
+
+O caso corrigido isoladamente passou: 1/1, exit code 0, sem skips/cancelamentos/todo, duração TAP 1039,6212 ms. Evidência: `%TEMP%\arenago-ref02-r4c1-case-c5224a702b954c03b6b651fc5378c15d`.
+
+A campanha dirigida dos quatro arquivos (`refinamento02StaffRefresh`, `staffRealNavigation`, `staffEntryControlScreen` e `staffStationOperational`) passou 69/69, 0 falhas, 0 skipped, 0 cancelados, 0 todo, exit code 0, duração 17244,9659 ms. Evidências spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r4c1-directed-fd840ba436cc4c9fa2a1252e9201f06c`.
+
+A prova antes/depois foi executada a partir de cópias temporárias do teste e dos harnesses, sem substituir o working tree. O código original foi lido do commit-base `6b2ec5d`. Com a versão original, os dois casos estruturais (Android/iOS) falharam pelo limite de segurança explícito de 80 renders (`R4 safety cap: repeated descendant renders`), com 0/2, exit code 1 e duração 554,4 ms. Com o arquivo corrigido do working tree, os mesmos casos passaram 2/2, exit code 0, duração 547,3926 ms. Evidências completas: `%TEMP%\arenago-ref02-r4c1-before-after-973001b906284b18a21ecb30cd3505e1`. A comparação confirma detecção da instabilidade anterior e aprovação da hierarquia estável corrigida; não constitui homologação em dispositivos.
+
+Para evitar duplicar os quatro arquivos já executados na campanha dirigida, a campanha ampliada cobriu os onze arquivos restantes da seleção consolidada anterior, incluindo `refinamento02Rating.test.cjs`: Home/avaliação, histórico e ações do participante, descoberta e polling Staff, dashboard, controle de entrada, roteamento e telas de demonstração. Resultado: 290 testes, 289 aprovados, 1 falha, 0 skipped, 0 cancelados, 0 todo, exit code 1, duração TAP 124392,8193 ms. Evidências spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r4c1-expanded-a7a638b1eb9549daa3a47eccbf4cb541`.
+
+A única falha da campanha ampliada está em `participante01Home.test.cjs:446` (asserção na linha 457): a fixture `historyItem()` define `evaluation.pending: true`, mas a expectativa exige `ENCERRADA`; a implementação apresenta `AVALIAÇÃO PENDENTE`, estado também verificado positivamente pela regressão R3 de `refinamento02Rating.test.cjs`, aprovada nesta campanha. A evidência aponta para expectativa preexistente incompatível com a fixture/estado R3, não para regressão da R4-B. Esse teste não foi alterado nesta rodada, limitada à expectativa física do RefreshControl; a pendência requer decisão separada sobre a asserção da Home.
+
+As duas campanhas consolidadas cobriram 15 arquivos distintos, sem sobreposição entre a fase dirigida (69 casos) e os onze arquivos ampliados (290 casos): 358 aprovados e 1 falha. O caso isolado e a prova antes/depois são resultados adicionais sobrepostos e não entram nessa contagem. A regressão R3 de avaliação passou. Não foram executados testes de backend, builds, lint ou typechecks, nem acessados bancos, Neon ou Render. A contagem de `backend/dist` permaneceu em 591 arquivos. Nenhuma homologação manual Android/iOS é declarada; ela continua pendente.
+
+A evidência cumulativa foi regenerada sobre `ded2ac5`, incluindo a correção da regressão e este registro, sem `.gitattributes`, logs temporários ou artefatos de `backend/dist`. A verificação estática final confirma aplicação, reconstrução, reversibilidade e whitespace dos arquivos de conteúdo; o SHA-256 atualizado é informado na entrega. Não houve staging, commit, push, migration ou deploy.
+
+## R4-C.2 — consolidação da regressão da Home
+
+Foi corrigido exclusivamente o teste antigo em `participante01Home.test.cjs` iniciado na linha 446: a expectativa de status e sua posição após a data agora usam `AVALIAÇÃO PENDENTE`, e o rótulo acessível esperado é `Arena Games Festival, 08/11/2026, Avaliação pendente`. A fixture com `evaluation.pending: true` e todas as demais asserções permaneceram intactas; `HomeScreen.js` e o código funcional não foram alterados.
+
+O caso corrigido passou isoladamente: 1/1, exit code 0, sem skips/cancelamentos/todo, duração TAP 1094,7709 ms. O arquivo completo passou 24/24, 0 falhas, 0 skipped, 0 cancelados, 0 todo, exit code 0, duração TAP 6244,9249 ms. Evidências spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r4c2-case-9c24179f0f804364b7cea5753fa9c114` e `%TEMP%\arenago-ref02-r4c2-home-a4398199e9a84ba195a53c526d05d9d9`.
+
+A consolidação substitui os resultados anteriores dos 24 casos desse arquivo: a campanha ampliada histórica permanece registrada como 289/290 e sua falha de fixture/expectativa foi resolvida pelo arquivo completo aprovado. Somando a campanha dirigida R4-C.1 (69/69), os outros dez arquivos ampliados aprovados e o arquivo Home revalidado (24/24), o resultado consolidado final dos 15 arquivos distintos é 359/359, sem falhas, skips, cancelamentos ou todo. Os outros 14 arquivos não foram repetidos nesta etapa. O teste isolado da Home não é contado separadamente.
+
+A prova temporária antes/depois permanece: código original de `6b2ec5d`, 0/2 e exit code 1 pelo limite de segurança de 80 renders; versão corrigida, 2/2 e exit code 0. Nenhum arquivo de produção foi alterado nesta correção. Não houve testes de backend, build, lint ou typecheck, acesso a banco, Neon ou Render, nem operações de Git. `backend/dist` permaneceu com 591 arquivos e `.gitattributes` permaneceu fora do patch. Homologação manual Android/iOS continua pendente.
+
+O patch cumulativo foi atualizado para incluir a correção das três expectativas da Home e este registro; aplicação direta, reconstrução, reversibilidade e whitespace do conteúdo foram conferidos. SHA-256 atualizado informado na entrega. Branch/HEAD permanecem `develop` / `6b2ec5d05fd529832da4332fcf73d7334ac38b65`; staging permanece vazio.
+
+## R5 — ajuste Staff e análise da Home
+
+No resumo operacional do controle de entrada foi removida a segunda métrica; a contagem de aguardando ocupa a linha, preservando orientação, estado da fila e controles. A regressão dirigida foi preparada em `staffEntryControlScreen.test.cjs`, sem execução nesta etapa. As validações anteriores R4-C.1/R4-C.2, incluindo 359/359, permanecem como histórico anterior a este ajuste.
+
+A remoção do bloco de avaliação pendente da Home está pendente de decisão: além do atalho, o componente mostra falha de confirmação e fornece `retryPending` para uma nova consulta. O histórico oferece paginação, acesso às avaliações elegíveis e tentativa própria para falhas do histórico, mas não reproduz diretamente a mensagem e a nova tentativa da consulta de pendências na Home. A remoção simples eliminaria esse mecanismo de recuperação visível. Não foram alterados a Home ou seus fluxos enquanto essa lacuna é apresentada ao responsável.
+
+Validação dirigida sugerida, após seleção manual confirmada de Luna Medium: em `app`, com `NODE_ENV=test` e dotenv inexistente, `node --test --test-name-pattern="REF02 R5 resumo" tests/staffEntryControlScreen.test.cjs`; em seguida executar o arquivo completo. Nenhum teste foi executado na R5; homologação Android/iOS da R4 permanece pendente.
+
+## R5.1 — recuperação de pendências na Home
+
+Após decisão do responsável, o bloco permanente de avaliação pendente foi retirado. O evento recente mantém tag, nota, prazo e navegação; o histórico continua acessível por Ver todos, com paginação e ações de avaliação das participações elegíveis. Para falha na consulta de pendências, a Home apresenta abaixo do resumo a mensagem compacta solicitada e Tentar novamente, usando `retryPending`; durante a nova tentativa mostra verificação discreta e retira a mensagem após recuperação. A consulta e suas guardas de identidade, elegibilidade e autorização permanecem inalteradas.
+
+As regressões preparadas cobrem acesso ao histórico com pendência anterior ou múltipla, ausência do bloco permanente, falha, callback de nova tentativa e transição de verificação para recuperação. A suíte de avaliação existente cobre tag, estrelas, prazo e compatibilidade; as suítes de histórico cobrem paginação e abertura da avaliação. A regressão Staff preparada cobre métrica única e orientação. Nenhum teste foi executado nesta etapa; os 359/359 anteriores antecedem R5/R5.1 e não validam essas mudanças.
+
+Validação conjunta proposta após confirmação manual de Luna Medium, em `app` com `NODE_ENV=test` e dotenv inexistente: `node --test --test-reporter=spec tests/staffEntryControlScreen.test.cjs tests/participante01Home.test.cjs tests/refinamento02Rating.test.cjs tests/participationActionScreens.test.cjs tests/participationHistoryService.integration.test.cjs tests/homeReturnEvaluation.test.cjs`. Preservar logs, exit code e contagens; a homologação real Android/iOS continua pendente.
+
+## R5.2 e R5.3 — validação anterior e remoção do resumo
+
+A campanha R5.2 dos seis arquivos propostos executou 89 testes: 89 aprovados, zero falhas, skips, cancelamentos ou todo, exit code 0, duração TAP 9618,9706 ms. Logs spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r52-234d3ee41b90443e9781e59b53220843`. Esse resultado antecede a R5.3 e não valida a remoção posterior. O histórico R4 de 359/359 também permanece anterior a estas alterações; não foram somadas campanhas sobrepostas.
+
+Na R5.3 o componente Resumo operacional, sua chamada e estilos exclusivos foram removidos; a chamada externa atual segue o cabeçalho e a fila externa conserva sua contagem. As expectativas da regressão Staff foram adequadas para a ausência do resumo, preservando as verificações de permissões, polling e controles. A mensagem que pertencia ao resumo também deixa de ser esperada; as mensagens e bloqueios das ações de chamada continuam verificados. Nenhuma campanha foi executada na R5.3. Após seleção manual de Luna Medium, validar em `app` com ambiente sintético: `node --test --test-reporter=spec tests/staffEntryControlScreen.test.cjs`. Homologação Android/iOS permanece pendente.
+
+## R5.4 — validação dirigida da remoção
+
+O preflight confirmou `develop`, HEAD `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, nove arquivos rastreados modificados, staging vazio, `StaffR4Diagnostics.js` ausente, `.gitattributes` preservado e `backend/dist` com 591 arquivos. O SHA de entrada era `E5113FF39682DD9EB0DC84894AB92D01977B1641CA609EC9D4FCF991E746B0AE`. `StaffLiveScreen.js` foi comparado ao conteúdo R4 já aprovado no cumulativo R5.1 e permanece idêntico.
+
+A suíte integral `staffEntryControlScreen.test.cjs` passou 25/25, sem falhas, skipped, cancelados ou todo; exit code 0; duração TAP 7238,763 ms. Spec, TAP, runner e exit code: `%TEMP%\\arenago-ref02-r54-da954f68791a4113887ee3d627674609`. Os casos aprovados cobrem ausência do resumo, contagem na fila, chamada externa, controles, permissões, polling e pull-to-refresh.
+
+Os resultados históricos permanecem separados: R4 consolidado 359/359; R5.2, seis arquivos e 89/89, ambos anteriores às mudanças posteriores. A execução R5.4 substitui somente a validação Staff pertinente, sem somar campanhas sobrepostas. Nenhuma homologação manual Android/iOS é declarada; aguarda-se validação visual definitiva.
+
+O relatório e o cumulativo foram atualizados com a evidência R5.4. Não houve testes backend, build, acesso a banco, Neon ou Render, staging, commit ou deploy.
+
+## Consolidação R4/R5 e homologação final
+
+O responsável confirmou a aprovação visual definitiva no Expo em Android e iOS após R4/R5. A validação automatizada mais recente da suíte `staffEntryControlScreen.test.cjs` é R5.4: 25/25, exit code 0. A campanha R5.2 de seis arquivos permanece registrada como 89/89 anterior à R5.3. O consolidado R4 permanece 359/359 em 15 arquivos. Esses totais pertencem a campanhas distintas e sobrepostas; não são somados. Na execução R5.4, a suíte Staff substitui seus resultados anteriores. Também permanecem documentados backend unitário 46/46, typechecks, lint, build Nest e a prova de regressão R4 (versão original 0/2 pelo limite de renders; corrigida 2/2). A causa Android foi confirmada pela instrumentação real: remontagem do painel associada à alternância do RefreshControl, com 11 montagens, 10 desmontagens, 11 stores e 33 leituras iniciadas na janela observada.
+
+## Publicação R4/R5
+
+Preparação de publicação autorizada com a mensagem `fix(frontend): estabiliza atualização do staff e simplifica interfaces`. O remoto precisa ser consultado no momento da publicação; o tracking local reporta `origin/develop` igual à base `6b2ec5d`, mas a consulta remota falhou por indisponibilidade de conexão HTTPS. Nenhuma conclusão sobre sincronização atual do servidor ou push é registrada até a confirmação remota. O patch cumulativo e os nove arquivos de conteúdo permanecem preparados; `.gitattributes` está excluído.

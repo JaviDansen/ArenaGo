@@ -376,6 +376,11 @@ function createEntryScreenHarness({
     hasRefresh() {
       return tree.root.findAllByType('ScrollView').some(node => Boolean(node.props.refreshControl));
     },
+    refreshEnabled() {
+      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
+      assert.equal(controls.length, 1, 'RefreshControl estrutural esperado');
+      return controls[0].props.enabled;
+    },
     refreshHandler() {
       const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
       assert.equal(controls.length, 1, 'gesto de refresh esperado');
@@ -565,6 +570,9 @@ test('STAFF-03 tela Controle de Entrada: fila vazia, fila inativa, resumo e poll
 
   await h.mount();
   assert.ok(h.hasExactText('Controle de Entrada'));
+  assert.equal(h.hasText('RESUMO OPERACIONAL'), false);
+  assert.equal(h.hasText('Aguardando na fila'), false);
+  assert.ok(h.hasExactText('0 aguardando'));
   assert.ok(h.hasExactText('Arena Oficial UNDB'));
   assert.ok(h.hasExactText('FILA ATIVA'));
   assert.ok(h.hasText('Ninguém está aguardando na fila de entrada.'));
@@ -602,32 +610,45 @@ test('REF02 R1 entrada mantém Hooks estáveis e remove gesto em negativa, conte
   try {
     await h.mount();
     assert.equal(h.hasRefresh(), true);
+    assert.equal(h.refreshEnabled(), true);
     const captured = h.refreshHandler();
+    const assertGestureBlocked = async (expectedReads) => {
+      assert.equal(h.hasRefresh(), true, 'RefreshControl permanece montado para manter a hierarquia');
+      assert.equal(h.refreshEnabled(), false, 'indisponibilidade desabilita o gesto');
+      assert.equal(h.isRefreshing(), false, 'indicador não inicia sem contexto válido');
+      await h.act(async () => { assert.equal(await captured(), false); });
+      assert.equal(h.isRefreshing(), false, 'gesto recusado não inicia o indicador');
+      assert.equal(reads, expectedReads, 'gesto recusado não dispara consulta');
+    };
     await h.rerender({ accessDenied: true });
     const before = reads;
-    assert.equal(h.hasRefresh(), false);
-    await h.act(async () => { assert.equal(await captured(), false); });
-    assert.equal(reads, before);
+    await assertGestureBlocked(before);
     await h.rerender({ accessDenied: false });
     assert.equal(h.hasRefresh(), true, 'mesma identidade recupera contexto após acesso restaurado');
+    assert.equal(h.refreshEnabled(), true);
     assert.ok(reads > before);
     await h.rerender({ auth: { ...auth, isAuthenticated: false } });
     const signedOutReads = reads;
-    assert.equal(h.hasRefresh(), false);
-    await h.act(async () => { assert.equal(await captured(), false); });
-    assert.equal(reads, signedOutReads);
+    await assertGestureBlocked(signedOutReads);
     await h.rerender({ auth });
     assert.equal(h.hasRefresh(), true);
+    assert.equal(h.refreshEnabled(), true);
     await h.rerender({ eventCurrent: false });
     const invalidContextReads = reads;
-    assert.equal(h.hasRefresh(), false);
-    await h.act(async () => { assert.equal(await captured(), false); });
-    assert.equal(reads, invalidContextReads);
-    await h.rerender({ eventCurrent: true }); assert.equal(h.hasRefresh(), true);
-    await h.setFocused(false); assert.equal(h.hasRefresh(), false);
-    await h.setFocused(true); assert.equal(h.hasRefresh(), true);
-    await h.setAppState('background'); assert.equal(h.hasRefresh(), false);
-    await h.setAppState('active'); assert.equal(h.hasRefresh(), true);
+    await assertGestureBlocked(invalidContextReads);
+    await h.rerender({ eventCurrent: true });
+    assert.equal(h.hasRefresh(), true);
+    assert.equal(h.refreshEnabled(), true);
+    await h.setFocused(false);
+    await assertGestureBlocked(reads);
+    await h.setFocused(true);
+    assert.equal(h.hasRefresh(), true);
+    assert.equal(h.refreshEnabled(), true);
+    await h.setAppState('background');
+    await assertGestureBlocked(reads);
+    await h.setAppState('active');
+    assert.equal(h.hasRefresh(), true);
+    assert.equal(h.refreshEnabled(), true);
   } finally { await h.act(async () => h.unmount()); }
 });
 
@@ -831,7 +852,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica�
   assert.equal(h.isDisabled('Marcar ausência'), false);
   assert.equal(h.isDisabled('Remover da fila'), false);
   assert.equal(h.isDisabled('Desativar fila externa'), true);
-  assert.ok(h.hasText(summaryRestrictedMsg));
+  assert.equal(h.hasText(summaryRestrictedMsg), false);
   assert.ok(h.hasText('A confirmação de entrada está indisponível. Ainda é possível registrar ausência ou remover o participante chamado.'));
   assert.equal(h.hasText(legacyContradictoryMsg), false);
 
@@ -849,7 +870,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica�
   assert.equal(h.isDisabled('Confirmar entrada'), true);
   assert.equal(h.isDisabled('Marcar ausência'), true);
   assert.equal(h.isDisabled('Remover da fila'), true);
-  assert.ok(h.hasText(summaryRestrictedMsg));
+  assert.equal(h.hasText(summaryRestrictedMsg), false);
   assert.ok(h.hasText('As ações sobre a chamada externa estão indisponíveis no estado atual do evento.'));
   assert.equal(h.hasText(legacyContradictoryMsg), false);
 

@@ -129,40 +129,6 @@ export function EntryHeaderCard({ eventName, externalQueueEnabled = null }) {
   );
 }
 
-export function EntrySummaryCard({ externalQueueEnabled, waitingCount, hasPendingCall, canManage }) {
-  return (
-    <View style={styles.sectionBlock}>
-      <Text style={styles.sectionLabel}>RESUMO OPERACIONAL</Text>
-      <View style={styles.card}>
-        <View style={styles.metricsRow}>
-          <View style={styles.metricTile}>
-            <Text style={styles.metricValue}>{waitingCount}</Text>
-            <Text style={styles.metricCaption}>Aguardando na fila</Text>
-          </View>
-          <View style={styles.metricTile}>
-            <Text style={styles.metricValue}>{hasPendingCall ? '1 chamada' : 'Livre'}</Text>
-            <Text style={styles.metricCaption}>{externalQueueEnabled ? 'Fila externa ativa' : 'Fila externa inativa'}</Text>
-          </View>
-        </View>
-
-        <Text style={styles.summaryDescription}>
-          {externalQueueEnabled
-            ? 'Chame o próximo participante para conferir sua entrada presencial.'
-            : 'Novas participações entram diretamente no evento. Reativar não recoloca quem já foi liberado na fila.'}
-        </Text>
-
-        {!canManage && (
-          <View style={styles.inlineWarningBox}>
-            <Text style={styles.inlineWarningText}>
-              O ingresso de novos participantes e alterações da fila externa estão indisponíveis. As ações sobre chamadas pendentes dependem das permissões atuais.
-            </Text>
-          </View>
-        )}
-      </View>
-    </View>
-  );
-}
-
 export function EntryCurrentCallCard({
   pendingCall,
   canCall,
@@ -527,14 +493,6 @@ const styles = StyleSheet.create({
   sectionCount: { color: c.muted, fontSize: 14, lineHeight: 18, fontWeight: '600' },
   card: { ...live.card, marginTop: 0, gap: 10 },
   pendingCard: { ...live.card, marginTop: 0, gap: 12, backgroundColor: '#1B122C', borderWidth: 1.5, borderColor: c.border },
-  metricsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metricTile: { flexGrow: 1, flexBasis: 130, backgroundColor: '#1E152E', borderRadius: 12, padding: 12,
-    borderWidth: 1, borderColor: 'rgba(196, 118, 237, 0.28)', gap: 2 },
-  metricValue: { color: c.text, fontSize: 20, lineHeight: 26, fontWeight: '700' },
-  metricCaption: { color: c.muted, fontSize: 12, lineHeight: 16 },
-  summaryDescription: { color: c.muted, fontSize: 14, lineHeight: 20 },
-  inlineWarningBox: { backgroundColor: c.warningSurface, borderWidth: 1, borderColor: c.warning, borderRadius: 12, padding: 12 },
-  inlineWarningText: { color: '#FDE68A', fontSize: 13, lineHeight: 19 },
   emptyCallHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   emptyQueueBox: { gap: 4, paddingVertical: 4 },
   emptyTitle: { color: c.text, fontSize: 17, lineHeight: 23, fontWeight: '700' },

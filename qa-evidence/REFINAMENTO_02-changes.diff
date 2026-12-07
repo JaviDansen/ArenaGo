@@ -1,5 +1,5 @@
 diff --git a/app/components/ParticipationCard.js b/app/components/ParticipationCard.js
-index 7ac3913..b7830ed 100644
+index 7ac3913d30a00114a922855ff4b9885d44dff106..b7830ed07f409f30caaf97018ed27bdf2fe0b574 100644
 --- a/app/components/ParticipationCard.js
 +++ b/app/components/ParticipationCard.js
 @@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -58,7 +58,7 @@ index 7ac3913..b7830ed 100644
      color: colors.text.secondary,
 diff --git a/app/components/ui/ReadOnlyRating.js b/app/components/ui/ReadOnlyRating.js
 new file mode 100644
-index 0000000..9a70863
+index 0000000000000000000000000000000000000000..9a708637b9b391328f9e06b0776ddae419f31ac9
 --- /dev/null
 +++ b/app/components/ui/ReadOnlyRating.js
 @@ -0,0 +1,29 @@
@@ -92,22 +92,122 @@ index 0000000..9a70863
 +  filled: { color: colors.semantic.warning },
 +});
 diff --git a/app/screens/home/HomeScreen.js b/app/screens/home/HomeScreen.js
-index d074df0..6e63bb4 100644
+index d074df09fcbbe5ee414d5edda8c491aa463ff36b..3e2fb102a6abb759b14db411ab75a7fa5c8a2aa9 100644
 --- a/app/screens/home/HomeScreen.js
 +++ b/app/screens/home/HomeScreen.js
-@@ -4,9 +4,11 @@ import { useContext } from 'react';
+@@ -1,12 +1,14 @@
+ import participantColors from '../../theme/participantColors';
+ import { StatusBar } from 'expo-status-bar';
+-import { useContext } from 'react';
++import { useContext, useEffect, useState } from 'react';
  import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
  
  import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
 +import ReadOnlyRating, { participationRating } from '../../components/ui/ReadOnlyRating';
  import { AuthContext } from '../../context/AuthContext';
  import { colors, radii, spacing, typography } from '../../theme';
- import { describePendingEvaluation, describeRecentParticipation } from '../../utils/homeOverview';
+-import { describePendingEvaluation, describeRecentParticipation } from '../../utils/homeOverview';
++import { describeRecentParticipation } from '../../utils/homeOverview';
 +import { EVALUATION_SITUATIONS, getEvaluationSituation } from '../../utils/evaluation';
  
  const TUTORIAL_STEPS = [
    { icon: 'qr', title: 'Acesse o evento', text: 'Escaneie o QR Code ou digite o código.' },
-@@ -221,6 +223,17 @@ function OverviewSection({ overview, navigation }) {
+@@ -16,6 +18,10 @@ const TUTORIAL_STEPS = [
+ 
+ export default function HomeScreen({ navigation, returnState, overview, mode = 'ready', message, onRetry }) {
+   const auth = useContext(AuthContext);
++  const [retryingPending, setRetryingPending] = useState(false);
++  useEffect(() => {
++    if (overview?.pending?.status !== 'checking' && overview?.pending?.status !== 'error') setRetryingPending(false);
++  }, [overview?.pending?.status]);
+   const hasPendingQuestionnaire =
+     auth?.user != null && auth.user.hasCompletedQuestionnaire === false;
+   const rawName = typeof auth?.user?.name === 'string' ? auth.user.name.trim() : '';
+@@ -92,8 +98,21 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
+             />
+           </Card>
+ 
+-          <PendingEvaluationCard overview={overview} navigation={navigation} />
++
+           <OverviewSection overview={overview} navigation={navigation} />
++          {overview?.pending?.status === 'error' ? (
++            <View style={styles.pendingRecovery} testID="home-pending-evaluation-error" accessibilityRole="alert">
++              <Text style={styles.pendingText}>Não foi possível verificar suas avaliações pendentes.</Text>
++              <Button palette={participantColors} title="Tentar novamente" variant="secondary" size="sm"
++                onPress={() => { setRetryingPending(true); overview.retryPending(); }}
++                style={styles.pendingRetry} testID="home-pending-evaluation-retry" />
++            </View>
++          ) : overview?.pending?.status === 'checking' && retryingPending ? (
++            <View style={styles.pendingRecovery} testID="home-pending-evaluation-checking">
++              <ActivityIndicator size="small" color={participantColors.accent} />
++              <Text style={styles.pendingText}>Verificando avaliações pendentes...</Text>
++            </View>
++          ) : null}
+         </ScrollView>
+       )}
+     </AuthBackground>
+@@ -107,60 +126,6 @@ function Brand() {
+   );
+ }
+ 
+-function PendingEvaluationCard({ overview, navigation }) {
+-  if (!overview || overview.status === 'empty') return null;
+-  const pending = describePendingEvaluation(overview.pending, overview.recent);
+-  if (!pending) return null;
+-  const icon = (
+-    <View style={styles.pendingIcon}>
+-      <LineIcon name="star" color={participantColors.accent} size={22} />
+-    </View>
+-  );
+-  if (!pending.actionable) {
+-    // Verificação em andamento ou falha: nenhuma ação de avaliação sem confirmação do servidor.
+-    return (
+-      <View style={[styles.pendingCard, styles.pendingCardMuted]} testID={`home-pending-evaluation-${pending.kind}`}
+-        accessibilityRole={pending.kind === 'error' ? 'alert' : undefined}>
+-        {icon}
+-        <View style={styles.pendingDivider} />
+-        <View style={styles.flexText}>
+-          <Text style={styles.pendingTitle}>Avaliação pendente</Text>
+-          <Text style={styles.pendingText}>{pending.text}</Text>
+-          {pending.kind === 'checking' ? (
+-            <ActivityIndicator size="small" color={participantColors.accent} style={styles.pendingSpinner} />
+-          ) : (
+-            <Button palette={participantColors} title="Tentar novamente" variant="secondary" size="sm" onPress={overview.retryPending}
+-              style={styles.pendingRetry} testID="home-pending-evaluation-retry" />
+-          )}
+-        </View>
+-      </View>
+-    );
+-  }
+-  const open = pending.kind === 'single'
+-    ? () => navigation.navigate('RealEvaluation', {
+-      participationId: pending.item.participationId, historyItem: pending.item,
+-    })
+-    : () => navigation.navigate('Eventos');
+-  return (
+-    <Pressable
+-      onPress={open}
+-      style={({ pressed }) => [styles.pendingCard, pressed && styles.pressed]}
+-      accessibilityRole="button"
+-      accessibilityLabel={`Avaliação pendente. ${pending.text}`}
+-      accessibilityHint={pending.kind === 'single' ? 'Abre a avaliação desta participação' : 'Abre a aba Eventos'}
+-      testID="home-pending-evaluation-card"
+-    >
+-      {icon}
+-      <View style={styles.pendingDivider} />
+-      <View style={styles.flexText}>
+-        <Text style={styles.pendingTitle}>Avaliação pendente</Text>
+-        <Text style={styles.pendingText}>{pending.text}</Text>
+-      </View>
+-      <Text style={styles.chevron} importantForAccessibility="no">›</Text>
+-    </Pressable>
+-  );
+-}
+-
+ function OverviewSection({ overview, navigation }) {
+   if (!overview) return null;
+ 
+@@ -221,6 +186,17 @@ function OverviewSection({ overview, navigation }) {
  
    if (overview.status !== 'history') return null;
    const recent = describeRecentParticipation(overview.recent);
@@ -125,7 +225,7 @@ index d074df0..6e63bb4 100644
    return (
      <View testID="home-recent-section">
        <View style={styles.sectionHeader}>
-@@ -247,7 +260,8 @@ function OverviewSection({ overview, navigation }) {
+@@ -247,7 +223,8 @@ function OverviewSection({ overview, navigation }) {
          })}
          style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
          accessibilityRole="button"
@@ -135,7 +235,7 @@ index d074df0..6e63bb4 100644
          accessibilityHint="Abre os detalhes desta participação"
          testID="home-recent-event-card"
        >
-@@ -256,7 +270,8 @@ function OverviewSection({ overview, navigation }) {
+@@ -256,7 +233,8 @@ function OverviewSection({ overview, navigation }) {
            <Text style={styles.recentName} numberOfLines={2}>{recent.eventName}</Text>
            {recent.date ? <Text style={styles.recentDate} testID="home-recent-participation-date">{recent.date}</Text> : null}
            <View style={styles.recentBadge}>
@@ -145,7 +245,66 @@ index d074df0..6e63bb4 100644
            </View>
          </View>
          <Text style={styles.chevron} importantForAccessibility="no">›</Text>
-@@ -528,6 +543,9 @@ const styles = StyleSheet.create({
+@@ -349,55 +327,9 @@ const styles = StyleSheet.create({
+   pressed: {
+     opacity: 0.8,
+   },
+-  pendingCard: {
+-    flexDirection: 'row',
+-    alignItems: 'center',
+-    minHeight: 72,
+-    gap: spacing.md,
+-    padding: spacing.lg,
+-    marginBottom: spacing.xl,
+-    borderRadius: radii.lg,
+-    borderWidth: 1,
+-    borderColor: participantColors.primary,
+-    backgroundColor: participantColors.selected,
+-  },
+-  pendingCardMuted: {
+-    borderColor: colors.border.subtle,
+-    backgroundColor: colors.background.surface,
+-  },
+-  pendingIcon: {
+-    width: 44,
+-    height: 44,
+-    borderRadius: radii.md,
+-    alignItems: 'center',
+-    justifyContent: 'center',
+-    backgroundColor: participantColors.selected,
+-    borderWidth: 1,
+-    borderColor: participantColors.primary,
+-  },
+-  pendingDivider: {
+-    width: 1,
+-    alignSelf: 'stretch',
+-    backgroundColor: participantColors.primary,
+-    opacity: 0.5,
+-  },
+-  pendingSpinner: {
+-    alignSelf: 'flex-start',
+-    marginTop: spacing.sm,
+-  },
+-  pendingRetry: {
+-    alignSelf: 'flex-start',
+-    marginTop: spacing.sm,
+-  },
+-  pendingTitle: {
+-    ...typography.titleSmall,
+-    color: colors.text.primary,
+-  },
+-  pendingText: {
+-    ...typography.body,
+-    color: colors.text.secondary,
+-    marginTop: spacing.xxs,
+-  },
++  pendingRecovery: { marginTop: spacing.md, gap: spacing.sm },
++  pendingRetry: { alignSelf: 'flex-start' },
++  pendingText: { ...typography.body, color: colors.text.secondary },
+   flexText: {
+     flex: 1,
+     minWidth: 0,
+@@ -528,6 +460,9 @@ const styles = StyleSheet.create({
    },
    recentBadge: {
      flexDirection: 'row',
@@ -156,7 +315,7 @@ index d074df0..6e63bb4 100644
    },
  });
 diff --git a/app/screens/staff/StaffEntryControlRealScreen.js b/app/screens/staff/StaffEntryControlRealScreen.js
-index d286b16..b6ce33d 100644
+index d286b1635154ca6a0c2e976ebf54b54f82ce8336..3ab156536856b9985ae4eb19c46c2147007f9342 100644
 --- a/app/screens/staff/StaffEntryControlRealScreen.js
 +++ b/app/screens/staff/StaffEntryControlRealScreen.js
 @@ -1,6 +1,7 @@
@@ -167,7 +326,15 @@ index d286b16..b6ce33d 100644
  import { randomUUID } from 'expo-crypto';
  import { useAuth } from '../../context/AuthContext';
  import { createStaffEntryStore } from '../../services/staffEntryService';
-@@ -179,7 +180,7 @@ export default function StaffEntryControlRealScreen({
+@@ -13,7 +14,6 @@ import {
+   EntryHeaderCard,
+   EntryQueueListCard,
+   EntryQueueToggleCard,
+-  EntrySummaryCard,
+   getDisableAffectedCount,
+ } from './components/StaffEntrySections';
+ import {
+@@ -179,7 +179,7 @@ export default function StaffEntryControlRealScreen({
        dialogRef.current = null;
        store.setContext(null);
      };
@@ -176,7 +343,7 @@ index d286b16..b6ce33d 100644
  
    useEffect(() => {
      if (!accessDenied) return;
-@@ -271,6 +272,24 @@ export default function StaffEntryControlRealScreen({
+@@ -271,6 +271,24 @@ export default function StaffEntryControlRealScreen({
      unavailable: 'Não foi possível consultar a fila de entrada. Tente atualizar.',
    };
  
@@ -201,7 +368,7 @@ index d286b16..b6ce33d 100644
    if (accessDenied) {
      return (
        <View style={styles.content}>
-@@ -378,15 +397,6 @@ export default function StaffEntryControlRealScreen({
+@@ -378,15 +396,6 @@ export default function StaffEntryControlRealScreen({
      });
    };
  
@@ -217,7 +384,21 @@ index d286b16..b6ce33d 100644
    const noticeText = (!notice || snapshot.pending || snapshot.storageError)
      ? null
      : describeEntryNotice(notice);
-@@ -605,12 +615,12 @@ export default function StaffEntryControlRealScreen({
+@@ -560,13 +569,6 @@ export default function StaffEntryControlRealScreen({
+ 
+       {data && (
+         <>
+-          <EntrySummaryCard
+-            externalQueueEnabled={data.externalQueueEnabled}
+-            waitingCount={data.waitingCount}
+-            hasPendingCall={Boolean(data.pendingCall)}
+-            canManage={data.canManage}
+-          />
+-
+           <EntryCurrentCallCard
+             pendingCall={data.pendingCall}
+             canCall={data.canCall}
+@@ -605,12 +607,12 @@ export default function StaffEntryControlRealScreen({
  
        <StaffPollingStatusPill indicator={pollingIndicator} />
  
@@ -234,7 +415,7 @@ index d286b16..b6ce33d 100644
        <EntryConfirmModal
          visible={dialogVisible}
 diff --git a/app/screens/staff/StaffEventsNavigator.js b/app/screens/staff/StaffEventsNavigator.js
-index f50365b..136f264 100644
+index f50365bf27eb4f1c14c9dc23550a7d9708497565..136f26472387630ed3b10bfa0627863c7a0bdf57 100644
 --- a/app/screens/staff/StaffEventsNavigator.js
 +++ b/app/screens/staff/StaffEventsNavigator.js
 @@ -11,6 +11,8 @@ import StaffStationOperationalScreen from './StaffStationOperationalScreen';
@@ -330,7 +511,7 @@ index f50365b..136f264 100644
        )}
  
 diff --git a/app/screens/staff/StaffStationOperationalScreen.js b/app/screens/staff/StaffStationOperationalScreen.js
-index bc64385..929ce24 100644
+index bc643853b2fbae098c766d61be1185397410b395..929ce247ecadc527ce54a4c17dfa248fc55c43d9 100644
 --- a/app/screens/staff/StaffStationOperationalScreen.js
 +++ b/app/screens/staff/StaffStationOperationalScreen.js
 @@ -1,6 +1,8 @@
@@ -408,7 +589,7 @@ index bc64385..929ce24 100644
        <StationConfirmModal
          visible={hasModalOpen}
 diff --git a/app/screens/staff/components/StaffEntrySections.js b/app/screens/staff/components/StaffEntrySections.js
-index e7c4392..a76c405 100644
+index e7c4392b9e799198713958b83b74999e630bb23e..86fdd6882f118f33f95218f00ec667deb11010e2 100644
 --- a/app/screens/staff/components/StaffEntrySections.js
 +++ b/app/screens/staff/components/StaffEntrySections.js
 @@ -2,6 +2,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
@@ -435,15 +616,49 @@ index e7c4392..a76c405 100644
      </Pressable>
    );
  }
-@@ -124,7 +125,6 @@ export function EntryHeaderCard({ eventName, externalQueueEnabled = null }) {
+@@ -124,41 +125,6 @@ export function EntryHeaderCard({ eventName, externalQueueEnabled = null }) {
            <Text style={styles.eventName}>{eventName}</Text>
          </View>
        ) : null}
 -      <Text style={styles.headerSubtitle}>Fila de acesso ao evento</Text>
+-    </View>
+-  );
+-}
+-
+-export function EntrySummaryCard({ externalQueueEnabled, waitingCount, hasPendingCall, canManage }) {
+-  return (
+-    <View style={styles.sectionBlock}>
+-      <Text style={styles.sectionLabel}>RESUMO OPERACIONAL</Text>
+-      <View style={styles.card}>
+-        <View style={styles.metricsRow}>
+-          <View style={styles.metricTile}>
+-            <Text style={styles.metricValue}>{waitingCount}</Text>
+-            <Text style={styles.metricCaption}>Aguardando na fila</Text>
+-          </View>
+-          <View style={styles.metricTile}>
+-            <Text style={styles.metricValue}>{hasPendingCall ? '1 chamada' : 'Livre'}</Text>
+-            <Text style={styles.metricCaption}>{externalQueueEnabled ? 'Fila externa ativa' : 'Fila externa inativa'}</Text>
+-          </View>
+-        </View>
+-
+-        <Text style={styles.summaryDescription}>
+-          {externalQueueEnabled
+-            ? 'Chame o próximo participante para conferir sua entrada presencial.'
+-            : 'Novas participações entram diretamente no evento. Reativar não recoloca quem já foi liberado na fila.'}
+-        </Text>
+-
+-        {!canManage && (
+-          <View style={styles.inlineWarningBox}>
+-            <Text style={styles.inlineWarningText}>
+-              O ingresso de novos participantes e alterações da fila externa estão indisponíveis. As ações sobre chamadas pendentes dependem das permissões atuais.
+-            </Text>
+-          </View>
+-        )}
+-      </View>
      </View>
    );
  }
-@@ -336,12 +336,6 @@ export function EntryQueueListCard({ waiting, waitingCount, externalQueueEnabled
+@@ -336,12 +302,6 @@ export function EntryQueueListCard({ waiting, waitingCount, externalQueueEnabled
            </View>
          )}
  
@@ -456,7 +671,7 @@ index e7c4392..a76c405 100644
        </View>
      </View>
    );
-@@ -365,7 +359,6 @@ function describeObservedDisableImpact(waitingCount, hasPendingCall) {
+@@ -365,7 +325,6 @@ function describeObservedDisableImpact(waitingCount, hasPendingCall) {
  export function EntryQueueToggleCard({
    externalQueueEnabled,
    waitingCount,
@@ -464,7 +679,7 @@ index e7c4392..a76c405 100644
    canManage,
    disabled,
    onDisableQueue,
-@@ -380,7 +373,7 @@ export function EntryQueueToggleCard({
+@@ -380,7 +339,7 @@ export function EntryQueueToggleCard({
          </Text>
          <Text style={styles.emptySubtitle}>
            {externalQueueEnabled
@@ -473,8 +688,23 @@ index e7c4392..a76c405 100644
              : 'Ao reativar, apenas novas participações passarão a aguardar chamada externa.'}
          </Text>
          <EntryActionButton
+@@ -534,14 +493,6 @@ const styles = StyleSheet.create({
+   sectionCount: { color: c.muted, fontSize: 14, lineHeight: 18, fontWeight: '600' },
+   card: { ...live.card, marginTop: 0, gap: 10 },
+   pendingCard: { ...live.card, marginTop: 0, gap: 12, backgroundColor: '#1B122C', borderWidth: 1.5, borderColor: c.border },
+-  metricsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+-  metricTile: { flexGrow: 1, flexBasis: 130, backgroundColor: '#1E152E', borderRadius: 12, padding: 12,
+-    borderWidth: 1, borderColor: 'rgba(196, 118, 237, 0.28)', gap: 2 },
+-  metricValue: { color: c.text, fontSize: 20, lineHeight: 26, fontWeight: '700' },
+-  metricCaption: { color: c.muted, fontSize: 12, lineHeight: 16 },
+-  summaryDescription: { color: c.muted, fontSize: 14, lineHeight: 20 },
+-  inlineWarningBox: { backgroundColor: c.warningSurface, borderWidth: 1, borderColor: c.warning, borderRadius: 12, padding: 12 },
+-  inlineWarningText: { color: '#FDE68A', fontSize: 13, lineHeight: 19 },
+   emptyCallHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+   emptyQueueBox: { gap: 4, paddingVertical: 4 },
+   emptyTitle: { color: c.text, fontSize: 17, lineHeight: 23, fontWeight: '700' },
 diff --git a/app/screens/staff/components/StaffLiveScreen.js b/app/screens/staff/components/StaffLiveScreen.js
-index 06719af..3897dca 100644
+index 06719af4b6ededeac41e51c0441dfd4a8401804e..21d4b16dd9a0a2341043b6ad6cab6f06c90c2a0a 100644
 --- a/app/screens/staff/components/StaffLiveScreen.js
 +++ b/app/screens/staff/components/StaffLiveScreen.js
 @@ -1,10 +1,55 @@
@@ -542,8 +772,8 @@ index 06719af..3897dca 100644
 -      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
 +      <StaffRefreshContext.Provider value={register}>
 +      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" alwaysBounceVertical
-+        refreshControl={available ? <RefreshControl refreshing={refreshing} onRefresh={refresh}
-+          tintColor={c.accent} colors={[c.accent]} /> : undefined}
++        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} enabled={available}
++          tintColor={c.accent} colors={[c.accent]} />}
 +        contentContainerStyle={styles.content}>
          {children}
        </ScrollView>
@@ -561,7 +791,7 @@ index 06719af..3897dca 100644
  });
 diff --git a/app/screens/staff/components/StaffRefreshContext.js b/app/screens/staff/components/StaffRefreshContext.js
 new file mode 100644
-index 0000000..619f80a
+index 0000000000000000000000000000000000000000..619f80ae1016d24dbba5c71a0c79691344834569
 --- /dev/null
 +++ b/app/screens/staff/components/StaffRefreshContext.js
 @@ -0,0 +1,16 @@
@@ -582,7 +812,7 @@ index 0000000..619f80a
 +  }, [register, scope]);
 +}
 diff --git a/app/screens/staff/components/StaffStationSections.js b/app/screens/staff/components/StaffStationSections.js
-index c540e6c..9efde55 100644
+index c540e6ca80d21655a0a003c3c08b2513c80646c3..9efde559e098640b02993f1b75f5081ba597d90e 100644
 --- a/app/screens/staff/components/StaffStationSections.js
 +++ b/app/screens/staff/components/StaffStationSections.js
 @@ -1,5 +1,6 @@
@@ -610,7 +840,7 @@ index c540e6c..9efde55 100644
  }
 diff --git a/app/screens/staff/components/staffDisabledButton.js b/app/screens/staff/components/staffDisabledButton.js
 new file mode 100644
-index 0000000..281ea7f
+index 0000000000000000000000000000000000000000..281ea7fe4f32232b4750c55e01db76d044cbde85
 --- /dev/null
 +++ b/app/screens/staff/components/staffDisabledButton.js
 @@ -0,0 +1,7 @@
@@ -622,7 +852,7 @@ index 0000000..281ea7f
 +  text: { color: liveColors.muted },
 +});
 diff --git a/app/tests/helpers/questionnaireHarness.cjs b/app/tests/helpers/questionnaireHarness.cjs
-index bc463f6..0964c5f 100644
+index bc463f6c0bfde3d60b7e38181011f3746ce0db63..0964c5f92b0ddcf08b3a46c0968d2713bb282d56 100644
 --- a/app/tests/helpers/questionnaireHarness.cjs
 +++ b/app/tests/helpers/questionnaireHarness.cjs
 @@ -6,6 +6,7 @@ const babel = require('@babel/core');
@@ -668,7 +898,7 @@ index bc463f6..0964c5f 100644
      if (participantComponent) {
 diff --git a/app/tests/helpers/staffLiveHarness.cjs b/app/tests/helpers/staffLiveHarness.cjs
 new file mode 100644
-index 0000000..9a73f56
+index 0000000000000000000000000000000000000000..9a73f561e507732eff0b9eeefd8303fae4a79e4b
 --- /dev/null
 +++ b/app/tests/helpers/staffLiveHarness.cjs
 @@ -0,0 +1,15 @@
@@ -688,7 +918,7 @@ index 0000000..9a73f56
 +
 +module.exports = { loadStaffLiveScreen };
 diff --git a/app/tests/participante01Home.test.cjs b/app/tests/participante01Home.test.cjs
-index 1b5aa5d..4a59cbe 100644
+index 1b5aa5d701ecb4d3259e398e90bf5ba7f996b1ee..6f9c4ab872276af158009cfa5a5f920365d884ad 100644
 --- a/app/tests/participante01Home.test.cjs
 +++ b/app/tests/participante01Home.test.cjs
 @@ -43,6 +43,23 @@ function renderHome(overview, user = { id: ids.userA, name: 'Maria Souza', hasCo
@@ -715,9 +945,87 @@ index 1b5aa5d..4a59cbe 100644
  // ---------------------------------------------------------------- horários
  
  test('P01-22: horários do evento usam o fuso IANA informado, não o do aparelho', () => {
+@@ -233,26 +250,18 @@ test('P01-02/03/07/08: com histórico mostra o evento recente, abre a participa
+   ]);
+ });
+ 
+-test('P01-04: avaliação pendente abre a avaliação da participação pendente, não a mais recente', () => {
++test('R5: avaliações anteriores e múltiplas seguem acessíveis pelo histórico', () => {
+   const recent = historyItem();
+   const pendingItem = historyItem({ participationId: ids.older, event: { id: ids.event, name: 'Copa Indie' } });
+-  const { h, text, byTestId } = renderHome({
+-    status: 'history', recent, pending: { status: 'single', item: pendingItem, count: 1 }, retry() {},
+-  });
+-  assert.match(text(), /Avaliação pendente/);
+-  assert.match(text(), /Copa Indie/);
+-  byTestId('home-pending-evaluation-card').props.onPress();
+-  same(h.navigationCalls.map(({ name, params }) => ({ name, params })), [
+-    { name: 'RealEvaluation', params: { participationId: ids.older, historyItem: pendingItem } },
+-  ]);
+-
+-  const sameRecent = renderHome({ status: 'history', recent, pending: { status: 'single', item: recent, count: 1 }, retry() {} });
+-  assert.match(sameRecent.text(), /no último evento/);
+-  const many = renderHome({ status: 'history', recent, pending: { status: 'multiple', count: 3 }, retry() {} });
+-  many.byTestId('home-pending-evaluation-card').props.onPress();
+-  same(many.h.navigationCalls.map(call => call.name), ['Eventos']);
++  for (const pending of [{ status: 'single', item: pendingItem, count: 1 }, { status: 'multiple', count: 3 }]) {
++    const view = renderHome({ status: 'history', recent, pending, retry() {} });
++    assert.ok(!view.byTestId('home-pending-evaluation-card'));
++    assert.ok(!view.byTestId('home-pending-evaluation-error'));
++    view.byTestId('home-see-all-events').props.onPress();
++    same(view.h.navigationCalls.map(call => call.name), ['Eventos']);
++    view.h.unmount();
++  }
+ });
+-
+ test('P01-23: saudação usa só o primeiro nome, limita linhas e tem fallback', () => {
+   const long = renderHome({ status: 'empty', retry() {} },
+     { id: ids.userA, name: '  Bartolomeuzinhoextremamentecomprido de Souza  ', hasCompletedQuestionnaire: true });
+@@ -410,16 +419,23 @@ test('R01-13: falha na avaliação mantém o histórico, não abre avaliação e
+   assert.ok(byTestId('home-recent-section'), 'histórico preservado');
+   assert.ok(byTestId('home-pending-evaluation-error'));
+   assert.ok(!byTestId('home-pending-evaluation-card'), 'sem ação de avaliação sem confirmação');
+-  assert.match(text(), /Não foi possível verificar sua avaliação pendente/);
++  assert.match(text(), /Não foi possível verificar suas avaliações pendentes/);
+   byTestId('home-pending-evaluation-retry').props.onPress();
+   assert.equal(retries, 1);
+   assert.equal(h.navigationCalls.length, 0);
++  h.setProps({ overview: { status: 'history', recent: historyItem(), pending: { status: 'checking' }, retry() {}, retryPending() {} } });
++  assert.ok(byTestId('home-pending-evaluation-checking'));
++  assert.ok(!byTestId('home-pending-evaluation-retry'));
++  assert.equal(h.navigationCalls.length, 0);
++  h.setProps({ overview: { status: 'history', recent: historyItem(), pending: { status: 'single', item: historyItem(), count: 1 }, retry() {}, retryPending() {} } });
++  assert.ok(!byTestId('home-pending-evaluation-checking'));
++  assert.ok(!byTestId('home-pending-evaluation-error'));
+ });
+ 
+ test('R01-16: verificação em andamento não oferece CTA; histórico em atualização segue visível', () => {
+   const { h, byTestId } = renderHome({ status: 'history', recent: historyItem(), refreshing: true,
+     pending: { status: 'checking', item: null, count: 1 }, retry() {}, retryPending() {} });
+-  assert.ok(byTestId('home-pending-evaluation-checking'));
++  assert.ok(!byTestId('home-pending-evaluation-checking'), 'verificação inicial não cria bloco permanente');
+   assert.ok(!byTestId('home-pending-evaluation-card'));
+   assert.ok(byTestId('home-recent-refreshing'));
+   assert.ok(byTestId('home-recent-event-card'));
+@@ -437,12 +453,12 @@ test('R01: Evento recente mostra a data da participação entre nome e status, s
+   const cardTexts = nodes(recentCard).filter(node => node.type === 'Text').map(textOf);
+   const cardText = cardTexts.join(' ');
+   assert.match(cardText, /Arena Games Festival/);
+-  assert.match(cardText, /ENCERRADA/);
++  assert.match(cardText, /AVALIAÇÃO PENDENTE/);
+   assert.equal(textOf(withHistory.byTestId('home-recent-participation-date')), '08/11/2026');
+   assert.ok(cardTexts.indexOf('Arena Games Festival') < cardTexts.indexOf('08/11/2026'));
+-  assert.ok(cardTexts.indexOf('08/11/2026') < cardTexts.indexOf('ENCERRADA'));
++  assert.ok(cardTexts.indexOf('08/11/2026') < cardTexts.indexOf('AVALIAÇÃO PENDENTE'));
+   assert.doesNotMatch(cardText, /Sua entrada na Arena|Seu ingresso|\d{2}:\d{2}/);
+-  assert.equal(recentCard.props.accessibilityLabel, 'Arena Games Festival, 08/11/2026, Encerrada');
++  assert.equal(recentCard.props.accessibilityLabel, 'Arena Games Festival, 08/11/2026, Avaliação pendente');
+   assert.ok(!nodes(recentCard).some(node => node.props?.iconName === 'calendar'
+     || (typeof node.type === 'function' && node.type.name === 'LineIcon' && node.props.name === 'calendar')));
+   assert.equal(withHistory.byTestId('home-recent-participation-time'), undefined);
 diff --git a/app/tests/refinamento02Rating.test.cjs b/app/tests/refinamento02Rating.test.cjs
 new file mode 100644
-index 0000000..761397a
+index 0000000000000000000000000000000000000000..761397a934735913a1848c9ba98a835c47ed2576
 --- /dev/null
 +++ b/app/tests/refinamento02Rating.test.cjs
 @@ -0,0 +1,112 @@
@@ -835,10 +1143,10 @@ index 0000000..761397a
 +});
 diff --git a/app/tests/refinamento02StaffRefresh.test.cjs b/app/tests/refinamento02StaffRefresh.test.cjs
 new file mode 100644
-index 0000000..6d89c28
+index 0000000000000000000000000000000000000000..9852d9ee322fffd5b8d232484871c130911f0265
 --- /dev/null
 +++ b/app/tests/refinamento02StaffRefresh.test.cjs
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,189 @@
 +const assert = require('node:assert/strict');
 +const path = require('node:path');
 +const test = require('node:test');
@@ -894,7 +1202,11 @@ index 0000000..6d89c28
 +  h.work(() => old.promise); await h.mount();
 +  try {
 +    await h.act(async () => { first = h.control().props.onRefresh(); });
-+    await h.update(null); assert.equal(h.control(), undefined);
++    await h.update(null);
++    assert.equal(h.control().props.enabled, false);
++    assert.equal(h.control().props.refreshing, false);
++    await h.act(async () => { assert.equal(await h.control().props.onRefresh(), false); });
++    assert.equal(h.reads(), 1, 'sem escopo, controle presente recusa o gesto');
 +    h.work(() => next.promise); await h.update('user-B:station-B');
 +    await h.act(async () => { second = h.control().props.onRefresh(); });
 +    await h.act(async () => { old.resolve(); await first; });
@@ -925,8 +1237,108 @@ index 0000000..6d89c28
 +    assert.equal(h.control().props.refreshing, false);
 +  } finally { await h.act(async () => { gate.resolve(); await operation; }); h.dispose(); }
 +});
++
++// R4: follows RN 0.88.1 ScrollView.js 1927–1964. Android adds a parent;
++// iOS keeps NativeScrollView and inserts the control before its content.
++// A host-string ScrollView alone cannot exercise descendant reconciliation.
++for (const platform of ['android', 'ios']) test(`REF02 R4 ${platform}: registro descendente preserva montagem, store e estado`, { skip }, async () => {
++  const { React, Renderer, jsx } = deps;
++  const { loadModule } = require('./helpers/questionnaireHarness.cjs');
++  const { useStaffPullToRefresh } = loadModule('screens/staff/components/StaffLiveScreen.js', name => {
++    if (name === 'react') return React;
++    if (name === 'react/jsx-runtime') return jsx;
++    throw new Error(`Dependência inesperada: ${name}`);
++  }, [], "export { useStaffPullToRefresh } from './StaffRefreshContext';").exports;
++  const observations = [], counts = { mounts: 0, unmounts: 0, stores: 0, initialReads: 0, renders: 0, refreshReads: 0 };
++  function ScrollView({ refreshControl, children }) {
++    observations.push(refreshControl?.props.enabled ?? null);
++    const content = React.createElement('NativeScrollContentView', null, children);
++    if (refreshControl != null) {
++      if (platform === 'android') return React.cloneElement(refreshControl, {},
++        React.createElement('NativeScrollView', null, content));
++      return React.createElement('NativeScrollView', null, refreshControl, content);
++    }
++    return React.createElement('NativeScrollView', null, content);
++  }
++  const native = { StyleSheet: { create: value => value }, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView };
++  const Shell = loadStaffLiveScreen(React, jsx, native, { AdminIcon: 'Icon', liveColors: { background: '#090412', accent: '#b960f5', text: '#fff' } });
++  let pane, tree, focused = true, section = 'panel', identity = 'A', busy = false;
++  let work = async () => {}, oldOperation, nextOperation;
++  const old = deferred(), next = deferred();
++  function Panel() {
++    if (++counts.renders > 80) throw new Error('R4 safety cap: repeated descendant renders');
++    const store = React.useRef(null);
++    if (!store.current) { counts.stores++; store.current = {}; }
++    const [context, setContext] = React.useState(null);
++    const [marker, setMarker] = React.useState(0);
++    React.useEffect(() => {
++      counts.mounts++;
++      // Same lifecycle as the dashboard: initially no context, then install it
++      // and initiate the three initial reads. No refresh props on the shell.
++      counts.initialReads += 3;
++      setContext('ready');
++      return () => { counts.unmounts++; };
++    }, []);
++    useStaffPullToRefresh(() => { counts.refreshReads++; return work(); },
++      focused && section === 'panel' && context ? identity : null, () => !busy);
++    pane = { store: store.current, marker, setMarker };
++    return React.createElement('Text', null, `marker:${marker}`);
++  }
++  const element = () => React.createElement(Shell, { actionLabel: 'Voltar', onAction() {} }, React.createElement(Panel));
++  const control = () => tree.root.findByType(ScrollView).props.refreshControl;
++  const update = async () => { await Renderer.act(async () => { tree.update(element()); }); };
++  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
++  try {
++    await Renderer.act(async () => { tree = Renderer.create(element()); });
++    assert.equal(observations[0], false, 'controle existe antes da instalação do contexto');
++    assert.equal(control().props.enabled, true);
++    const firstStore = pane.store;
++    await Renderer.act(async () => { pane.setMarker(7); });
++    assert.equal(pane.marker, 7);
++    section = 'entry'; await update();
++    assert.equal(control().props.enabled, false);
++    await Renderer.act(async () => { assert.equal(await control().props.onRefresh(), false); });
++    section = 'panel'; focused = false; await update();
++    assert.equal(control().props.enabled, false);
++    await Renderer.act(async () => { assert.equal(await control().props.onRefresh(), false); });
++    focused = true; await update();
++    const captured = control().props.onRefresh;
++    busy = true; await update();
++    await Renderer.act(async () => { assert.equal(await captured(), false); });
++    assert.equal(counts.refreshReads, 0, 'POST crítico não aceita leitura nem gesto capturado');
++    busy = false; work = () => old.promise; await update();
++    await Renderer.act(async () => { oldOperation = control().props.onRefresh(); });
++    assert.equal(control().props.refreshing, true);
++    await Renderer.act(async () => { assert.equal(await control().props.onRefresh(), false); });
++    assert.equal(counts.refreshReads, 1);
++    identity = 'B'; work = () => next.promise; await update();
++    assert.equal(control().props.refreshing, false);
++    await Renderer.act(async () => { nextOperation = control().props.onRefresh(); });
++    await Renderer.act(async () => { old.resolve(); await oldOperation; });
++    assert.equal(control().props.refreshing, true, 'resposta antiga não encerra o indicador atual');
++    await Renderer.act(async () => { next.reject(new Error('network')); await nextOperation; });
++    assert.equal(control().props.refreshing, false);
++    work = async () => {}; await update();
++    await Renderer.act(async () => { assert.equal(await control().props.onRefresh(), true); });
++    assert.equal(control().props.refreshing, false);
++    assert.equal(counts.refreshReads, 3, 'duas tentativas isoladas e uma recuperação; nenhum gesto duplicado');
++    assert.equal(pane.store, firstStore);
++    assert.equal(pane.marker, 7);
++    assert.equal(counts.mounts, 1);
++    assert.equal(counts.unmounts, 0);
++    assert.equal(counts.stores, 1);
++    assert.equal(counts.initialReads, 3);
++    assert.ok(observations.includes(false) && observations.includes(true));
++    assert.equal(observations.includes(null), false, 'controle nunca é removido fisicamente');
++  } finally {
++    await Renderer.act(async () => { old.resolve(); next.resolve(); await oldOperation; await nextOperation; });
++    if (tree) await Renderer.act(async () => { tree.unmount(); });
++  }
++  assert.equal(counts.unmounts, 1, 'único cleanup é o encerramento da árvore');
++});
+\ No newline at end of file
 diff --git a/app/tests/roleRoutingIntegration.test.cjs b/app/tests/roleRoutingIntegration.test.cjs
-index 785fdb4..83c0001 100644
+index 785fdb4c5b4a148ecc99fed9ebdde1433d461176..83c0001db9b82c3e0badfad97d9e8c5890c072b9 100644
 --- a/app/tests/roleRoutingIntegration.test.cjs
 +++ b/app/tests/roleRoutingIntegration.test.cjs
 @@ -325,6 +325,23 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
@@ -1274,7 +1686,7 @@ index 785fdb4..83c0001 100644
      await app.press('Selecionar estação Cabine A da experiência Arena VR');
      assert.ok(app.hasQueueRow(1, 'Diego Costa'));
 diff --git a/app/tests/staffBackground.test.cjs b/app/tests/staffBackground.test.cjs
-index 09e0c1b..8e6afbf 100644
+index 09e0c1b78ac6f9b2b6d2cb7a394dfc4f77a42fca..8e6afbffacc6321372eaeeb007c55de6f8ffec9a 100644
 --- a/app/tests/staffBackground.test.cjs
 +++ b/app/tests/staffBackground.test.cjs
 @@ -20,7 +20,7 @@ test('each native Staff route renders the operational background inside its scre
@@ -1287,7 +1699,7 @@ index 09e0c1b..8e6afbf 100644
    assert.match(shellSource, /safe:\s*\{\s*flex: 1, backgroundColor: c\.background/);
    assert.match(navigatorSource, /<Stack\.Navigator screenOptions=\{\{ headerShown: false, contentStyle: styles\.stackContent \}\}>/);
 diff --git a/app/tests/staffEntryControlScreen.test.cjs b/app/tests/staffEntryControlScreen.test.cjs
-index cf42d46..f6dda2d 100644
+index cf42d46309421851a5ec59373798d0a6ddb9fa5a..f95d55c1f334569c6825f80eb40ff2bf6e648232 100644
 --- a/app/tests/staffEntryControlScreen.test.cjs
 +++ b/app/tests/staffEntryControlScreen.test.cjs
 @@ -77,6 +77,23 @@ const pureEntrySections = (() => {
@@ -1350,12 +1762,17 @@ index cf42d46..f6dda2d 100644
    );
  
    let tree = null;
-@@ -355,6 +373,20 @@ function createEntryScreenHarness({
+@@ -355,6 +373,25 @@ function createEntryScreenHarness({
        : String(value ?? ''));
  
    return {
 +    hasRefresh() {
 +      return tree.root.findAllByType('ScrollView').some(node => Boolean(node.props.refreshControl));
++    },
++    refreshEnabled() {
++      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
++      assert.equal(controls.length, 1, 'RefreshControl estrutural esperado');
++      return controls[0].props.enabled;
 +    },
 +    refreshHandler() {
 +      const controls = tree.root.findAllByType('ScrollView').map(node => node.props.refreshControl).filter(Boolean);
@@ -1371,7 +1788,7 @@ index cf42d46..f6dda2d 100644
      secureValues,
      getDeleteCalls: () => deleteCalls,
      getPolling: () => pollingRegistration,
-@@ -510,7 +542,7 @@ for (const [phase, afterWrite] of [['reserved', false], ['reserved', true], ['di
+@@ -510,7 +547,7 @@ for (const [phase, afterWrite] of [['reserved', false], ['reserved', true], ['di
        if (expectedPending) assert.equal(JSON.parse(h.secureValues.get(key)).phase, afterWrite ? phase : 'reserved');
        else assert.equal(h.secureValues.has(key), false);
        await h.act(async () => { await h.getPolling().read(); });
@@ -1380,7 +1797,17 @@ index cf42d46..f6dda2d 100644
        assert.ok(h.hasText('A tentativa anterior não pôde ser concluída com segurança.'));
        await h.rerender({ auth: { isAuthenticated: true, user: { id: USER_1, roles: ['staff'] },
          sessionId: '10000000-0000-4000-8000-000000000002', isIdentityVerified: () => true,
-@@ -554,13 +586,83 @@ test('STAFF-03 tela Controle de Entrada: fila vazia, fila inativa, resumo e poll
+@@ -533,6 +570,9 @@ test('STAFF-03 tela Controle de Entrada: fila vazia, fila inativa, resumo e poll
+ 
+   await h.mount();
+   assert.ok(h.hasExactText('Controle de Entrada'));
++  assert.equal(h.hasText('RESUMO OPERACIONAL'), false);
++  assert.equal(h.hasText('Aguardando na fila'), false);
++  assert.ok(h.hasExactText('0 aguardando'));
+   assert.ok(h.hasExactText('Arena Oficial UNDB'));
+   assert.ok(h.hasExactText('FILA ATIVA'));
+   assert.ok(h.hasText('Ninguém está aguardando na fila de entrada.'));
+@@ -554,13 +594,96 @@ test('STAFF-03 tela Controle de Entrada: fila vazia, fila inativa, resumo e poll
  
    // Fila inativa -> FILA INATIVA e Reativar habilitado
    serverState = buildState({ enabled: false, waiting: [] });
@@ -1401,32 +1828,45 @@ index cf42d46..f6dda2d 100644
 +  try {
 +    await h.mount();
 +    assert.equal(h.hasRefresh(), true);
++    assert.equal(h.refreshEnabled(), true);
 +    const captured = h.refreshHandler();
++    const assertGestureBlocked = async (expectedReads) => {
++      assert.equal(h.hasRefresh(), true, 'RefreshControl permanece montado para manter a hierarquia');
++      assert.equal(h.refreshEnabled(), false, 'indisponibilidade desabilita o gesto');
++      assert.equal(h.isRefreshing(), false, 'indicador não inicia sem contexto válido');
++      await h.act(async () => { assert.equal(await captured(), false); });
++      assert.equal(h.isRefreshing(), false, 'gesto recusado não inicia o indicador');
++      assert.equal(reads, expectedReads, 'gesto recusado não dispara consulta');
++    };
 +    await h.rerender({ accessDenied: true });
 +    const before = reads;
-+    assert.equal(h.hasRefresh(), false);
-+    await h.act(async () => { assert.equal(await captured(), false); });
-+    assert.equal(reads, before);
++    await assertGestureBlocked(before);
 +    await h.rerender({ accessDenied: false });
 +    assert.equal(h.hasRefresh(), true, 'mesma identidade recupera contexto após acesso restaurado');
++    assert.equal(h.refreshEnabled(), true);
 +    assert.ok(reads > before);
 +    await h.rerender({ auth: { ...auth, isAuthenticated: false } });
 +    const signedOutReads = reads;
-+    assert.equal(h.hasRefresh(), false);
-+    await h.act(async () => { assert.equal(await captured(), false); });
-+    assert.equal(reads, signedOutReads);
++    await assertGestureBlocked(signedOutReads);
 +    await h.rerender({ auth });
 +    assert.equal(h.hasRefresh(), true);
++    assert.equal(h.refreshEnabled(), true);
 +    await h.rerender({ eventCurrent: false });
 +    const invalidContextReads = reads;
-+    assert.equal(h.hasRefresh(), false);
-+    await h.act(async () => { assert.equal(await captured(), false); });
-+    assert.equal(reads, invalidContextReads);
-+    await h.rerender({ eventCurrent: true }); assert.equal(h.hasRefresh(), true);
-+    await h.setFocused(false); assert.equal(h.hasRefresh(), false);
-+    await h.setFocused(true); assert.equal(h.hasRefresh(), true);
-+    await h.setAppState('background'); assert.equal(h.hasRefresh(), false);
-+    await h.setAppState('active'); assert.equal(h.hasRefresh(), true);
++    await assertGestureBlocked(invalidContextReads);
++    await h.rerender({ eventCurrent: true });
++    assert.equal(h.hasRefresh(), true);
++    assert.equal(h.refreshEnabled(), true);
++    await h.setFocused(false);
++    await assertGestureBlocked(reads);
++    await h.setFocused(true);
++    assert.equal(h.hasRefresh(), true);
++    assert.equal(h.refreshEnabled(), true);
++    await h.setAppState('background');
++    await assertGestureBlocked(reads);
++    await h.setAppState('active');
++    assert.equal(h.hasRefresh(), true);
++    assert.equal(h.refreshEnabled(), true);
 +  } finally { await h.act(async () => h.unmount()); }
 +});
 +
@@ -1465,7 +1905,7 @@ index cf42d46..f6dda2d 100644
  test('HOMOL-05 permanente: tela repete somente registro local e libera ações após reconhecimento', { skip }, async () => {
    let failed = false, posts = 0, pendingCall = null;
    const h = createEntryScreenHarness({
-@@ -724,7 +826,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
+@@ -724,12 +847,12 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
  
    // 2. Janela residual: resumo e card da chamada comunicam restrição sem contradição
    mode = 'residual';
@@ -1474,7 +1914,13 @@ index cf42d46..f6dda2d 100644
    assert.equal(h.isDisabled('Confirmar entrada'), true);
    assert.equal(h.isDisabled('Marcar ausência'), false);
    assert.equal(h.isDisabled('Remover da fila'), false);
-@@ -743,7 +845,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
+   assert.equal(h.isDisabled('Desativar fila externa'), true);
+-  assert.ok(h.hasText(summaryRestrictedMsg));
++  assert.equal(h.hasText(summaryRestrictedMsg), false);
+   assert.ok(h.hasText('A confirmação de entrada está indisponível. Ainda é possível registrar ausência ou remover o participante chamado.'));
+   assert.equal(h.hasText(legacyContradictoryMsg), false);
+ 
+@@ -743,17 +866,17 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
  
    // 4. Todas as ações bloqueadas pelo servidor: resumo e card refletem bloqueio integral
    mode = 'all_blocked';
@@ -1483,7 +1929,10 @@ index cf42d46..f6dda2d 100644
    assert.equal(h.isDisabled('Confirmar entrada'), true);
    assert.equal(h.isDisabled('Marcar ausência'), true);
    assert.equal(h.isDisabled('Remover da fila'), true);
-@@ -753,7 +855,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
+-  assert.ok(h.hasText(summaryRestrictedMsg));
++  assert.equal(h.hasText(summaryRestrictedMsg), false);
+   assert.ok(h.hasText('As ações sobre a chamada externa estão indisponíveis no estado atual do evento.'));
+   assert.equal(h.hasText(legacyContradictoryMsg), false);
  
    // 5. Fila inativa com gestão permitida: sem aviso indevido de !canManage
    mode = 'inactive';
@@ -1492,7 +1941,7 @@ index cf42d46..f6dda2d 100644
    assert.ok(h.hasExactText('FILA INATIVA'));
    assert.equal(h.hasText(summaryRestrictedMsg), false);
    assert.equal(h.isDisabled('Chamar próximo'), true);
-@@ -761,7 +863,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
+@@ -761,7 +884,7 @@ test('STAFF03-AUD-05 + STAFF03-AUD-08 tela Controle de Entrada mantém comunica
  
    // 6. Indisponibilidade operacional
    mode = 'unavailable';
@@ -1501,7 +1950,7 @@ index cf42d46..f6dda2d 100644
    assert.ok(h.hasText('Não foi possível consultar a fila de entrada. Tente atualizar.'));
    h.unmount();
  });
-@@ -823,8 +925,11 @@ test('STAFF03-AUD-03 card D06 e modal de desativação refletem affectedCount ob
+@@ -823,8 +946,11 @@ test('STAFF03-AUD-03 card D06 e modal de desativação refletem affectedCount ob
        },
      });
      await h.mount();
@@ -1515,7 +1964,7 @@ index cf42d46..f6dda2d 100644
      if (scenario.state.pendingCall) {
        // Não duplica pessoa chamada na lista FIFO nem altera waitingCount
        assert.equal(h.hasEntryRow(1, 'Ana', false), false);
-@@ -834,6 +939,7 @@ test('STAFF03-AUD-03 card D06 e modal de desativação refletem affectedCount ob
+@@ -834,6 +960,7 @@ test('STAFF03-AUD-03 card D06 e modal de desativação refletem affectedCount ob
      await h.press('Desativar fila externa');
      assert.equal(h.modals()[0].props.visible, true);
      assert.ok(h.hasText(scenario.expectedText), `modal deve exibir contagem correta (${scenario.label})`);
@@ -1523,7 +1972,7 @@ index cf42d46..f6dda2d 100644
      await h.press('CONFIRMAR ALTERAÇÃO');
      assert.ok(h.hasText(`Participantes liberados: ${scenario.releasedCount}.`));
      h.unmount();
-@@ -912,7 +1018,7 @@ test('STAFF03-AUD-04 invalida modal obsoleto ao trocar chamada, perder permissã
+@@ -912,7 +1039,7 @@ test('STAFF03-AUD-04 invalida modal obsoleto ao trocar chamada, perder permissã
      pendingCall: null,
      waiting: [{ participationId: PART_1, displayName: 'Ana', position: 1 }],
    });
@@ -1532,7 +1981,7 @@ index cf42d46..f6dda2d 100644
    await h.press('Desativar fila externa');
    assert.equal(h.modals()[0].props.visible, true);
    const staleToggleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');
-@@ -983,7 +1089,7 @@ test('STAFF-03 modal seguro, incerteza dispatching e limpeza imediata em revoga
+@@ -983,7 +1110,7 @@ test('STAFF-03 modal seguro, incerteza dispatching e limpeza imediata em revoga
  
    // 403 limpa imediatamente dados nominais e preserva intenção persistida em SecureStore
    mode = '403';
@@ -1541,7 +1990,7 @@ index cf42d46..f6dda2d 100644
    assert.equal(deniedReason, 'denied');
    assert.equal(h.hasText('Pedro Henrique'), false);
    assert.equal(h.hasText('Beatriz Alves'), false);
-@@ -1322,7 +1428,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
+@@ -1322,7 +1449,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
      enabled: null,
      phase: 'reserved',
    }));
@@ -1550,7 +1999,7 @@ index cf42d46..f6dda2d 100644
    assert.ok(h.hasText('Há uma solicitação registrada que ainda não foi enviada.'));
    assert.equal(h.isDisabled('Confirmar entrada'), true);
    await h.press('Descartar solicitação não enviada');
-@@ -1367,7 +1473,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
+@@ -1367,7 +1494,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
      pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
      waiting: [{ participationId: PART_2, displayName: 'Lucas Ferreira', position: 1 }],
    });
@@ -1559,7 +2008,7 @@ index cf42d46..f6dda2d 100644
    postMode = 'absent_cutoff';
    await h.press('Marcar ausência');
    await h.press('CONFIRMAR ALTERAÇÃO');
-@@ -1380,7 +1486,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
+@@ -1380,7 +1507,7 @@ test('STAFF-04 tela Controle de Entrada: recuperação automática após erro in
      pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
      waiting: [],
    });
@@ -1568,7 +2017,7 @@ index cf42d46..f6dda2d 100644
    postMode = 'reject:ENTRY_CALL_NOT_PENDING';
    await h.press('Confirmar entrada');
    await h.press('CONFIRMAR ALTERAÇÃO');
-@@ -1586,7 +1692,7 @@ test('STAFF04-AUD-03: StaffEntryControlRealScreen distingue preparação, despac
+@@ -1586,7 +1713,7 @@ test('STAFF04-AUD-03: StaffEntryControlRealScreen distingue preparação, despac
    const failingReserve = trackedGate();
    const failingReserveStarted = addSecureGate('reserved', failingReserve, new Error('write-fail'));
    currentState = makeStateFor(EV_A, true);
@@ -1577,7 +2026,7 @@ index cf42d46..f6dda2d 100644
    await h.press('Confirmar entrada');
    let pFailMutate;
    await h.act(async () => {
-@@ -1608,11 +1714,11 @@ test('STAFF04-AUD-03: StaffEntryControlRealScreen distingue preparação, despac
+@@ -1608,11 +1735,11 @@ test('STAFF04-AUD-03: StaffEntryControlRealScreen distingue preparação, despac
    assert.equal(acknowledgedBeforeRetry.phase, 'acknowledged', 'falha antes da escrita preserva histórico anterior');
    await h.act(async () => { await h.getPolling().read(); });
    assert.ok(h.hasText('A tentativa anterior não pôde ser concluída com segurança.'));
@@ -1591,7 +2040,7 @@ index cf42d46..f6dda2d 100644
    const nextAckGate = trackedGate();
    const nextAckStarted = addSecureGate('acknowledged', nextAckGate);
    await h.press('Confirmar entrada');
-@@ -1825,7 +1931,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
+@@ -1825,7 +1952,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
  
    // 3 e 5: recusa definitiva não-auth (409) mostra 'Registrando resultado com segurança...', e falha em finish informa erro de armazenamento
    currentState = makeState(EV_A, true);
@@ -1600,7 +2049,7 @@ index cf42d46..f6dda2d 100644
    postGate = deferred();
    terminalGate = { deferred: deferred(), fail: new Error('finish-write-error') };
    const tGateFail = terminalGate.deferred;
-@@ -1847,7 +1953,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
+@@ -1847,7 +1974,7 @@ test('STAFF04-AUD-10 (tela Entrada): exibe "Registrando resultado com segurança
    // 7 e 8: troca de contexto durante finish pendente e resultado desconhecido (timeout)
    h.secureValues.delete(entrySlot);
    currentState = makeState(EV_A, true);
@@ -1609,7 +2058,7 @@ index cf42d46..f6dda2d 100644
    postGate = deferred();
    await h.press('Confirmar entrada');
    let pUncertain;
-@@ -1941,7 +2047,7 @@ test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de
+@@ -1941,7 +2068,7 @@ test('STAFF-05 AUD-04/AUD-05 (tela Entrada): separa margem residual temporal de
        canRemove: true,
        pendingCall: { id: CALL_1, participationId: PART_1, displayName: 'Ana Clara', calledAt: AT },
      };
@@ -1619,7 +2068,7 @@ index cf42d46..f6dda2d 100644
      assert.equal(h.modals().some((m) => m.props.visible), true);
      const staleConfirm = h.handler('CONFIRMAR ALTERAÇÃO');
 diff --git a/app/tests/staffEventDiscovery.test.cjs b/app/tests/staffEventDiscovery.test.cjs
-index 12e2d85..8077bc5 100644
+index 12e2d8535aa61d3a1cbde7de00cf3a3f9210bde1..8077bc5acd191a70d045a10858e6b1c81ada2400 100644
 --- a/app/tests/staffEventDiscovery.test.cjs
 +++ b/app/tests/staffEventDiscovery.test.cjs
 @@ -453,7 +453,7 @@ function createStaffUiHarness({ initialAuth, onGet, onLogout, onRenderEntry }) {
@@ -1773,7 +2222,7 @@ index 12e2d85..8077bc5 100644
      assert.ok(rig.hasText('Arena STAFF-04 AUD02'));
      assert.ok(rig.hasText('Atualização automática ativa · a cada 60s'));
 diff --git a/app/tests/staffRealNavigation.test.cjs b/app/tests/staffRealNavigation.test.cjs
-index ca6404c..d119bb1 100644
+index ca6404ce1d3229d9d5a0cd62c23d82d8e0e81b62..d119bb1706330429526f2de8f5fd9d4f1aa3750e 100644
 --- a/app/tests/staffRealNavigation.test.cjs
 +++ b/app/tests/staffRealNavigation.test.cjs
 @@ -42,7 +42,7 @@ function createRealApp(initialAuth) {
@@ -1786,7 +2235,7 @@ index ca6404c..d119bb1 100644
    native.Modal = ({ visible, children }) => (visible ? React.createElement('Modal', null, children) : null);
    native.StyleSheet = { create: (styles) => styles };
 diff --git a/app/tests/staffStationOperational.test.cjs b/app/tests/staffStationOperational.test.cjs
-index 62f6d9f..a5cab88 100644
+index 62f6d9f125d7b508ac8654d9540af4eac888e043..a5cab883d4d21423ea1ce05aefe3a17a9176603c 100644
 --- a/app/tests/staffStationOperational.test.cjs
 +++ b/app/tests/staffStationOperational.test.cjs
 @@ -281,10 +281,11 @@ function createStationHarness({
@@ -2068,7 +2517,7 @@ index 62f6d9f..a5cab88 100644
      await h.press('Concluir experiência');
      let pUncertain;
 diff --git a/backend/src/evaluations/evaluation-read.service.ts b/backend/src/evaluations/evaluation-read.service.ts
-index ddf3ce8..f6d6f37 100644
+index ddf3ce8481863e10579841d15d6b5f8c22ada3c4..f6d6f37f5cb8d93c488e06f6d8e8ec17fe2b0cf9 100644
 --- a/backend/src/evaluations/evaluation-read.service.ts
 +++ b/backend/src/evaluations/evaluation-read.service.ts
 @@ -78,9 +78,11 @@ export class EvaluationReadService {
@@ -2085,7 +2534,7 @@ index ddf3ce8..f6d6f37 100644
        const last = selected.at(-1);
        return { items, nextCursor: rows.length > page.limit && last ? encodeHistoryCursor(last.joinedAt, last.participationId) : null };
 diff --git a/backend/src/evaluations/evaluation-read.types.ts b/backend/src/evaluations/evaluation-read.types.ts
-index 1cac53d..24d95a3 100644
+index 1cac53d5b5d1be436cdba87921e8eedcbf461e19..24d95a3a50f029af66c8419cd4c948fd94b0203c 100644
 --- a/backend/src/evaluations/evaluation-read.types.ts
 +++ b/backend/src/evaluations/evaluation-read.types.ts
 @@ -26,7 +26,7 @@ export interface ParticipationHistoryItem {
@@ -2098,7 +2547,7 @@ index 1cac53d..24d95a3 100644
  export interface ParticipationReturnState {
    recentFinalization: { participationId: string; eventId: string; finishReason: string; finishedAt: string } | null;
 diff --git a/backend/test/integration/evaluation-read.integration.test.ts b/backend/test/integration/evaluation-read.integration.test.ts
-index 02090cb..42ede8e 100644
+index 02090cbff75cadaf79766dde5f2fbbab5ce332ea..42ede8e8a47aa2121cbe98d51f7ce9cdcefe9082 100644
 --- a/backend/test/integration/evaluation-read.integration.test.ts
 +++ b/backend/test/integration/evaluation-read.integration.test.ts
 @@ -79,7 +79,7 @@ test("E08.10 PostgreSQL relógios independentes e updated_at recente não reinic
@@ -2111,7 +2560,7 @@ index 02090cb..42ede8e 100644
  
  // Fronteiras exatas usam o MESMO fragmento SQL de produção com instantes derivados
 diff --git a/backend/test/unit/evaluation-read.test.ts b/backend/test/unit/evaluation-read.test.ts
-index c15739f..c06bf31 100644
+index c15739fee5f4a5c13afd274aed044d03baa749e6..c06bf31d4b160fdcb25650b6bc99b5cd691f325e 100644
 --- a/backend/test/unit/evaluation-read.test.ts
 +++ b/backend/test/unit/evaluation-read.test.ts
 @@ -100,6 +100,27 @@ test("REF01 histórico solicitado pelo participante filtra encerradas com atendi
@@ -2144,10 +2593,10 @@ index c15739f..c06bf31 100644
    assert.deepEqual(returned.pendingEvaluationParticipationIds, pending.items.map(p => p.participationId)); assert.equal(returned.recentFinalization?.finishReason, "automatic_operational_deadline");
 diff --git a/docs/REFINAMENTO_02_IMPLEMENTACAO.md b/docs/REFINAMENTO_02_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000..0d73ac1
+index 0000000000000000000000000000000000000000..2de8c19009de3e4cd55773365e09f9b19fe203bc
 --- /dev/null
 +++ b/docs/REFINAMENTO_02_IMPLEMENTACAO.md
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,390 @@
 +# REFINAMENTO-02 — Staff e avaliações do Participante
 +
 +## Estado e base
@@ -2430,3 +2879,111 @@ index 0000000..0d73ac1
 +A regressão dirigida em `app/tests/refinamento02Rating.test.cjs` cobre os dois cards: ausência de “Avaliada”/“Encerrada” para notas 1–5, estrelas abaixo da data alinhadas à esquerda, navegação, fallback de respostas sem nota, avaliação pendente, prazo expirado e estado cancelado. Após confirmação manual de Luna Medium, foi executado uma vez o arquivo completo, `node --test --test-reporter=spec tests/refinamento02Rating.test.cjs`, no diretório `app`, com `NODE_ENV=test` e `DOTENV_CONFIG_PATH` apontando para arquivo inexistente no ambiente temporário. Resultado consolidado após a inclusão da Home: 4/4 aprovados, 0 falhas, 0 cancelados, 0 skipped, 0 todo, exit code 0, duração 3286.9067 ms. Log integral e exit code: `%TEMP%\arenago-ref02-r3-tests-5487c5a3c40f4f8ebeeabefbd26943f8\spec.log` e `exit-code.txt`. O primeiro resultado 3/3, executado antes da extensão da R3 à Home, permanece como histórico e não é somado ao resultado consolidado. Nenhuma campanha maior foi repetida.
 +
 +O cumulativo foi atualizado em relação à base `ded2ac5`, preservando os 27 caminhos de conteúdo; `.gitattributes` permanece fora dele. Aplicação direta, reconstrução dos 27 arquivos, reversibilidade e whitespace dos arquivos de conteúdo foram conferidos estaticamente. O SHA-256 atualizado será informado na entrega. Commit/push da correção R3 aguardam autorização posterior.
++
++## R4-B — ciclo de remontagem do painel Staff no Android
++
++Base desta correção: `develop` / `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, que publicou a R3. Na homologação Android, o painel ficava vazio, com cabeçalho preservado e `Maximum update depth exceeded` repetido. A R4-A identificou estaticamente que o React Native 0.88.1 envolve o ScrollView em RefreshControl no Android quando a prop passa a existir. O registro do descendente alterava `available`, acrescentando o controle; a remontagem removia o registro e o controle, reiniciando o painel e seu store sem contexto.
++
++A R4-A.1 usou componentes reais com hierarquia simulada e não confirmou o loop: 3 renderizações, 2 montagens, 2 desmontagens incluindo encerramento, 1 registro, 1 cleanup, exit code 0. Sua limitação foi fornecer `onRefresh` e `refreshScope` ao contêiner, diferente do painel real. Esse registro externo podia estabilizar a disponibilidade. A R4-A.2 instrumentou temporariamente a execução real no Android, com IDs anônimos e limite de 500 eventos; a reprodução e captura foram realizadas pelo responsável.
++
++O Codex conferiu diretamente `%TEMP%\arenago-r4a2-448393edfab3441896bb0323eb831489\android-filtrado.log`: 11 montagens, 10 desmontagens, 11 stores, 33 inícios de consultas, 54 publicações e 17 renderizações do painel, com limite diagnóstico atingido. O contêiner 13 permaneceu com o mesmo ID e alternou `available` e `refreshControl` entre true e false (por exemplo, eventos 200, 247, 285, 332, 370, 417 e 455). A conferência local encontrou 40 mensagens de profundidade excedida após `LIMIT_REACHED`; o responsável informou 43. A divergência de contagem no arquivo filtrado fica registrada, sem atribuir à conferência local o total informado. A sequência de registro/cleanup e remontagens confirma o mecanismo independentemente dessa diferença.
++
++O `restore.cjs` externo foi executado com sucesso, validando hashes de todos os arquivos instrumentados e backups antes de restaurar os bytes originais. Antes da implementação: branch develop, HEAD 6b2ec5d, staging vazio, nenhuma alteração rastreada, auxiliar `StaffR4Diagnostics.js` removido e somente `.gitattributes` não rastreado. Logs, manifesto e backups foram preservados fora do repositório.
++
++A correção mantém RefreshControl estruturalmente presente desde o primeiro render e usa `enabled={available}` no Android. Em ambas as plataformas, o callback preserva as guardas existentes de registro, operação em curso e `canRun`. O iOS ignora `enabled`, mas o callback recusa o gesto sem escopo válido. `refreshing` continua controlado pelo contêiner. Registro/cleanup e tokens que impedem respostas antigas de encerrar o indicador atual permanecem. Stores, polling de 5s/60s, backend e ajustes visuais R3 não foram modificados.
++
++A lacuna anterior era representar ScrollView como host string, sem sua reconciliação estrutural. A suíte `refinamento02StaffRefresh.test.cjs` agora prepara dois casos com as ramificações Android/iOS da implementação instalada, registro exclusivamente pelo descendente e contexto inicial null instalado em efeito. A fixture de store permite contar preservação de identidade, estado local, montagem/desmontagem e três leituras iniciais simuladas. Verifica ausência física de remoção do controle, alternância de seção/foco, troca de identidade, busy de operação crítica, gesto duplicado, resposta tardia, erro e recuperação. O limite de 80 renders impede execução infinita na versão anterior. A versão anterior também viola a assertion de controle presente desde o primeiro render. A expectativa antiga de `undefined` foi substituída por controle presente, enabled=false, indicador encerrado, recusa efetiva do callback e ausência de leitura adicional.
++
++As regressões estão **preparadas, não executadas**. Não foi feito ensaio contra a versão anterior nesta etapa. A contagem de stores/leituras dessa regressão usa fixture local, sem rede; a comprovação com o store real veio da coleta Android. Permanecem necessárias a validação R4-C e a homologação Android/iOS, especialmente a recusa do gesto no iOS sem registro e a estabilidade ao alternar seções/foco. Não foram acrescentados timers, chamadas HTTP ou operações no backend.
++
++### Validação R4-C preparada
++
++Após autorização e seleção manual confirmada de Luna Medium, inspecionar os scripts e executar na pasta `app`, com NODE_ENV=test e dotenv inexistente. Capturar spec/TAP na mesma execução. Não somar essa campanha às anteriores:
++
++```powershell
++$logs = Join-Path $env:TEMP ('arenago-ref02-r4c-' + [guid]::NewGuid().ToString('N'))
++New-Item -ItemType Directory -Path $logs | Out-Null
++$env:NODE_ENV = 'test'
++$env:DOTENV_CONFIG_PATH = Join-Path $logs 'intentionally-absent.env'
++$env:NODE_PATH = Join-Path (Get-Location).Path 'node_modules'
++node --test --test-reporter=spec --test-reporter-destination="$logs/frontend.spec.log" --test-reporter=tap --test-reporter-destination="$logs/frontend.tap.log" tests/refinamento02StaffRefresh.test.cjs tests/staffRealNavigation.test.cjs tests/staffEntryControlScreen.test.cjs tests/staffStationOperational.test.cjs *> "$logs/runner.log"
++$campaignExit = $LASTEXITCODE
++[IO.File]::WriteAllText((Join-Path $logs 'exit-code.txt'), [string]$campaignExit)
++Write-Output "Exit code: $campaignExit; evidências: $logs"
++```
++
++Usar uma sessão PowerShell dedicada para essas variáveis. São somente quatro arquivos relacionados ao contêiner/registro compartilhado, sem repetir os 355 testes. A suíte de refresh deve executar seis casos (quatro anteriores e dois estruturais); qualquer skip por dependência ausente é bloqueio, não aprovação. Se necessário, a integração de roteamento pode ser validada separadamente com filtro dos cenários Staff afetados, após autorização específica. A homologação manual deve confirmar painel estável, pull-to-refresh, transição painel/entrada/estação e background/foreground em Android e iOS, sem repetição de leituras iniciais por remontagem.
++
++O cumulativo continua sobre ded2ac5 e exclui arquivos temporários/logs. Sintaxe, whitespace, aplicação direta, reconstrução e reversibilidade foram objeto somente de inspeção estática nesta etapa. SHA-256 na entrega para evitar autorreferência. Não houve testes, staging, commit, push, migration, acesso administrativo remoto ou deploy na R4-B.
++
++## R4-C.1 — validação automatizada e adequação da regressão
++
++O preflight confirmou `develop`, HEAD `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, staging vazio, quatro arquivos rastreados alterados, `StaffR4Diagnostics.js` ausente, `.gitattributes` não rastreado e fora do escopo, e 591 arquivos em `backend/dist`. O SHA de entrada do cumulativo era `30E802A36D1D8063D37E1842B6137B801E42829A1C8D03E05039097EB08AA81A`.
++
++A execução inicial R4-C, documentada anteriormente, terminou com 68/69: as seis regressões de estabilidade estrutural passaram, mas um caso de `staffEntryControlScreen.test.cjs` ainda exigia ausência física do RefreshControl. Na R4-C.1 foi ajustado exclusivamente esse caso: as verificações agora mantêm o controle montado, exigem `enabled=false` em negativa de acesso, sessão inválida, contexto inválido, blur e background, chamam o callback capturado e conferem recusa, indicador desligado e ausência de nova leitura. Restauração legítima de acesso, identidade e foco exige controle habilitado e leituras recuperadas. A busca estática nas suítes relacionadas encontrou essas expectativas antigas somente nesse caso; foram todas substituídas por verificações de bloqueio efetivo.
++
++O caso corrigido isoladamente passou: 1/1, exit code 0, sem skips/cancelamentos/todo, duração TAP 1039,6212 ms. Evidência: `%TEMP%\arenago-ref02-r4c1-case-c5224a702b954c03b6b651fc5378c15d`.
++
++A campanha dirigida dos quatro arquivos (`refinamento02StaffRefresh`, `staffRealNavigation`, `staffEntryControlScreen` e `staffStationOperational`) passou 69/69, 0 falhas, 0 skipped, 0 cancelados, 0 todo, exit code 0, duração 17244,9659 ms. Evidências spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r4c1-directed-fd840ba436cc4c9fa2a1252e9201f06c`.
++
++A prova antes/depois foi executada a partir de cópias temporárias do teste e dos harnesses, sem substituir o working tree. O código original foi lido do commit-base `6b2ec5d`. Com a versão original, os dois casos estruturais (Android/iOS) falharam pelo limite de segurança explícito de 80 renders (`R4 safety cap: repeated descendant renders`), com 0/2, exit code 1 e duração 554,4 ms. Com o arquivo corrigido do working tree, os mesmos casos passaram 2/2, exit code 0, duração 547,3926 ms. Evidências completas: `%TEMP%\arenago-ref02-r4c1-before-after-973001b906284b18a21ecb30cd3505e1`. A comparação confirma detecção da instabilidade anterior e aprovação da hierarquia estável corrigida; não constitui homologação em dispositivos.
++
++Para evitar duplicar os quatro arquivos já executados na campanha dirigida, a campanha ampliada cobriu os onze arquivos restantes da seleção consolidada anterior, incluindo `refinamento02Rating.test.cjs`: Home/avaliação, histórico e ações do participante, descoberta e polling Staff, dashboard, controle de entrada, roteamento e telas de demonstração. Resultado: 290 testes, 289 aprovados, 1 falha, 0 skipped, 0 cancelados, 0 todo, exit code 1, duração TAP 124392,8193 ms. Evidências spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r4c1-expanded-a7a638b1eb9549daa3a47eccbf4cb541`.
++
++A única falha da campanha ampliada está em `participante01Home.test.cjs:446` (asserção na linha 457): a fixture `historyItem()` define `evaluation.pending: true`, mas a expectativa exige `ENCERRADA`; a implementação apresenta `AVALIAÇÃO PENDENTE`, estado também verificado positivamente pela regressão R3 de `refinamento02Rating.test.cjs`, aprovada nesta campanha. A evidência aponta para expectativa preexistente incompatível com a fixture/estado R3, não para regressão da R4-B. Esse teste não foi alterado nesta rodada, limitada à expectativa física do RefreshControl; a pendência requer decisão separada sobre a asserção da Home.
++
++As duas campanhas consolidadas cobriram 15 arquivos distintos, sem sobreposição entre a fase dirigida (69 casos) e os onze arquivos ampliados (290 casos): 358 aprovados e 1 falha. O caso isolado e a prova antes/depois são resultados adicionais sobrepostos e não entram nessa contagem. A regressão R3 de avaliação passou. Não foram executados testes de backend, builds, lint ou typechecks, nem acessados bancos, Neon ou Render. A contagem de `backend/dist` permaneceu em 591 arquivos. Nenhuma homologação manual Android/iOS é declarada; ela continua pendente.
++
++A evidência cumulativa foi regenerada sobre `ded2ac5`, incluindo a correção da regressão e este registro, sem `.gitattributes`, logs temporários ou artefatos de `backend/dist`. A verificação estática final confirma aplicação, reconstrução, reversibilidade e whitespace dos arquivos de conteúdo; o SHA-256 atualizado é informado na entrega. Não houve staging, commit, push, migration ou deploy.
++
++## R4-C.2 — consolidação da regressão da Home
++
++Foi corrigido exclusivamente o teste antigo em `participante01Home.test.cjs` iniciado na linha 446: a expectativa de status e sua posição após a data agora usam `AVALIAÇÃO PENDENTE`, e o rótulo acessível esperado é `Arena Games Festival, 08/11/2026, Avaliação pendente`. A fixture com `evaluation.pending: true` e todas as demais asserções permaneceram intactas; `HomeScreen.js` e o código funcional não foram alterados.
++
++O caso corrigido passou isoladamente: 1/1, exit code 0, sem skips/cancelamentos/todo, duração TAP 1094,7709 ms. O arquivo completo passou 24/24, 0 falhas, 0 skipped, 0 cancelados, 0 todo, exit code 0, duração TAP 6244,9249 ms. Evidências spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r4c2-case-9c24179f0f804364b7cea5753fa9c114` e `%TEMP%\arenago-ref02-r4c2-home-a4398199e9a84ba195a53c526d05d9d9`.
++
++A consolidação substitui os resultados anteriores dos 24 casos desse arquivo: a campanha ampliada histórica permanece registrada como 289/290 e sua falha de fixture/expectativa foi resolvida pelo arquivo completo aprovado. Somando a campanha dirigida R4-C.1 (69/69), os outros dez arquivos ampliados aprovados e o arquivo Home revalidado (24/24), o resultado consolidado final dos 15 arquivos distintos é 359/359, sem falhas, skips, cancelamentos ou todo. Os outros 14 arquivos não foram repetidos nesta etapa. O teste isolado da Home não é contado separadamente.
++
++A prova temporária antes/depois permanece: código original de `6b2ec5d`, 0/2 e exit code 1 pelo limite de segurança de 80 renders; versão corrigida, 2/2 e exit code 0. Nenhum arquivo de produção foi alterado nesta correção. Não houve testes de backend, build, lint ou typecheck, acesso a banco, Neon ou Render, nem operações de Git. `backend/dist` permaneceu com 591 arquivos e `.gitattributes` permaneceu fora do patch. Homologação manual Android/iOS continua pendente.
++
++O patch cumulativo foi atualizado para incluir a correção das três expectativas da Home e este registro; aplicação direta, reconstrução, reversibilidade e whitespace do conteúdo foram conferidos. SHA-256 atualizado informado na entrega. Branch/HEAD permanecem `develop` / `6b2ec5d05fd529832da4332fcf73d7334ac38b65`; staging permanece vazio.
++
++## R5 — ajuste Staff e análise da Home
++
++No resumo operacional do controle de entrada foi removida a segunda métrica; a contagem de aguardando ocupa a linha, preservando orientação, estado da fila e controles. A regressão dirigida foi preparada em `staffEntryControlScreen.test.cjs`, sem execução nesta etapa. As validações anteriores R4-C.1/R4-C.2, incluindo 359/359, permanecem como histórico anterior a este ajuste.
++
++A remoção do bloco de avaliação pendente da Home está pendente de decisão: além do atalho, o componente mostra falha de confirmação e fornece `retryPending` para uma nova consulta. O histórico oferece paginação, acesso às avaliações elegíveis e tentativa própria para falhas do histórico, mas não reproduz diretamente a mensagem e a nova tentativa da consulta de pendências na Home. A remoção simples eliminaria esse mecanismo de recuperação visível. Não foram alterados a Home ou seus fluxos enquanto essa lacuna é apresentada ao responsável.
++
++Validação dirigida sugerida, após seleção manual confirmada de Luna Medium: em `app`, com `NODE_ENV=test` e dotenv inexistente, `node --test --test-name-pattern="REF02 R5 resumo" tests/staffEntryControlScreen.test.cjs`; em seguida executar o arquivo completo. Nenhum teste foi executado na R5; homologação Android/iOS da R4 permanece pendente.
++
++## R5.1 — recuperação de pendências na Home
++
++Após decisão do responsável, o bloco permanente de avaliação pendente foi retirado. O evento recente mantém tag, nota, prazo e navegação; o histórico continua acessível por Ver todos, com paginação e ações de avaliação das participações elegíveis. Para falha na consulta de pendências, a Home apresenta abaixo do resumo a mensagem compacta solicitada e Tentar novamente, usando `retryPending`; durante a nova tentativa mostra verificação discreta e retira a mensagem após recuperação. A consulta e suas guardas de identidade, elegibilidade e autorização permanecem inalteradas.
++
++As regressões preparadas cobrem acesso ao histórico com pendência anterior ou múltipla, ausência do bloco permanente, falha, callback de nova tentativa e transição de verificação para recuperação. A suíte de avaliação existente cobre tag, estrelas, prazo e compatibilidade; as suítes de histórico cobrem paginação e abertura da avaliação. A regressão Staff preparada cobre métrica única e orientação. Nenhum teste foi executado nesta etapa; os 359/359 anteriores antecedem R5/R5.1 e não validam essas mudanças.
++
++Validação conjunta proposta após confirmação manual de Luna Medium, em `app` com `NODE_ENV=test` e dotenv inexistente: `node --test --test-reporter=spec tests/staffEntryControlScreen.test.cjs tests/participante01Home.test.cjs tests/refinamento02Rating.test.cjs tests/participationActionScreens.test.cjs tests/participationHistoryService.integration.test.cjs tests/homeReturnEvaluation.test.cjs`. Preservar logs, exit code e contagens; a homologação real Android/iOS continua pendente.
++
++## R5.2 e R5.3 — validação anterior e remoção do resumo
++
++A campanha R5.2 dos seis arquivos propostos executou 89 testes: 89 aprovados, zero falhas, skips, cancelamentos ou todo, exit code 0, duração TAP 9618,9706 ms. Logs spec/TAP, runner e exit code: `%TEMP%\arenago-ref02-r52-234d3ee41b90443e9781e59b53220843`. Esse resultado antecede a R5.3 e não valida a remoção posterior. O histórico R4 de 359/359 também permanece anterior a estas alterações; não foram somadas campanhas sobrepostas.
++
++Na R5.3 o componente Resumo operacional, sua chamada e estilos exclusivos foram removidos; a chamada externa atual segue o cabeçalho e a fila externa conserva sua contagem. As expectativas da regressão Staff foram adequadas para a ausência do resumo, preservando as verificações de permissões, polling e controles. A mensagem que pertencia ao resumo também deixa de ser esperada; as mensagens e bloqueios das ações de chamada continuam verificados. Nenhuma campanha foi executada na R5.3. Após seleção manual de Luna Medium, validar em `app` com ambiente sintético: `node --test --test-reporter=spec tests/staffEntryControlScreen.test.cjs`. Homologação Android/iOS permanece pendente.
++
++## R5.4 — validação dirigida da remoção
++
++O preflight confirmou `develop`, HEAD `6b2ec5d05fd529832da4332fcf73d7334ac38b65`, nove arquivos rastreados modificados, staging vazio, `StaffR4Diagnostics.js` ausente, `.gitattributes` preservado e `backend/dist` com 591 arquivos. O SHA de entrada era `E5113FF39682DD9EB0DC84894AB92D01977B1641CA609EC9D4FCF991E746B0AE`. `StaffLiveScreen.js` foi comparado ao conteúdo R4 já aprovado no cumulativo R5.1 e permanece idêntico.
++
++A suíte integral `staffEntryControlScreen.test.cjs` passou 25/25, sem falhas, skipped, cancelados ou todo; exit code 0; duração TAP 7238,763 ms. Spec, TAP, runner e exit code: `%TEMP%\\arenago-ref02-r54-da954f68791a4113887ee3d627674609`. Os casos aprovados cobrem ausência do resumo, contagem na fila, chamada externa, controles, permissões, polling e pull-to-refresh.
++
++Os resultados históricos permanecem separados: R4 consolidado 359/359; R5.2, seis arquivos e 89/89, ambos anteriores às mudanças posteriores. A execução R5.4 substitui somente a validação Staff pertinente, sem somar campanhas sobrepostas. Nenhuma homologação manual Android/iOS é declarada; aguarda-se validação visual definitiva.
++
++O relatório e o cumulativo foram atualizados com a evidência R5.4. Não houve testes backend, build, acesso a banco, Neon ou Render, staging, commit ou deploy.
++
++## Consolidação R4/R5 e homologação final
++
++O responsável confirmou a aprovação visual definitiva no Expo em Android e iOS após R4/R5. A validação automatizada mais recente da suíte `staffEntryControlScreen.test.cjs` é R5.4: 25/25, exit code 0. A campanha R5.2 de seis arquivos permanece registrada como 89/89 anterior à R5.3. O consolidado R4 permanece 359/359 em 15 arquivos. Esses totais pertencem a campanhas distintas e sobrepostas; não são somados. Na execução R5.4, a suíte Staff substitui seus resultados anteriores. Também permanecem documentados backend unitário 46/46, typechecks, lint, build Nest e a prova de regressão R4 (versão original 0/2 pelo limite de renders; corrigida 2/2). A causa Android foi confirmada pela instrumentação real: remontagem do painel associada à alternância do RefreshControl, com 11 montagens, 10 desmontagens, 11 stores e 33 leituras iniciadas na janela observada.
++
++## Publicação R4/R5
++
++Preparação de publicação autorizada com a mensagem `fix(frontend): estabiliza atualização do staff e simplifica interfaces`. O remoto precisa ser consultado no momento da publicação; o tracking local reporta `origin/develop` igual à base `6b2ec5d`, mas a consulta remota falhou por indisponibilidade de conexão HTTPS. Nenhuma conclusão sobre sincronização atual do servidor ou push é registrada até a confirmação remota. O patch cumulativo e os nove arquivos de conteúdo permanecem preparados; `.gitattributes` está excluído.

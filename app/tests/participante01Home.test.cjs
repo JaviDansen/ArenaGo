@@ -250,26 +250,18 @@ test('P01-02/03/07/08: com histórico mostra o evento recente, abre a participa�
   ]);
 });
 
-test('P01-04: avaliação pendente abre a avaliação da participação pendente, não a mais recente', () => {
+test('R5: avaliações anteriores e múltiplas seguem acessíveis pelo histórico', () => {
   const recent = historyItem();
   const pendingItem = historyItem({ participationId: ids.older, event: { id: ids.event, name: 'Copa Indie' } });
-  const { h, text, byTestId } = renderHome({
-    status: 'history', recent, pending: { status: 'single', item: pendingItem, count: 1 }, retry() {},
-  });
-  assert.match(text(), /Avaliação pendente/);
-  assert.match(text(), /Copa Indie/);
-  byTestId('home-pending-evaluation-card').props.onPress();
-  same(h.navigationCalls.map(({ name, params }) => ({ name, params })), [
-    { name: 'RealEvaluation', params: { participationId: ids.older, historyItem: pendingItem } },
-  ]);
-
-  const sameRecent = renderHome({ status: 'history', recent, pending: { status: 'single', item: recent, count: 1 }, retry() {} });
-  assert.match(sameRecent.text(), /no último evento/);
-  const many = renderHome({ status: 'history', recent, pending: { status: 'multiple', count: 3 }, retry() {} });
-  many.byTestId('home-pending-evaluation-card').props.onPress();
-  same(many.h.navigationCalls.map(call => call.name), ['Eventos']);
+  for (const pending of [{ status: 'single', item: pendingItem, count: 1 }, { status: 'multiple', count: 3 }]) {
+    const view = renderHome({ status: 'history', recent, pending, retry() {} });
+    assert.ok(!view.byTestId('home-pending-evaluation-card'));
+    assert.ok(!view.byTestId('home-pending-evaluation-error'));
+    view.byTestId('home-see-all-events').props.onPress();
+    same(view.h.navigationCalls.map(call => call.name), ['Eventos']);
+    view.h.unmount();
+  }
 });
-
 test('P01-23: saudação usa só o primeiro nome, limita linhas e tem fallback', () => {
   const long = renderHome({ status: 'empty', retry() {} },
     { id: ids.userA, name: '  Bartolomeuzinhoextremamentecomprido de Souza  ', hasCompletedQuestionnaire: true });
@@ -427,16 +419,23 @@ test('R01-13: falha na avaliação mantém o histórico, não abre avaliação e
   assert.ok(byTestId('home-recent-section'), 'histórico preservado');
   assert.ok(byTestId('home-pending-evaluation-error'));
   assert.ok(!byTestId('home-pending-evaluation-card'), 'sem ação de avaliação sem confirmação');
-  assert.match(text(), /Não foi possível verificar sua avaliação pendente/);
+  assert.match(text(), /Não foi possível verificar suas avaliações pendentes/);
   byTestId('home-pending-evaluation-retry').props.onPress();
   assert.equal(retries, 1);
   assert.equal(h.navigationCalls.length, 0);
+  h.setProps({ overview: { status: 'history', recent: historyItem(), pending: { status: 'checking' }, retry() {}, retryPending() {} } });
+  assert.ok(byTestId('home-pending-evaluation-checking'));
+  assert.ok(!byTestId('home-pending-evaluation-retry'));
+  assert.equal(h.navigationCalls.length, 0);
+  h.setProps({ overview: { status: 'history', recent: historyItem(), pending: { status: 'single', item: historyItem(), count: 1 }, retry() {}, retryPending() {} } });
+  assert.ok(!byTestId('home-pending-evaluation-checking'));
+  assert.ok(!byTestId('home-pending-evaluation-error'));
 });
 
 test('R01-16: verificação em andamento não oferece CTA; histórico em atualização segue visível', () => {
   const { h, byTestId } = renderHome({ status: 'history', recent: historyItem(), refreshing: true,
     pending: { status: 'checking', item: null, count: 1 }, retry() {}, retryPending() {} });
-  assert.ok(byTestId('home-pending-evaluation-checking'));
+  assert.ok(!byTestId('home-pending-evaluation-checking'), 'verificação inicial não cria bloco permanente');
   assert.ok(!byTestId('home-pending-evaluation-card'));
   assert.ok(byTestId('home-recent-refreshing'));
   assert.ok(byTestId('home-recent-event-card'));
@@ -454,12 +453,12 @@ test('R01: Evento recente mostra a data da participação entre nome e status, s
   const cardTexts = nodes(recentCard).filter(node => node.type === 'Text').map(textOf);
   const cardText = cardTexts.join(' ');
   assert.match(cardText, /Arena Games Festival/);
-  assert.match(cardText, /ENCERRADA/);
+  assert.match(cardText, /AVALIAÇÃO PENDENTE/);
   assert.equal(textOf(withHistory.byTestId('home-recent-participation-date')), '08/11/2026');
   assert.ok(cardTexts.indexOf('Arena Games Festival') < cardTexts.indexOf('08/11/2026'));
-  assert.ok(cardTexts.indexOf('08/11/2026') < cardTexts.indexOf('ENCERRADA'));
+  assert.ok(cardTexts.indexOf('08/11/2026') < cardTexts.indexOf('AVALIAÇÃO PENDENTE'));
   assert.doesNotMatch(cardText, /Sua entrada na Arena|Seu ingresso|\d{2}:\d{2}/);
-  assert.equal(recentCard.props.accessibilityLabel, 'Arena Games Festival, 08/11/2026, Encerrada');
+  assert.equal(recentCard.props.accessibilityLabel, 'Arena Games Festival, 08/11/2026, Avaliação pendente');
   assert.ok(!nodes(recentCard).some(node => node.props?.iconName === 'calendar'
     || (typeof node.type === 'function' && node.type.name === 'LineIcon' && node.props.name === 'calendar')));
   assert.equal(withHistory.byTestId('home-recent-participation-time'), undefined);

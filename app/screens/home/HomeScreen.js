@@ -1,13 +1,13 @@
 import participantColors from '../../theme/participantColors';
 import { StatusBar } from 'expo-status-bar';
-import { useContext } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AuthBackground, Badge, Button, Card, LineIcon } from '../../components/ui';
 import ReadOnlyRating, { participationRating } from '../../components/ui/ReadOnlyRating';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
-import { describePendingEvaluation, describeRecentParticipation } from '../../utils/homeOverview';
+import { describeRecentParticipation } from '../../utils/homeOverview';
 import { EVALUATION_SITUATIONS, getEvaluationSituation } from '../../utils/evaluation';
 
 const TUTORIAL_STEPS = [
@@ -18,6 +18,10 @@ const TUTORIAL_STEPS = [
 
 export default function HomeScreen({ navigation, returnState, overview, mode = 'ready', message, onRetry }) {
   const auth = useContext(AuthContext);
+  const [retryingPending, setRetryingPending] = useState(false);
+  useEffect(() => {
+    if (overview?.pending?.status !== 'checking' && overview?.pending?.status !== 'error') setRetryingPending(false);
+  }, [overview?.pending?.status]);
   const hasPendingQuestionnaire =
     auth?.user != null && auth.user.hasCompletedQuestionnaire === false;
   const rawName = typeof auth?.user?.name === 'string' ? auth.user.name.trim() : '';
@@ -94,8 +98,21 @@ export default function HomeScreen({ navigation, returnState, overview, mode = '
             />
           </Card>
 
-          <PendingEvaluationCard overview={overview} navigation={navigation} />
+
           <OverviewSection overview={overview} navigation={navigation} />
+          {overview?.pending?.status === 'error' ? (
+            <View style={styles.pendingRecovery} testID="home-pending-evaluation-error" accessibilityRole="alert">
+              <Text style={styles.pendingText}>Não foi possível verificar suas avaliações pendentes.</Text>
+              <Button palette={participantColors} title="Tentar novamente" variant="secondary" size="sm"
+                onPress={() => { setRetryingPending(true); overview.retryPending(); }}
+                style={styles.pendingRetry} testID="home-pending-evaluation-retry" />
+            </View>
+          ) : overview?.pending?.status === 'checking' && retryingPending ? (
+            <View style={styles.pendingRecovery} testID="home-pending-evaluation-checking">
+              <ActivityIndicator size="small" color={participantColors.accent} />
+              <Text style={styles.pendingText}>Verificando avaliações pendentes...</Text>
+            </View>
+          ) : null}
         </ScrollView>
       )}
     </AuthBackground>
@@ -106,60 +123,6 @@ function Brand() {
   return (
     <Image source={require('../../assets/images/logo-arenago.png')} style={styles.brandLogo}
       resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel="ArenaGO" />
-  );
-}
-
-function PendingEvaluationCard({ overview, navigation }) {
-  if (!overview || overview.status === 'empty') return null;
-  const pending = describePendingEvaluation(overview.pending, overview.recent);
-  if (!pending) return null;
-  const icon = (
-    <View style={styles.pendingIcon}>
-      <LineIcon name="star" color={participantColors.accent} size={22} />
-    </View>
-  );
-  if (!pending.actionable) {
-    // Verificação em andamento ou falha: nenhuma ação de avaliação sem confirmação do servidor.
-    return (
-      <View style={[styles.pendingCard, styles.pendingCardMuted]} testID={`home-pending-evaluation-${pending.kind}`}
-        accessibilityRole={pending.kind === 'error' ? 'alert' : undefined}>
-        {icon}
-        <View style={styles.pendingDivider} />
-        <View style={styles.flexText}>
-          <Text style={styles.pendingTitle}>Avaliação pendente</Text>
-          <Text style={styles.pendingText}>{pending.text}</Text>
-          {pending.kind === 'checking' ? (
-            <ActivityIndicator size="small" color={participantColors.accent} style={styles.pendingSpinner} />
-          ) : (
-            <Button palette={participantColors} title="Tentar novamente" variant="secondary" size="sm" onPress={overview.retryPending}
-              style={styles.pendingRetry} testID="home-pending-evaluation-retry" />
-          )}
-        </View>
-      </View>
-    );
-  }
-  const open = pending.kind === 'single'
-    ? () => navigation.navigate('RealEvaluation', {
-      participationId: pending.item.participationId, historyItem: pending.item,
-    })
-    : () => navigation.navigate('Eventos');
-  return (
-    <Pressable
-      onPress={open}
-      style={({ pressed }) => [styles.pendingCard, pressed && styles.pressed]}
-      accessibilityRole="button"
-      accessibilityLabel={`Avaliação pendente. ${pending.text}`}
-      accessibilityHint={pending.kind === 'single' ? 'Abre a avaliação desta participação' : 'Abre a aba Eventos'}
-      testID="home-pending-evaluation-card"
-    >
-      {icon}
-      <View style={styles.pendingDivider} />
-      <View style={styles.flexText}>
-        <Text style={styles.pendingTitle}>Avaliação pendente</Text>
-        <Text style={styles.pendingText}>{pending.text}</Text>
-      </View>
-      <Text style={styles.chevron} importantForAccessibility="no">›</Text>
-    </Pressable>
   );
 }
 
@@ -364,55 +327,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.8,
   },
-  pendingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 72,
-    gap: spacing.md,
-    padding: spacing.lg,
-    marginBottom: spacing.xl,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: participantColors.primary,
-    backgroundColor: participantColors.selected,
-  },
-  pendingCardMuted: {
-    borderColor: colors.border.subtle,
-    backgroundColor: colors.background.surface,
-  },
-  pendingIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: participantColors.selected,
-    borderWidth: 1,
-    borderColor: participantColors.primary,
-  },
-  pendingDivider: {
-    width: 1,
-    alignSelf: 'stretch',
-    backgroundColor: participantColors.primary,
-    opacity: 0.5,
-  },
-  pendingSpinner: {
-    alignSelf: 'flex-start',
-    marginTop: spacing.sm,
-  },
-  pendingRetry: {
-    alignSelf: 'flex-start',
-    marginTop: spacing.sm,
-  },
-  pendingTitle: {
-    ...typography.titleSmall,
-    color: colors.text.primary,
-  },
-  pendingText: {
-    ...typography.body,
-    color: colors.text.secondary,
-    marginTop: spacing.xxs,
-  },
+  pendingRecovery: { marginTop: spacing.md, gap: spacing.sm },
+  pendingRetry: { alignSelf: 'flex-start' },
+  pendingText: { ...typography.body, color: colors.text.secondary },
   flexText: {
     flex: 1,
     minWidth: 0,

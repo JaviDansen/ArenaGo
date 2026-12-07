@@ -72,8 +72,8 @@ export default function StaffLiveScreen({ testID, actionLabel, onAction, logout 
       </View>
       <StaffRefreshContext.Provider value={register}>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" alwaysBounceVertical
-        refreshControl={available ? <RefreshControl refreshing={refreshing} onRefresh={refresh}
-          tintColor={c.accent} colors={[c.accent]} /> : undefined}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} enabled={available}
+          tintColor={c.accent} colors={[c.accent]} />}
         contentContainerStyle={styles.content}>
         {children}
       </ScrollView>

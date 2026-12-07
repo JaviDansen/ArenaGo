@@ -14,7 +14,6 @@ import {
   EntryHeaderCard,
   EntryQueueListCard,
   EntryQueueToggleCard,
-  EntrySummaryCard,
   getDisableAffectedCount,
 } from './components/StaffEntrySections';
 import {
@@ -570,13 +569,6 @@ export default function StaffEntryControlRealScreen({
 
       {data && (
         <>
-          <EntrySummaryCard
-            externalQueueEnabled={data.externalQueueEnabled}
-            waitingCount={data.waitingCount}
-            hasPendingCall={Boolean(data.pendingCall)}
-            canManage={data.canManage}
-          />
-
           <EntryCurrentCallCard
             pendingCall={data.pendingCall}
             canCall={data.canCall}
