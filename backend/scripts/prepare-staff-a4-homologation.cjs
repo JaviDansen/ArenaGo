@@ -1,8 +1,8 @@
 'use strict';
 
 // Utilitário de preparação exclusivamente local. Não carrega dotenv nem aceita URL.
-const { createHash, randomUUID } = require('node:crypto');
-const { readFileSync } = require('node:fs');
+const { randomUUID } = require('node:crypto');
+const { verifyHistoricalMigrationCheckout } = require('./verify-historical-migration-checkout.cjs');
 const path = require('node:path');
 const readline = require('node:readline/promises');
 const { Writable } = require('node:stream');
@@ -84,24 +84,7 @@ function validateLaunch(env, args, stdinIsTTY, stdoutIsTTY) {
 }
 
 function expectedMigrations(folder = path.resolve(__dirname, '../drizzle')) {
-  const journal = JSON.parse(readFileSync(path.join(folder, 'meta/_journal.json'), 'utf8'));
-  const checkoutTags = [...EXPECTED_TAGS, '0010_admin_totp_enrollment', '0011_push_installations', '0012_queue_recent_results_index'];
-  if (journal.version !== '7' || journal.dialect !== 'postgresql' || !Array.isArray(journal.entries)
-      || journal.entries.length !== checkoutTags.length) throw new Error('Journal incompatível.');
-  const migrations = journal.entries.map((entry, index) => {
-    if (entry.idx !== index || entry.tag !== checkoutTags[index] || !Number.isSafeInteger(entry.when)
-        || (index > 0 && entry.when <= journal.entries[index - 1].when)) throw new Error('Journal incompatível.');
-    const sql = readFileSync(path.join(folder, `${entry.tag}.sql`), 'utf8');
-    return { when: String(entry.when), hash: createHash('sha256').update(sql).digest('hex') };
-  });
-  // Canonical hash only approves checkout suffixes; physical DB hashes stay byte-exact.
-  const suffixHash = index => createHash('sha256').update(
-    readFileSync(path.join(folder, `${checkoutTags[index]}.sql`), 'utf8').replace(/\r\n/g, '\n'),
-  ).digest('hex');
-  if (migrations[9].when !== '1796385600000' || suffixHash(9) !== '3f542cdd876994d500b8f8d99fdbf1f915286d855ff9311c66e47c12f1b1242f') throw new Error('Unapproved migration suffix.');
-  if (migrations[10].when !== '1796385600001' || suffixHash(10) !== 'a20bb7716ffd27d96cd12078350adc219a0b1b0c5273763490c7da1046397790') throw new Error('Unapproved push migration suffix.');
-  if (migrations[11].when !== '1796385600002' || suffixHash(11) !== 'ba756acc766973c514e5aea61294f1a22cdd0db8c7c7aaea9ded8ab0a796fd60') throw new Error('Unapproved participant results index suffix.');
-  return migrations.slice(0, EXPECTED_TAGS.length);
+  return verifyHistoricalMigrationCheckout(folder, EXPECTED_TAGS);
 }
 
 async function question(prompt, hidden = false) {

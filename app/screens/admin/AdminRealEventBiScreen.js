@@ -7,6 +7,18 @@ import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminL
 import { AdminBiRanking, AdminBiRatings } from './components/AdminBiResults';
 import { adminEventPhases, formatAdminDate } from '../../services/adminEventsService';
 import useAdminBi from './useAdminBi';
+import { formatAdminDuration } from './formatAdminDuration';
+
+const overviewMetrics = [
+  ['Participações registradas', 'participations'], ['Participações únicas', 'uniqueParticipants'],
+  ['Atendimentos concluídos', 'completed'], ['Ausências registradas', 'absent'],
+];
+const durationMetrics = [
+  ['durationA', 'Indicador A', 'Tempo médio da entrada até a última experiência concluída'],
+  ['durationB', 'Indicador B', 'Tempo médio da entrada até a saída voluntária'],
+];
+
+// The consolidated BI still uses its existing duration presentation.
 export function formatBiDuration(seconds) {
   if(seconds===null)return 'Sem população elegível';
   const minutes=Math.floor(seconds/60);
@@ -14,7 +26,11 @@ export function formatBiDuration(seconds) {
 }
 export default function AdminEventBiScreen({navigation,route,eventId:selected}) {
   const eventId=selected??route?.params?.eventId;
-  const {data,pending,refreshing,error,stale,refresh}=useAdminBi(navigation,eventId);
+  const {data,pending,refreshing,error,stale,refresh,discard}=useAdminBi(navigation,eventId);
+  const openAudience = () => {
+    if (!data || !discard(data)) return;
+    navigation.navigate('AdminEventBiAudience', { eventId: data.event.id });
+  };
   return <AdminLiveScreen title="BI do Evento" eyebrow="PAINEL DO EVENTO" subtitle="Acompanhe os resultados e indicadores do evento."
     navigation={navigation} backLabel="Voltar ao evento" onBack={()=>navigation.popTo('AdminRealEvent',{eventId})} showTabs
     refreshControl={<RefreshControl refreshing={Boolean(refreshing)} onRefresh={refresh} tintColor={c.accent} />}>
@@ -26,17 +42,25 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected}) 
         <Text style={s.body}>{adminEventPhases[data.event.effectivePhase]}</Text><Text style={s.body}>
           {data.event.effectivePhase==='closed'?'Resultados de evento encerrado':'Resultados parciais · atualização periódica'}</Text></View></View>
       <Text style={styles.heading}>VISÃO GERAL</Text><View style={styles.grid}>
-        {[['Participações registradas','participations'],['Entradas na Arena','arenaEntries'],['Atendimentos concluídos','completed'],['Ausências registradas','absent']].map(([label,key])=>
-          <View key={key} style={[s.card,styles.metric]}><Text style={styles.number}>{data.overview[key]}</Text><Text style={s.body}>{label}</Text></View>)}
+        {overviewMetrics.map(([label, key]) => <View key={key} style={[s.card, styles.metric]} testID={`admin-bi-${key}`}>
+          <Text style={data.overview[key] === null ? styles.unavailable : styles.number}>{data.overview[key] ?? 'Indisponível'}</Text>
+          <Text style={s.body}>{label}</Text>
+        </View>)}
       </View>
       {data.overview.participations===0&&<AdminNotice title="Evento sem participações" />}
       <AdminBiRanking ranking={data.ranking} />
       <AdminBiRatings ratings={data.ratings} />
       <View style={s.card}><Text style={s.title}>Tempo de participação</Text><View style={styles.grid}>
-        {[[data.durationA,'Até a última experiência concluída'],[data.durationB,'Até a saída voluntária']].map(([metric,label])=><View key={label} style={styles.duration}>
-          <Text style={s.body}>{label}</Text><Text style={styles.durationValue}>{formatBiDuration(metric.meanSeconds)}</Text><Text style={s.body}>{metric.population} participações elegíveis</Text></View>)}
+        {durationMetrics.map(([key, indicator, label]) => <View key={key} style={styles.duration} testID={`admin-bi-${key}`}>
+          <Text style={s.body}>{label}</Text>
+          <Text style={styles.durationValue}>{data[key].meanSeconds === null ? 'Sem população elegível' : formatAdminDuration(data[key].meanSeconds)}</Text>
+          <Text style={s.body}>{indicator} · {data[key].population} participações elegíveis</Text>
+        </View>)}
       </View></View>
-      <AdminAudience audience={data.audience} />
+      <AdminAudience audience={data.audience} games={false}>
+        <AdminButton label="Ver mais" accessibilityLabel="Ver mais sobre o perfil do público"
+          variant="secondary" onPress={openAudience} />
+      </AdminAudience>
       <Text style={s.body}>Última consulta: {formatAdminDate(data.observedAt,data.event.timezone)}</Text>
     </>}
   </AdminLiveScreen>;
@@ -44,5 +68,6 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected}) 
 const styles=StyleSheet.create({
   heading:{color:c.muted,fontWeight:'700',letterSpacing:2,marginTop:20},grid:{flexDirection:'row',flexWrap:'wrap',gap:10},
   metric:{flexGrow:1,flexBasis:'45%',minWidth:130},number:{color:c.text,fontSize:32,fontWeight:'700',marginVertical:6},
+  unavailable:{color:c.muted,fontSize:16,fontWeight:'700',marginVertical:6},
   duration:{flexGrow:1,flexBasis:'45%',minWidth:180,marginTop:12},durationValue:{color:c.text,fontSize:23,fontWeight:'700',marginVertical:8},
 });

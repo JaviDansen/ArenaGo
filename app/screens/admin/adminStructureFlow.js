@@ -29,6 +29,7 @@ function target(items, command) {
 }
 
 function recoveryMessage(record) {
+  if (record.kind === 'addExperience' && !record.templateId) return 'Confira a estrutura: a tentativa anterior pode ter sido salva. Após encerrar a tentativa, selecione uma experiência do catálogo.';
   if (record.flight) return 'Envio em andamento. Aguarde a atualização.';
   if (record.error?.code === 'IDEMPOTENCY_IN_PROGRESS') return 'Solicitação ainda em processamento. Confira a estrutura antes de repetir.';
   if (record.error?.status && !record.error.outcomeUnknown) return problem(record.error);
@@ -38,10 +39,10 @@ function recoveryMessage(record) {
 
 export function createStructureFlow({ client, eventId, intents, newKey, isCurrent }) {
   const pending = () => structureIntentsFor(intents, eventId);
-  let state = { data: null, loading: true, busy: false, denied: false, message: '', pending: [] };
+  let state = { data: null, loading: true, refreshing: false, readError: false, busy: false, denied: false, message: '', pending: [] };
   let reviewed = new Map();
-  let listener, generation = 0;
-  const active = () => Boolean(listener && isCurrent());
+  let listener, generation = 0, reading = false, focused = true;
+  const active = () => Boolean(listener && focused && isCurrent());
   const canReview = record => Boolean(record && reviewed.has(record) && reviewed.get(record) === record.attempts &&
     !record.flight && intents.get(record.id) === record);
   function update(patch) {
@@ -51,14 +52,15 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
   }
   function deny(error) {
     generation++;
-    update({ denied: true, data: null, loading: false, busy: false, pending: [], message: problem(error) });
+    update({ denied: true, data: null, loading: false, refreshing: false, busy: false, pending: [], message: problem(error) });
   }
 
   async function refresh(notice = '', afterWrite = false) {
-    if (!active() || state.denied || (state.busy && !afterWrite)) return;
+    if (!active() || state.denied || reading || (state.busy && !afterWrite)) return;
+    reading = true;
     const ticket = ++generation;
     reviewed = new Map();
-    update({ loading: true, data: null, message: '', pending: [] });
+    update({ loading: !state.data, refreshing: Boolean(state.data) && !afterWrite, message: '' });
     try {
       const observed = pending().map(record => ({ record, flight: record.flight, attempts: record.attempts }));
       const responses = await Promise.allSettled([
@@ -89,7 +91,7 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
         }
       }
       const outstanding = pending();
-      update({ data: { event, items, readiness }, loading: false, busy: false, message: notice || (outstanding.length === 1 ?
+      update({ data: { event, items, readiness }, loading: false, refreshing: false, readError: false, busy: false, message: notice || (outstanding.length === 1 ?
         recoveryMessage(outstanding[0]) : ''), pending: outstanding });
       for (const flight of new Set(observed.map(item => item.flight).filter(Boolean))) {
         void flight.then(recheck, recheck);
@@ -98,8 +100,8 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
     } catch (error) {
       if (!active() || ticket !== generation) return;
       if ([401, 403].includes(error?.status)) deny(error);
-      else update({ data: null, loading: false, busy: false, message: [notice, problem(error)].filter(Boolean).join(' ') });
-    }
+      else update({ ...(!error?.isNetworkError && !(error?.status >= 500) ? { data: null } : {}), loading: false, refreshing: false, readError: true, pending: pending(), busy: false, message: [notice, problem(error)].filter(Boolean).join(' ') });
+    } finally { if (ticket === generation) reading = false; }
   }
 
   async function submit(action) {
@@ -123,14 +125,15 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
 
   return {
     isActive: active,
+    setFocused(value) { focused = value; if (!value) { generation++; reading = false; state = { ...state, loading: false, refreshing: false }; } },
     canReview,
     recoveryMessage,
     snapshot: () => state,
-    mount(callback) { listener = callback; void refresh(); return () => { generation++; listener = null; }; },
+    mount(callback) { focused = true; listener = callback; void refresh(); return () => { generation++; reading = false; listener = null; }; },
     refresh: () => refresh(),
     denyCatalog: error => { if (active() && [401, 403].includes(error?.status)) deny(error); },
     async save(command, displayed = state.data) {
-      if (!active() || !state.data || displayed !== state.data || state.busy || state.loading ||
+      if (!active() || !state.data || displayed !== state.data || state.busy || reading || state.readError || state.loading ||
           state.data.readiness.effectivePhase === 'closed' || state.data.event.effectivePhase === 'closed') return;
       const { group, station } = target(state.data.items, command);
       const { kind } = command;
@@ -155,6 +158,8 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
           }
         } else if (kind === 'addExperience' && command.template) {
           ({ templateId, value } = prepareEventTemplate(command.template, state.data.items));
+        } else if (kind === 'addExperience') {
+          throw new Error('Selecione uma experiência do catálogo.');
         } else value = configurationName(command.value, kind.endsWith('Station') ? 120 : 160);
       } catch (error) { update({ message: error.message }); return; }
       const action = { eventId, kind, experienceId: kind === 'addExperience' ? undefined : command.experienceId,
@@ -174,7 +179,7 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
     retry(action) {
       if (active() && state.data && canReview(action) && action.kind !== 'availability' &&
           state.data.readiness.effectivePhase !== 'closed' && state.data.event.effectivePhase !== 'closed' &&
-          !state.busy && !state.loading) return submit(action);
+          !state.busy && !reading && !state.readError && !state.loading) return submit(action);
     },
     discard(action) {
       if (active() && state.data && !state.busy && canReview(action) && forgetStructureIntent(intents, action)) {

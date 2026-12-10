@@ -14,6 +14,8 @@ import AdminEventManagementInfoScreen from './AdminEventManagementInfoScreen';
 import AdminGeneralBiScreen from './AdminGeneralBiScreen';
 import AdminRealHistoryScreen from './AdminRealHistoryScreen';
 import AdminHistorySummaryScreen from './AdminHistorySummaryScreen';
+import AdminHistoryDetailsScreen from './AdminHistoryDetailsScreen';
+import AdminEventBiAudienceScreen from './AdminEventBiAudienceScreen';
 import AdminExperienceCatalogScreen from './AdminExperienceCatalogScreen';
 import AdminUsersPermissionsScreen from './AdminUsersPermissionsScreen';
 import AdminBottomBar from './components/AdminBottomBar';
@@ -50,6 +52,8 @@ export default function AdminDemoNavigator() {
         <Stack.Screen name="AdminEventManagementInfo" component={AdminEventManagementInfoScreen} />
         <Stack.Screen name="AdminEventSetup" component={AdminEventSetupScreen} />
         <Stack.Screen name="AdminHistorySummary" component={AdminHistorySummaryScreen} />
+        <Stack.Screen name="AdminHistoryDetails" component={AdminHistoryDetailsScreen} />
+        <Stack.Screen name="AdminEventBiAudience" component={AdminEventBiAudienceScreen} />
       </Stack.Navigator>
     </AdminStaffSession.Provider>
   </AdminSetupIntents.Provider>;

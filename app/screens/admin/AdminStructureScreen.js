@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import { randomUUID } from 'expo-crypto';
 import { useAuth } from '../../context/AuthContext';
@@ -7,6 +7,7 @@ import { adminEventPhases } from '../../services/adminEventsService';
 import { AdminSetupIntents } from './adminSetupIntents';
 import { createStructureFlow } from './adminStructureFlow';
 import { adminReadOwner } from './useAdminEvents';
+import CatalogIcon from '../../components/ui/CatalogIcon';
 import AdminEventTemplatePicker from './components/AdminEventTemplatePicker';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
@@ -47,8 +48,9 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
   const chosen = selection?.flow === flow ? selection : null;
   useEffect(() => {
     const dispose = flow.mount(value => setModel({ flow, state: value }));
-    const off = navigation.addListener('focus', flow.refresh);
-    return () => { off(); dispose(); };
+    const off = navigation.addListener('focus', () => { flow.setFocused(true); void flow.refresh(); });
+    const blur = navigation.addListener('blur', () => flow.setFocused(false));
+    return () => { off(); blur(); dispose(); };
   }, [flow, navigation]);
 
   const data = state.data;
@@ -56,7 +58,7 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
   const group = groups.find(item => item.id === chosen?.experienceId);
   const station = group?.stations.find(item => item.id === chosen?.stationId);
   const closed = data?.readiness.effectivePhase === 'closed' || data?.event.effectivePhase === 'closed';
-  const locked = state.busy || closed;
+  const locked = state.busy || state.refreshing || state.readError || closed;
   const dirty = Boolean(!state.denied && draft && submitted.current !== draft && draft.value.trim() !== (draft.original ?? ''));
   const canAct = () => flow.isActive() && navigation.isFocused();
   const back = () => {
@@ -100,14 +102,16 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
       if (submitted.current === action) submitted.current = null;
     }
   }
-  return <AdminLiveScreen key={draft?.kind ?? chosen?.stationId ?? 'list'} title="Experiências e estações"
+  return <AdminLiveScreen title="Experiências e estações"
     subtitle="Gerencie as experiências e os pontos de atendimento do evento."
     backLabel={returnToSetup ? 'Voltar à configuração' : 'Voltar ao painel'}
-    onBack={back} backDisabled={state.busy} bottomSafeArea>
+    onBack={back} backDisabled={state.busy} bottomSafeArea
+    refreshControl={<RefreshControl refreshing={state.refreshing} enabled={!state.busy && !state.denied && !state.loading}
+      onRefresh={() => { if (canAct() && !flow.snapshot().busy) void flow.refresh(); }} />} >
     {state.message && !state.pending.some(record => flow.recoveryMessage(record) === state.message) ?
       <AdminNotice title={state.message} tone={state.denied || !data ? 'error' : 'info'} /> : null}
     {state.loading && <AdminNotice title="Consultando estrutura e prontidão..." />}
-    {!state.denied && !state.loading && <AdminButton label={data ? 'Atualizar' : 'Tentar novamente'}
+    {!data && !state.denied && !state.loading && <AdminButton label="Tentar novamente"
       compact variant="ghost" disabled={state.busy} onPress={flow.refresh} />}
     {data && <>
       <View style={[s.card, s.row]}><AdminIconTile name="calendar" /><View style={s.grow}>
@@ -151,7 +155,7 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
         <AdminButton label="Confirmar gravação" disabled={locked} onPress={() => save(draft)} />
         <AdminButton label="Cancelar" variant="ghost" disabled={state.busy} onPress={() => setEditor(null)} />
       </View> : station ? <View style={s.card}>
-        <Text style={s.body}>{group.name}</Text><Text style={s.title}>{station.label}</Text>
+        <CatalogIcon iconKey={group.iconKey} /><Text style={s.body}>{group.name}</Text><Text style={s.title}>{station.label}</Text>
         <Text style={station.availability === 'available' ? styles.available : s.body}>{status(station)}</Text>
         <Text style={s.body}>{station.pendingServiceSessionId ? 'Chamada pendente' : 'Sem chamada pendente'}</Text>
         <AdminButton label="Editar identificação" variant="secondary" disabled={locked} onPress={() => begin('renameStation', group, station)} />
@@ -161,13 +165,12 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
         <AdminButton label="Voltar à estrutura" variant="ghost" onPress={() => setSelection(null)} />
       </View> : <>
         {selectedGroup ? <AdminButton label="Ver todas as experiências" variant="ghost" onPress={() => setSelection(null)} /> :
-          <View style={styles.tools}><View style={styles.tool}><AdminButton label="Adicionar experiência" disabled={locked} onPress={() => begin('addExperience')} /></View>
-            <View style={styles.tool}><AdminButton label="Selecionar do catálogo" variant="secondary" disabled={locked}
-              onPress={() => setCatalog(flow)} /></View></View>}
+          <View style={styles.tools}><View style={styles.tool}><AdminButton label="Adicionar experiência" disabled={locked} onPress={() => setCatalog(flow)} /></View>
+            </View>}
         <Text accessibilityRole="header" style={[s.title, styles.heading]}>{selectedGroup ? 'Experiência selecionada' : 'Experiências do evento'}</Text>
         {!groups.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
         {(selectedGroup ? [selectedGroup] : groups).map(item => <View key={item.id} style={s.card}>
-          <View style={s.row}><AdminIconTile name="folder" /><View style={s.grow}><Text style={s.title}>{item.name}</Text>
+          <View style={s.row}><CatalogIcon iconKey={item.iconKey} /><View style={s.grow}><Text style={s.title}>{item.name}</Text>
             <Text style={s.body}>{count(item.stations.length, 'estação', 'estações')}</Text></View></View>
           <AdminButton label="Editar nome" accessibilityLabel={'Editar experiência ' + item.name} variant="ghost" compact disabled={locked}
             onPress={() => begin('renameExperience', item)} />
@@ -175,7 +178,7 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
             accessibilityLabel={row.label + ', ' + item.name + ', ' + status(row) + (row.pendingServiceSessionId ? ', chamada pendente' : '')}
             onPress={() => setSelection({ flow, experienceId: item.id, stationId: row.id })}
             style={({ pressed }) => [styles.station, s.row, pressed && styles.pressed]}>
-            <View style={s.grow}><Text style={styles.label}>{row.label}</Text>
+            <CatalogIcon iconKey={item.iconKey} size={20} /><View style={s.grow}><Text style={styles.label}>{row.label}</Text>
               {row.pendingServiceSessionId && <Text style={s.body}>Chamada pendente</Text>}</View>
             <Text style={row.availability === 'available' ? styles.available : styles.offline}>{status(row)}</Text>
             <AdminIcon name="chevron" size={18} />

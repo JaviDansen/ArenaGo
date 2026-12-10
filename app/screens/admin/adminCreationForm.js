@@ -15,7 +15,11 @@ export function eventIdentity(form) {
   if (code.length < 4 || code.length > 64 || !/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(code)) {
     throw new Error('Use de 4 a 64 letras ou números ASCII, com hífens apenas entre grupos.');
   }
-  return { name, accessCode: code.toUpperCase() };
+  const location = form.location == null ? null : form.location.trim();
+  if (location && (Array.from(location).length > 240 || /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(location))) throw new Error('Informe uma localização de até 240 caracteres.');
+  const icons = ['music','gamepad','fighting','computer','vr','racing','competition','target','sports','strategy','arcade','other'];
+  if (form.iconKey != null && !icons.includes(form.iconKey)) throw new Error('Selecione um ícone válido.');
+  return { name, accessCode: code.toUpperCase(), iconKey: form.iconKey ?? null, location: location || null };
 }
 
 export function creationTimezone(value) {

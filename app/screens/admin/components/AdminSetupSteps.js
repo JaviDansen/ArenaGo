@@ -1,3 +1,5 @@
+import CatalogIcon from '../../../components/ui/CatalogIcon';
+import { catalogIcons } from '../../../components/ui/catalogIcons';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { adminEventPhases, formatAdminDate } from '../../../services/adminEventsService';
@@ -19,6 +21,12 @@ export function IdentityStep({ state, flow, locked }) {
     <SettingsField label="Código de acesso" value={event?.accessCode ?? form.accessCode} onChangeText={change('accessCode')} />
     {!event && <AdminButton label="Gerar código" variant="secondary" disabled={locked}
       onPress={() => flow.editForm({ accessCode: 'ARENA-' + randomUUID().slice(0, 8).toUpperCase() })} />}
+    <SettingsField label="Localização física (opcional)" value={event?.location ?? form.location ?? ''} onChangeText={change('location')} />
+    <View style={s.row}><CatalogIcon iconKey={event?.iconKey ?? form.iconKey} /><Text style={s.body}>Ícone do evento (opcional)</Text></View>
+    {!event && <><View style={s.row}>{Object.entries(catalogIcons).map(([key, [label]]) =>
+      <AdminButton key={key} label={label} selected={form.iconKey === key} variant="secondary" disabled={locked}
+        onPress={() => flow.editForm({ iconKey: key })} />)}</View>
+      <AdminButton label="Usar ícone padrão" variant="ghost" disabled={locked} onPress={() => flow.editForm({ iconKey: null })} /></>}
     <Text style={s.body}>{event ? 'Código definitivo deste evento.' : 'A disponibilidade do código é confirmada ao criar o evento. Depois disso, o código é definitivo.'}</Text>
   </SettingsSection>;
 }
@@ -56,9 +64,6 @@ export function EventStructureStep({ state, flow, locked, catalog, openCatalog }
   return <>
     <SettingsSection title={stepTitles[2]} icon="folder">
       <Text style={s.title}>{state.event.name}</Text>
-      <SettingsField label="Nome da experiência" value={state.experience}
-        onChangeText={locked ? undefined : experience => flow.editSetup({ experience })} />
-      <AdminButton label="Adicionar experiência" variant="secondary" disabled={locked} onPress={() => flow.run('experience')} />
       {!catalog && <AdminButton label="Selecionar do catálogo" variant="secondary"
         disabled={locked || state.uncertain || !state.eventId} onPress={openCatalog} />}
     </SettingsSection>
@@ -66,9 +71,9 @@ export function EventStructureStep({ state, flow, locked, catalog, openCatalog }
     <Text style={s.body}>Se um cadastro anterior ficou sem confirmação, confira a estrutura salva antes de cadastrar novamente.</Text>
     {!state.items.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
     {state.items.map(item => <SettingsSection key={item.id} title={item.name} icon="folder">
-      <Text style={s.body}>{item.stations.length} {item.stations.length === 1 ? 'estação' : 'estações'}</Text>
+      <CatalogIcon iconKey={item.iconKey} /><Text style={s.body}>{item.stations.length} {item.stations.length === 1 ? 'estação' : 'estações'}</Text>
       {item.stations.map(station => <View key={station.id} style={styles.summaryRow}>
-        <AdminIcon name="folder" size={20} />
+        <CatalogIcon iconKey={item.iconKey} size={20} />
         <Text style={[styles.rowText, s.grow]}>{station.label}</Text>
         <Text style={styles.detail}>{station.availability === 'available' ? 'Disponível' : 'Indisponível'}</Text>
       </View>)}

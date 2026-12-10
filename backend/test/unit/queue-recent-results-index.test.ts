@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
@@ -45,7 +46,19 @@ test("REF01 migration 0012 preserva o prefixo do journal e acrescenta somente os
   const folder = resolve(__dirname, "../../drizzle/meta");
   const json = (name: string) => JSON.parse(readFileSync(resolve(folder, name), "utf8"));
   const journal = json("_journal.json"), previous = json("0010_snapshot.json"), current = json("0011_snapshot.json");
-  assert.equal(journal.entries.length, 12);
+  const prefix = journal.entries.slice(0, 12);
+  const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+  assert.equal(prefix.length, 12);
+  assert.equal(journal.version, "7");
+  assert.equal(journal.dialect, "postgresql");
+  // Pin the history through 0012 independently of the approved suffixes in the current checkout.
+  assert.equal(sha(JSON.stringify(prefix.map(({ idx, version, when, tag, breakpoints }: {
+    idx: number; version: string; when: number; tag: string; breakpoints: boolean;
+  }) => [idx, version, when, tag, breakpoints]))),
+  "f9a253ec8e04064b354ce6057a293dfab8f07295fcc65a1bf77beb36229ffb4e");
+  assert.equal(sha(prefix.map(({ tag }: { tag: string }) =>
+    sha(readFileSync(resolve(folder, "..", `${tag}.sql`), "utf8").replace(/\r\n/g, "\n"))).join("\n")),
+  "0d0adf29ff803fabd567b9ef5ee23ede6718a8b68841bb52bfe3902425c35a81");
   assert.deepEqual(journal.entries[11], { idx: 11, version: "7", when: 1796385600002, tag: "0012_queue_recent_results_index", breakpoints: true });
   assert.equal(current.prevId, previous.id); assert.notEqual(current.id, previous.id);
   const index = current.tables["public.queue_entries"].indexes.ix_queue_entries_participation_closed;

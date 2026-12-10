@@ -77,3 +77,26 @@ test('ADMIN-08.D seletor remove resultados ao perder acesso e ignora a resposta 
     assert.ok(!has(h, 'Modelo 1'));
   } finally { finish(page([])); h.unmount(); }
 });
+
+test('REF03 catálogo apresenta carregamento, erro, nova tentativa e estado vazio', async () => {
+  let rejectInitial, resolveRetry, calls = 0;
+  const initial = new Promise((_, reject) => { rejectInitial = reject; });
+  const retry = new Promise(resolve => { resolveRetry = resolve; });
+  const client = { get() { calls++; return calls === 1 ? initial : retry; } };
+  const h = createHarness('screens/admin/components/AdminEventTemplatePicker.js', {
+    props: { client, items: [], onSelect: assert.fail, onCancel() {}, onDenied: assert.fail },
+  });
+  try {
+    assert.ok(has(h, 'Consultando modelos ativos'));
+    rejectInitial({ status: 503 });
+    await pump(h);
+    assert.ok(button(h, 'Atualizar modelos'));
+    assert.equal(button(h, 'Usar modelo Modelo 1'), undefined);
+    h.act(() => h.press('Atualizar modelos'));
+    assert.ok(has(h, 'Consultando modelos ativos'));
+    resolveRetry(page([]));
+    await pump(h);
+    assert.ok(has(h, 'Nenhum modelo ativo encontrado'));
+    assert.equal(calls, 2);
+  } finally { resolveRetry(page([])); h.unmount(); }
+});

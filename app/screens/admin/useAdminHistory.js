@@ -3,10 +3,10 @@ import { useAuth } from '../../context/AuthContext';
 import { adminReadError } from '../../services/adminEventsService';
 import { adminReadOwner } from './useAdminEvents';
 
-export default function useAdminHistory(navigation, read, paginated = false) {
+export default function useAdminHistory(navigation, read, paginated = false, { detail = false } = {}) {
   const auth = useAuth();
   const owner = adminReadOwner(auth), client = auth.httpClient;
-  const scope = useMemo(() => ({}), [owner, client, navigation, read, paginated]);
+  const scope = useMemo(() => ({}), [owner, client, navigation, read, paginated, detail]);
   const live = useRef(null), control = useRef(null);
   live.current = { scope, auth };
   const [snapshot, setSnapshot] = useState(null);
@@ -31,7 +31,7 @@ export default function useAdminHistory(navigation, read, paginated = false) {
           if (!valid()) return;
           data = result;
         } else {
-          const items = new Map((more ? data : []).map(item => [item.id, item]));
+          const items = more ? [...data] : [];
           const cursors = new Set(more ? seen : []);
           let next = more ? cursor : null, pages = more ? loadedPages : 0;
           // Rebuild the pages already visible after focus or manual refresh so
@@ -43,11 +43,13 @@ export default function useAdminHistory(navigation, read, paginated = false) {
             next = result.nextCursor;
             if (next && cursors.has(next)) throw new Error('Cursor repetido.');
             if (next) cursors.add(next);
-            for (const item of result.items) items.set(item.id, item);
+            items.push(...result.items);
             pages++;
             if (!next) break;
           }
-          data = [...items.values()];
+          // Comment IDs stay on the server. Apply each cursor once and keep
+          // separate evaluations even when their visible fields are identical.
+          data = detail ? items : [...new Map(items.map(item => [item.id, item])).values()];
           cursor = next;
           seen = cursors;
           loadedPages = pages;
@@ -66,13 +68,24 @@ export default function useAdminHistory(navigation, read, paginated = false) {
         failedMore = more && !unavailable;
         publish({ error: adminReadError(error), stale: data !== null });
       } finally {
-        busy = false;
-        if (ticket !== generation && current()) void load();
+        if (ticket === generation || !detail) busy = false;
+        if (!detail && ticket !== generation && current()) void load();
       }
     }
 
     const offFocus = navigation.addListener('focus', () => { void load(); });
-    const offBlur = navigation.addListener('blur', () => { generation++; });
+    const offBlur = navigation.addListener('blur', () => {
+      generation++;
+      if (detail && live.current.scope === scope) {
+        busy = false;
+        data = null;
+        cursor = null;
+        loadedPages = 0;
+        seen = new Set();
+        failedMore = false;
+        setSnapshot(null);
+      }
+    });
     control.current = { scope, load, retry: () => load(failedMore) };
     void load();
     return () => {
@@ -81,7 +94,7 @@ export default function useAdminHistory(navigation, read, paginated = false) {
       offBlur();
       if (control.current?.scope === scope) control.current = null;
     };
-  }, [scope, owner, client, navigation, read, paginated]);
+  }, [scope, owner, client, navigation, read, paginated, detail]);
 
   return {
     ...(owner && snapshot?.scope === scope ? snapshot : { pending: Boolean(owner && read) }),

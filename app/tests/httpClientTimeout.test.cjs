@@ -94,3 +94,22 @@ test('status estrito recusa outro 2xx sem confirmar o resultado da escrita', asy
     error => error.status === 202 && error.code === 'UNEXPECTED_HTTP_STATUS' && error.outcomeUnknown);
   assert.equal(h.timers.size, 0);
 });
+
+for (const expiresFirst of [false, true]) {
+  test('REF03 STAFF-R1 404 ' + (expiresFirst ? 'após timeout não equivale a recusa reconhecida' :
+    'antes do timeout é entregue ao chamador'), async () => {
+    const started = deferred(), response = deferred(), delivered = [];
+    const h = fixture(async () => { started.resolve(); return response.promise; });
+    const request = h.client.get('/staff/events/test/stations').catch(error => { delivered.push(error); });
+    await started.promise;
+    if (expiresFirst) { h.expire(); await request; }
+    response.resolve({ ok: false, status: 404, text: async () => '{"code":"RESOURCE_NOT_FOUND"}' });
+    await request;
+    // Barreira da promise do transporte, sem espera de relógio.
+    await response.promise;
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0].status, expiresFirst ? null : 404);
+    assert.equal(delivered[0].isTimeout, expiresFirst);
+    assert.equal(h.timers.size, 0);
+  });
+}

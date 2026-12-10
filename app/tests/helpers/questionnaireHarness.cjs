@@ -75,9 +75,15 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
       return loadModule('components/ui/catalogIcons.js', require).exports;
     }
     if (typeof id === 'string' && /(?:^|\/)CatalogIcon(?:\.js)?$/.test(id)) {
+      const react = wrappedRequire('react');
+      // React renderers need a React element. The tree walker also accepts the plain UI stub.
+      const LineIcon = typeof react.createElement === 'function'
+        ? props => react.createElement('LineIcon', props)
+        : createParticipantUiStubs().LineIcon;
       return loadModule('components/ui/CatalogIcon.js', dependency => {
         if (dependency === 'react-native') return { Text: 'Text' };
-        if (dependency === './LineIcon') return { __esModule: true, default: createParticipantUiStubs().LineIcon };
+        if (dependency === './LineIcon') return { __esModule: true, default: LineIcon };
+        if (dependency === 'react' || dependency === 'react/jsx-runtime') return wrappedRequire(dependency);
         return require(dependency);
       }).exports;
     }

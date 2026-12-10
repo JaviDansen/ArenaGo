@@ -225,8 +225,10 @@ const realStaffScreens = [
   'StaffStationOperationalScreen.js',
   'components/StaffEntrySections.js',
   'components/StaffLiveScreen.js',
+  'components/StaffRefreshContext.js',
   'components/StaffStationSections.js',
   'components/StaffSyncFeedback.js',
+  'components/staffDisabledButton.js',
   'useStaffPolling.js',
 ];
 

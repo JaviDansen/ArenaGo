@@ -24,7 +24,7 @@ export function configurationProjection(condition:SQL=sql`true`,clock:SQL=sql`cl
       WHEN e.at<e.starts_at THEN 'scheduled' WHEN NOT e.ready THEN 'not_ready' ELSE 'open' END AS phase,
     (e.ready AND e.status NOT IN ('closing','closed') AND e.closure_requested_at IS NULL AND e.starts_at<=e.at AND e.at<e.official_ends_at) AS accepting
     FROM readiness e)
-  SELECT id,name,access_code_normalized AS "accessCode",timezone,status AS "statusStored",phase AS "effectivePhase",external_queue_enabled AS "externalQueueEnabled",
+  SELECT id,name,icon_key AS "iconKey",location,access_code_normalized AS "accessCode",timezone,status AS "statusStored",phase AS "effectivePhase",external_queue_enabled AS "externalQueueEnabled",
     closure_mode AS "closureMode",
     to_char(starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "startsAt",
     CASE WHEN phase='closed' AND ${effectiveEventDeadline()}<=at
@@ -52,11 +52,11 @@ export function readinessView(row:ConfigurationRow){
   return {ready:row.ready,missing,checks};
 }
 export function configurationEventView(row:ConfigurationRow){
-  return {id:row.id,name:row.name,accessCode:row.accessCode,timezone:row.timezone,startsAt:row.startsAt,officialEndsAt:row.officialEndsAt,operationalDeadlineAt:row.operationalDeadlineAt,
+  return {id:row.id,name:row.name,iconKey:row.iconKey??null,location:row.location??null,accessCode:row.accessCode,timezone:row.timezone,startsAt:row.startsAt,officialEndsAt:row.officialEndsAt,operationalDeadlineAt:row.operationalDeadlineAt,
     statusStored:row.statusStored,closureMode:row.closureMode,closureRequestedAt:row.closureRequestedAt,adminDeadlineAt:row.adminDeadlineAt,externalQueueEnabled:row.externalQueueEnabled,
     effectivePhase:row.effectivePhase,readiness:readinessView(row),acceptingNewParticipations:row.acceptingNewParticipations,createdAt:row.createdAt,updatedAt:row.updatedAt};
 }
-export const experienceSelection=sql`SELECT id,event_id AS "eventId",name,experience_template_id AS "templateId",queue_accepting_entries AS "queueAcceptingEntries",last_queue_order::text AS "lastQueueOrder",
+export const experienceSelection=sql`SELECT id,event_id AS "eventId",name,(SELECT t.icon_key FROM experience_templates t WHERE t.id=experience_template_id) AS "iconKey",experience_template_id AS "templateId",queue_accepting_entries AS "queueAcceptingEntries",last_queue_order::text AS "lastQueueOrder",
   to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt" FROM experiences`;
 export const stationSelection=sql`SELECT s.id,s.experience_id AS "experienceId",s.label,s.availability,
   (SELECT p.id FROM service_sessions p WHERE p.station_id=s.id AND p.status='pending') AS "pendingServiceSessionId",

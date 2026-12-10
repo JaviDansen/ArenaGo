@@ -7,7 +7,7 @@ function confirm(condition) {
 export async function createAdminEvent(client, body, key) {
   const response = await client.post('/admin/events', body, mutationOptions(key));
   const event = parseAdminEvent(response?.event);
-  confirm(event.accessCode === body.accessCode && event.name === body.name &&
+  confirm((event.iconKey ?? null) === (body.iconKey ?? null) && (event.location ?? null) === (body.location ?? null) && event.accessCode === body.accessCode && event.name === body.name &&
     new Intl.DateTimeFormat('en', { timeZone: event.timezone }).resolvedOptions().timeZone === body.timezone &&
     event.externalQueueEnabled === body.externalQueueEnabled &&
     ['startsAt', 'officialEndsAt', 'operationalDeadlineAt'].every(field => Date.parse(event[field]) === Date.parse(body[field])));

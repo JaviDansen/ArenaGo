@@ -1,4 +1,4 @@
-import { addEventExperience, addEventExperienceFromTemplate, addEventStation, renameExperience, renameStation,
+import { addEventExperienceFromTemplate, addEventStation, renameExperience, renameStation,
   setStationAvailability } from '../../services/adminEventSetupService';
 
 export const reviewStructureLabel = 'Revisar operações pendentes de experiências e estações';
@@ -21,8 +21,7 @@ export function forgetStructureIntent(store, record) {
 
 async function send(client, { eventId, kind, experienceId, stationId, value, templateId, key }) {
   switch (kind) {
-    case 'addExperience': return templateId ? addEventExperienceFromTemplate(client, eventId, templateId, key) :
-      addEventExperience(client, eventId, value, key);
+    case 'addExperience': return addEventExperienceFromTemplate(client, eventId, templateId, key);
     case 'addStation': return addEventStation(client, eventId, experienceId, value, key);
     case 'renameExperience': return renameExperience(client, eventId, experienceId, value, key);
     case 'renameStation': return renameStation(client, eventId, experienceId, stationId, value, key);
@@ -33,6 +32,9 @@ async function send(client, { eventId, kind, experienceId, stationId, value, tem
 
 export function attemptStructureIntent(client, store, record) {
   if (record.flight || store.get(record.id) !== record) return null;
+  if (record.kind === 'addExperience' && !record.templateId) {
+    return Promise.reject({ code: 'LEGACY_EXPERIENCE_INTENT', outcomeUnknown: true });
+  }
   const retrying = Boolean(record.attempts);
   record.attempts = (record.attempts ?? 0) + 1;
   record.error = null;

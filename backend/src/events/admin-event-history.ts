@@ -38,6 +38,7 @@ const historyEvent = z.object({
 });
 export const historyCard = historyEvent.extend({
   participations: eventBiSchema.shape.overview.shape.participations,
+  uniqueParticipants: eventBiSchema.shape.overview.shape.uniqueParticipants,
   evaluationCount: eventBiSchema.shape.ratings.shape.count,
   evaluationMean: eventBiSchema.shape.ratings.shape.mean,
 });
@@ -48,7 +49,7 @@ export const historySummary = eventBiSchema.pick({ observedAt: true, ranking: tr
     scheduledDurationSeconds: z.number().nonnegative().finite(),
     closedEarly: z.boolean(),
   }),
-  overview: eventBiSchema.shape.overview.pick({ participations: true, completed: true }),
+  overview: eventBiSchema.shape.overview.pick({ participations: true, uniqueParticipants: true, completed: true }),
 });
 
 function utc(value: SQL) {
@@ -87,12 +88,12 @@ export function closedEventsPageQuery(page: HistoryPage, clock: SQL = databaseCl
     WHERE ${period} AND ${after}
     ORDER BY p.closed_at DESC,p.id DESC LIMIT ${page.limit + 1}
   ), participation_counts AS (
-    SELECT a.event_id,count(*) AS total FROM participations a JOIN page p ON p.id=a.event_id GROUP BY a.event_id
+    SELECT a.event_id,count(*) AS total,count(DISTINCT a.user_id) AS unique_total FROM participations a JOIN page p ON p.id=a.event_id GROUP BY a.event_id
   ), evaluation_counts AS (
     SELECT a.event_id,count(*) AS total,avg(v.rating) AS mean
     FROM evaluations v JOIN participations a ON a.id=v.participation_id JOIN page p ON p.id=a.event_id GROUP BY a.event_id
   )
-  SELECT ${eventColumns},coalesce(a.total,0)::float8 AS participations,
+  SELECT ${eventColumns},coalesce(a.total,0)::float8 AS participations,coalesce(a.unique_total,0)::float8 AS "uniqueParticipants",
     coalesce(v.total,0)::float8 AS "evaluationCount",v.mean::float8 AS "evaluationMean"
   FROM page p LEFT JOIN participation_counts a ON a.event_id=p.id
     LEFT JOIN evaluation_counts v ON v.event_id=p.id ORDER BY p.closed_at DESC,p.id DESC`;

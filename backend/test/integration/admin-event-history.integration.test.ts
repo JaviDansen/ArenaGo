@@ -74,6 +74,7 @@ test('ADMIN-10 PostgreSQL: prazo efetivo, períodos, keyset, busca e métricas d
 
         let card = (await list({ search: '%_' }))[0];
         assert.deepEqual([card.participations, card.evaluationCount, card.evaluationMean], [0,0,null]);
+        assert.equal(card.uniqueParticipants, 0);
         for (const [p, event] of [[20,1],[21,1],[22,2]]) {
           await client.query("INSERT INTO participations(id,event_id,user_id,arena_entered_at,status) VALUES($1,$2,$3,$4,'active')",
             [id(p), id(event), id(50), hoursFromClock(-170)]);
@@ -87,16 +88,20 @@ test('ADMIN-10 PostgreSQL: prazo efetivo, períodos, keyset, busca e métricas d
           [id(42),id(41),id(40),hoursFromClock(-169)]);
         card = (await list({ search: '%_' }))[0];
         assert.deepEqual([card.participations,card.evaluationCount,card.evaluationMean],[2,1,5]);
+        assert.equal(card.uniqueParticipants, 1);
         const [event] = await identify(1);
         const [{ metrics }] = await query(eventBiQuery(id(1)));
-        const summary = historySummary.parse({ ...metrics, event, observedAt: event.observedAt });
+        const missing = { available: false, reason: 'NO_HISTORY' };
+        const summary = historySummary.parse({ ...metrics, event, observedAt: event.observedAt,
+          audience: { age: missing, gender: missing }, comments: [] });
         assert.equal(summary.overview.participations,card.participations);
+        assert.equal(summary.overview.uniqueParticipants,card.uniqueParticipants);
         assert.equal(summary.ratings.mean,card.evaluationMean);
         assert.equal(summary.ratings.count,card.evaluationCount);
         assert.equal(summary.ratings.distribution[4].count,1);
         assert.equal(summary.ranking.reduce((total,row)=>total+row.completed,0),summary.overview.completed);
         assert.deepEqual(summary.durationA,{ population:1,meanSeconds:3600 });
-        assert.doesNotMatch(JSON.stringify(summary), /PRIVADO|audience|durationB/);
+        assert.doesNotMatch(JSON.stringify(summary), /PRIVADO|durationB/);
       } finally {
         try { await client.query('ROLLBACK'); } finally { client.release(); }
       }

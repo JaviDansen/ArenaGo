@@ -75,11 +75,17 @@ function HistoryCard({ event, onOpen }) {
       </View>
     </View>
     <View style={styles.metrics}>
-      <HistoryMetric centered icon="users" label="Participações" value={number.format(event.participations)} />
-      <HistoryMetric centered icon="star" label="Avaliações" value={number.format(event.evaluationCount)} />
-      <HistoryMetric centered icon="star" label="Nota média"
-        accessibilityLabel={event.evaluationMean === null ? 'Nota média indisponível: sem avaliações' : `Nota média: ${rating.format(event.evaluationMean)}`}
-        value={event.evaluationMean === null ? '—' : rating.format(event.evaluationMean)} />
+      <View style={styles.metricRow}>
+        <HistoryMetric centered style={styles.metric} icon="users" label="Participações" value={number.format(event.participations)} />
+        <HistoryMetric centered style={styles.metric} icon="users" label="Participações únicas"
+          value={event.uniqueParticipants === null ? 'Indisponível' : number.format(event.uniqueParticipants)} />
+      </View>
+      <View style={styles.metricRow}>
+        <HistoryMetric centered style={styles.metric} icon="star" label="Avaliações" value={number.format(event.evaluationCount)} />
+        <HistoryMetric centered style={styles.metric} icon="star" label="Nota média"
+          accessibilityLabel={event.evaluationMean === null ? 'Nota média indisponível: sem avaliações' : `Nota média: ${rating.format(event.evaluationMean)}`}
+          value={event.evaluationMean === null ? '—' : rating.format(event.evaluationMean)} />
+      </View>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Ver resumo" onPress={onOpen}
       style={({ pressed }) => [hs.tile, styles.open, pressed && styles.pressed]}>
@@ -103,7 +109,9 @@ const styles = StyleSheet.create({
   selectedText: { color: c.text, fontWeight: '700' },
   cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   cardTitle: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginBottom: 6 },
-  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginVertical: 10 },
+  metrics: { gap: 7, marginVertical: 10 },
+  metricRow: { flexDirection: 'row', gap: 7 },
+  metric: { flex: 1, flexBasis: 0, minWidth: 0 },
   open: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 },
   openText: { color: c.text, fontSize: 15, fontWeight: '600' },
   pressed: { opacity: 0.75 },

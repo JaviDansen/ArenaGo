@@ -128,7 +128,7 @@ for (const refusal of ['identity', 'hash'] as const) test('ADMIN-11 preflight re
     async end() { assert.equal(++closed,1); },
   };
   await assert.rejects(startAdminGeneralBiAfterPreflight(pool,migrations,async () => { initialized++; }),
-    refusal === 'identity' ? /Banco conectado diferente de arenago_roles_test/u : /hashes das nove migrations divergem/u);
+    refusal === 'identity' ? /Banco conectado diferente de arenago_roles_test/u : /hashes das migrations divergem/u);
   assert.equal(initialized,0);
   assert.equal(closed,1);
   assert.equal(connections,refusal === 'identity' ? 1 : 2);

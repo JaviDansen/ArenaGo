@@ -69,6 +69,34 @@ test('leitura silenciosa atualiza FIFO sem POST e conserva dados durante falha t
   assert.equal(r.store.getSnapshot().data.waiting[0].displayName, 'Bia');
   assert.equal(r.store.getSnapshot().error, 'stale');
 });
+
+for (const status of [403, 404]) {
+  test(`REF03 STAFF-R1 recusa ${status} limpa nomes, invalida sucesso antigo e permite releitura autorizada`, async () => {
+    const late = defer(); let mode = 'ready';
+    const r = await rig({ get: () => {
+      if (mode === 'late') return late.promise;
+      if (mode === 'denied') throw Object.assign(new Error('denied'), { status });
+      return body();
+    } });
+    assert.equal(r.store.getSnapshot().data.waiting[0].displayName, 'Ana');
+    mode = 'late'; const old = r.store.poll();
+    mode = 'denied'; await r.store.refresh();
+    assert.equal(r.store.getSnapshot().error, 'denied');
+    assert.equal(r.store.getSnapshot().data, null);
+    late.resolve(body()); await old;
+    assert.equal(r.store.getSnapshot().data, null);
+    assert.equal(r.store.getSnapshot().error, 'denied');
+    mode = 'ready'; await r.store.refresh();
+    assert.equal(r.store.getSnapshot().data.waiting[0].displayName, 'Ana');
+    const switched = defer(); mode = 'late';
+    // Nova solicitação pertence à autorização anterior; logout/desmontagem limpa o contexto.
+    r.client.get = () => switched.promise;
+    const leaving = r.store.poll(); r.setContext(null);
+    switched.resolve(body()); await leaving;
+    assert.equal(r.store.getSnapshot().data, null);
+    assert.equal(r.store.getSnapshot().context, null);
+  });
+}
 test('contrato valida identidade mínima, FIFO, contagem e resposta da operação', () => {
   assert.equal(api.parseEntryState(body(), id(3)).waiting[0].displayName, 'Ana');
   assert.throws(() => api.parseEntryState({

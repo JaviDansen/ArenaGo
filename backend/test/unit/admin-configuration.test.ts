@@ -92,7 +92,7 @@ test("E08.13 experiências e estações não aceitam reparent, FIFO ou alteraç�
 });
 test("E08.13 justificativa opcional é validada uniformemente em todas as operações",()=>{
   for(const [operation,schema]of Object.entries(configurationBodies)){
-    const body=operation==="create_event"?eventPayload:operation.includes("station")?{label:"Estação"}:{name:"Nome"};
+    const body=operation==="create_event"?eventPayload:operation==="create_experience"?{templateId:id(88)}:operation.includes("station")?{label:"Estação"}:{name:"Nome"};
     assert.equal(schema.safeParse(body).success,true);
     assert.equal(schema.safeParse({...body,reason:"  Configuração autorizada  "}).success,true);
     for(const reason of [null," ","x".repeat(501),"secret\0value",false])assert.equal(schema.safeParse({...body,reason}).success,false);
@@ -153,7 +153,7 @@ test('ADMIN-09 BI revalida Admin, sessão e TOTP antes dos agregados',async()=>{
   }
 });
 test('ADMIN-09 BI inclui evento vazio, fase oficial e snapshot de leitura consistente',async()=>{
-  const bi={overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],
+  const bi={overview:{participations:0,uniqueParticipants:0,arenaEntries:0,completed:0,absent:0},ranking:[],
     ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},durationA:{meanSeconds:null,population:0},durationB:{meanSeconds:null,population:0}};
   const f=readFixture({bi});const result=await f.service.bi(actor,eventId);
   assert.equal(result.event.id,eventId);assert.equal(result.event.effectivePhase,'open');assert.equal(result.audience.age.available,false);
@@ -205,7 +205,7 @@ test('ADMIN-10 paginação precisa, payload reduzido e predicados parametrizados
   assert.match(statement.sql,/ORDER BY p\.closed_at DESC,p\.id DESC LIMIT/);
   assert.match(statement.sql,/p\.closed_at>=p\.at-/);
   const card={id:eventId,name:'Arena',timezone:'UTC',effectivePhase:'closed',startsAt:at,officialEndsAt:at,closedAt:at,
-    participations:3,evaluationCount:0,evaluationMean:null};
+    participations:3,uniqueParticipants:1,evaluationCount:0,evaluationMean:null};
   const f=readFixture({history:[{...card,accessCode:'PRIVADO'},{...card,id:id(2)}]});
   const result=await f.service.history(actor,page);
   assert.deepEqual(result.items,[card]);
@@ -217,13 +217,13 @@ test('ADMIN-10 paginação precisa, payload reduzido e predicados parametrizados
 test('ADMIN-10 resumo reaproveita métricas do BI e mantém privados campos alheios ao contrato',async()=>{
   const identification={id:eventId,name:'Arena',timezone:'UTC',effectivePhase:'closed',startsAt:at,officialEndsAt:at,
     closedAt:at,observedAt:at,scheduledDurationSeconds:3600,closedEarly:true,accessCode:'PRIVADO'};
-  const bi={overview:{participations:3,arenaEntries:2,completed:1,absent:1},ranking:[{id:experienceId,name:'Experiência',completed:1,percent:100}],
+  const bi={overview:{participations:3,uniqueParticipants:1,arenaEntries:2,completed:1,absent:1},ranking:[{id:experienceId,name:'Experiência',completed:1,percent:100}],
     ratings:{count:1,mean:5,distribution:[1,2,3,4,5].map(stars=>({stars,count:Number(stars===5),percent:stars===5?100:0})),comments:['PRIVADO']},
     durationA:{meanSeconds:600,population:1},durationB:{meanSeconds:1200,population:2},audience:{gender:'PRIVADO'}};
   const comments=[{comment:'Texto atual <b>simples</b>',rating:5,submittedAt:at}];
   const f=readFixture({summary:identification,bi,comments});
   const result=await f.service.summary(actor,eventId);
-  assert.deepEqual(result.overview,{participations:3,completed:1});
+  assert.deepEqual(result.overview,{participations:3,uniqueParticipants:1,completed:1});
   assert.deepEqual(result.durationA,bi.durationA);
   assert.deepEqual(result.ranking,bi.ranking);
   assert.equal(result.ratings.mean,5);
@@ -402,7 +402,7 @@ const operations=Object.keys(configurationBodies) as Array<keyof typeof configur
 function writeInput(operation:keyof typeof configurationBodies):ConfigurationInput{
   return {operation,userId,sessionId,...(operation==='create_event'?{}:{eventId}),
     ...(operation==='update_experience'||operation.includes('station')?{experienceId}:{}),...(operation==='update_station'?{stationId}:{}),
-    payload:operation==='create_event'?eventPayload:operation.includes('station')?{label:'Estação nova'}:{name:'Nome novo'},idempotencyKey:'intent',expiresAt:new Date('2099-01-01')};
+    payload:operation==='create_event'?eventPayload:operation==='create_experience'?{templateId:id(88)}:operation.includes('station')?{label:'Estação nova'}:{name:'Nome novo'},idempotencyKey:'intent',expiresAt:new Date('2099-01-01')};
 }
 type WriteOptions={absent?:boolean;experienceAbsent?:boolean;stationAbsent?:boolean;active?:boolean;admin?:boolean;session?:boolean;
   revoked?:boolean;secondFactor?:boolean;expiredAt?:number;same?:boolean;ended?:boolean;history?:boolean;codeUsed?:boolean;
@@ -411,7 +411,7 @@ type WriteOptions={absent?:boolean;experienceAbsent?:boolean;stationAbsent?:bool
   fail?:'reserve'|'object'|'response'|'audit'|'complete';auditCount?:number;badWrittenId?:boolean};
 function writeFixture(operation:keyof typeof configurationBodies='update_event',options:WriteOptions={}){
   const input=writeInput(operation),queries:Array<{text:string;params:unknown[]}>=[];
-  const templateId=options.template?id(88):undefined;
+  const templateId=operation==='create_experience'?id(88):undefined;
   if(templateId)input.payload={templateId};
   const creating=operation.startsWith('create_'),entity=operation.split('_')[1],httpStatus=creating?201:200;
   let currentId=entity==='event'?eventId:entity==='experience'?experienceId:stationId,sessionChecks=0;
@@ -434,8 +434,8 @@ function writeFixture(operation:keyof typeof configurationBodies='update_event',
     if(text.includes('insert into "idempotency_operations"')){if(options.fail==='reserve')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:options.reservation?[]:[['reservation']]};}
     if(text.includes('from "idempotency_operations"'))return {rows:[['reservation',options.reservation==='request_conflict'?'other':configurationFingerprint(input),
       options.reservation==='in_progress'?'in_progress':'completed',options.replayStatus??httpStatus,options.wrongReference?id(99):currentId,options.badReplay?{}:resultBody()]]};
-    if(text.startsWith('SELECT name AS value')||text.startsWith('SELECT label AS value'))return {rows:[{value:options.same?(entity==='station'?'Estação nova':'Nome novo'):'Nome anterior'}]};
-    if(text.includes('FROM experience_templates'))return {rows:options.template==='absent'?[]:[{name:'Nome do modelo',active:options.template==='active'}]};
+    if(text.startsWith('SELECT name AS value')||text.startsWith('SELECT label AS value'))return {rows:[{value:options.same?(entity==='station'?'Estação nova':'Nome novo'):'Nome anterior',iconKey:'music',location:'Arena A'}]};
+    if(text.startsWith('SELECT name,archived_at IS NULL AS active')&&text.includes('FROM experience_templates'))return {rows:options.template==='absent'?[]:[{name:'Nome do modelo',active:options.template!=='archived'}]};
     if(text.startsWith('WITH decision AS MATERIALIZED')){
       if(options.fail==='object')throw Error('PRIVATE_CONFIGURATION_SQL');
       if(operation==='create_event'){
@@ -462,7 +462,7 @@ for(const operation of operations){
     assert.equal(f.queries[0].text,'begin isolation level read committed');assert.equal(f.queries.at(-1)?.text,'commit');
     const effect=f.queries.findIndex(q=>q.text.startsWith('WITH decision')),audit=f.queries.findIndex(q=>q.text.startsWith('INSERT INTO audit_logs')),complete=f.queries.findIndex(q=>q.text.includes('update "idempotency_operations"'));
     assert.ok(effect>0&&audit>effect&&complete>audit);assert.equal(f.queries.filter(q=>q.text.startsWith('INSERT INTO audit_logs')).length,1);
-    assert.equal(f.queries.filter(q=>q.text.includes('AS "secondFactor"')).length,4);
+    assert.equal(f.queries.filter(q=>q.text.includes('AS "secondFactor"')).length,operation==='create_experience'?6:4);
     const mutation=f.queries[effect];assert.equal((mutation.text.match(/clock_timestamp\(\)/g)||[]).length,1);
     const auditQuery=f.queries[audit];assert.ok(auditQuery.params.includes(CONFIGURATION_OPERATIONS[operation]));assert.ok(auditQuery.params.includes(at));
     if(operation==='create_event'){assert.ok(mutation.text.includes("'scheduled'"));assert.ok(mutation.text.includes('ON CONFLICT (access_code_normalized) DO NOTHING'));}
@@ -555,7 +555,7 @@ test("E08.13 SQL decisório não confunde histórico atual com qualquer particip
 test("ADMIN-08.D contrato estrito conserva o fingerprint personalizado e distingue o modelo",()=>{
   const legacy={operation:'create_experience' as const,eventId,payload:{name:'  Nome novo  '}};
   const expected=createRequestFingerprint('admin_create_experience',{v:1,eventId,experienceId:null,stationId:null,name:'Nome novo',reason:null});
-  assert.equal(configurationFingerprint(legacy),expected);
+  assert.throws(()=>configurationFingerprint(legacy));
   const templateId=id(88);
   assert.equal(configurationFingerprint({...legacy,payload:{templateId}}),
     configurationFingerprint({...legacy,payload:{templateId:templateId.toUpperCase()}}));
@@ -570,7 +570,7 @@ test("ADMIN-08.D-R1 valida Unicode apenas na justificativa vinculada",()=>{
   const templateId=id(88);
   for(const reason of ['Motivo \ud800','Motivo \udfff']){
     assert.equal(createExperienceBody.safeParse({templateId,reason}).success,false);
-    assert.equal(createExperienceBody.parse({name:'Nome',reason}).reason,reason);
+    assert.equal(createExperienceBody.safeParse({name:'Nome',reason}).success,false);
   }
   const reason='Motivo \u{1f3ae}';
   assert.deepEqual(createExperienceBody.parse({templateId,reason}),{templateId,reason});
@@ -626,4 +626,39 @@ test("ADMIN-08.D-R1 revalida a sessão antes de devolver conflito do INSERT vinc
   assert.match(f.queries[write+1]?.text??'',/AS "secondFactor"/);
   assert.equal(f.queries.some(q=>q.text.includes('INSERT INTO audit_logs')||q.text.includes('update "idempotency_operations"')),false);
   assert.equal(f.queries.at(-1)?.text,'rollback');
+});
+
+
+test('REF03 T04 metadata distingue omissão, remoção, Unicode e fingerprint antigo',()=>{
+  assert.deepEqual(updateEventBody.parse({name:'Nome'}),{name:'Nome'});
+  assert.deepEqual(updateEventBody.parse({iconKey:null,location:'   '}),{iconKey:null,location:null});
+  assert.deepEqual(updateEventBody.parse({iconKey:'music',location:'  Arena A  '}),{iconKey:'music',location:'Arena A'});
+  assert.equal(updateEventBody.safeParse({location:'á'.repeat(240)}).success,true);
+  for(const body of [{},{reason:'Motivo'},{iconKey:'invalid'},{location:'á'.repeat(241)},{location:'a\u0000'}]) assert.equal(updateEventBody.safeParse(body).success,false);
+  const input={operation:'update_event' as const,eventId,payload:{name:'Nome'}};
+  assert.equal(configurationFingerprint(input),createRequestFingerprint(CONFIGURATION_OPERATIONS.update_event,{v:1,eventId,experienceId:null,stationId:null,name:'Nome',reason:null}));
+  assert.notEqual(configurationFingerprint(input),configurationFingerprint({...input,payload:{name:'Nome',iconKey:null}}));
+});
+for(const payload of [{iconKey:'vr',location:'  Arena B  '},{iconKey:null,location:null},{name:'Nome novo'}])test('REF03 T04 update metadata: '+JSON.stringify(payload),async()=>{
+  const f=writeFixture('update_event'); f.input.payload=payload;
+  assert.equal((await f.service.mutate(f.input)).kind,'changed');
+  const mutation=f.queries.find(q=>q.text.startsWith('WITH decision'))!;
+  assert.equal(mutation.text.includes('icon_key='),Object.hasOwn(payload,'iconKey'));
+  assert.equal(mutation.text.includes('location='),Object.hasOwn(payload,'location'));
+  assert.equal(mutation.text.includes('name='),Object.hasOwn(payload,'name'));
+  const audit=f.queries.find(q=>q.text.startsWith('INSERT INTO audit_logs'))!;
+  const metadata=JSON.parse(audit.params.find(p=>typeof p==='string'&&p.startsWith('{"objectId"')) as string);
+  assert.deepEqual(metadata.after,updateEventBody.parse(payload));
+  assert.equal(f.queries.at(-1)?.text,'commit');
+});
+test('REF03 T04 metadata no-op não altera updated_at nem audita; replay não escreve',async()=>{
+  for(const reservation of [undefined,'replay'] as const){
+    const f=writeFixture('update_event',{reservation});f.input.payload={iconKey:'music',location:'Arena A'};
+    assert.equal((await f.service.mutate(f.input)).kind,reservation?'replay':'unchanged');
+    assert.equal(f.queries.some(q=>q.text.startsWith('WITH decision')||q.text.startsWith('INSERT INTO audit_logs')),false);
+  }
+});
+for(const options of [{history:true},{ended:true},{admin:false},{secondFactor:false},{fail:'audit' as const},{fail:'complete' as const}])test('REF03 T04 metadata rollback e proteção '+JSON.stringify(options),async()=>{
+  const f=writeFixture('update_event',options);f.input.payload={iconKey:'vr',location:null};
+  await assert.rejects(f.service.mutate(f.input));assert.equal(f.queries.at(-1)?.text,'rollback');
 });

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  loadModule, nodes, textOf, createParticipantUiStubs, createParticipantThemeStub,
+  createHarness, loadModule, nodes, textOf, createParticipantUiStubs, createParticipantThemeStub,
 } = require('./helpers/questionnaireHarness.cjs');
 
 const event = {
@@ -754,33 +754,25 @@ test('ENTRY-QR-01: rejeição de leitura antiga não libera consulta QR mais rec
 });
 
 test('ENTRY-QR-01: HomeScreen exibe texto atualizado com menção a QR Code e digitação manual', () => {
-  const calls = [];
-  const navigation = { navigate: (name) => calls.push(name) };
-  const auth = { user: { name: 'Kaled', hasCompletedQuestionnaire: true } };
-  const screen = loadModule('screens/home/HomeScreen.js', (name) => {
-    if (name === 'react') return { useContext: () => auth, useState: () => [null, () => {}] };
-    if (name === 'react-native') return {
-      ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView',
-      Text: 'Text', View: 'View', StyleSheet: { create: (s) => s },
-    };
-    if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
-    if (name === '../../components/ui') return createParticipantUiStubs();
-    if (name === '../../context/AuthContext') return { AuthContext: {} };
-    if (name === '../../theme') return createParticipantThemeStub();
-    return require(name);
-  }).exports.default;
+  const h = createHarness('screens/home/HomeScreen.js', {
+    authContext: { user: { name: 'Kaled', hasCompletedQuestionnaire: true } },
+  });
+  try {
+    const entryCard = h.nodes.find(n => n.props?.testID === 'home-event-entry-card');
+    assert.ok(entryCard, 'Card de acesso à Arena deve estar presente');
+    const cardNodes = nodes(entryCard);
+    assert.match(
+      cardNodes.map(textOf).join(' '),
+      /Escaneie o QR Code ou digite o código de acesso disponibilizado pela equipe do evento para iniciar sua participação\./
+    );
 
-  const tree = screen({ navigation });
-  const allText = nodes(tree).map(textOf).join(' ');
-  assert.match(
-    allText,
-    /Escaneie o QR Code ou digite o código de acesso disponibilizado pela equipe do evento para iniciar sua participação\./
-  );
-
-  const entryButton = nodes(tree).find((n) => n.type === 'Pressable' && textOf(n) === 'Entrar em um evento');
-  assert.ok(entryButton, 'Botão Entrar em um evento deve estar presente');
-  entryButton.props.onPress();
-  assert.deepEqual(calls, ['EventEntry']);
+    const entryButton = cardNodes.find(n => n.type === 'Pressable' && textOf(n) === 'Entrar em um evento');
+    assert.ok(entryButton, 'Botão Entrar em um evento deve estar presente');
+    entryButton.props.onPress();
+    assert.deepEqual(h.navigationCalls, [{ type: 'navigate', name: 'EventEntry', params: undefined }]);
+  } finally {
+    h.unmount();
+  }
 });
 
 // -------------------------------------------------------------

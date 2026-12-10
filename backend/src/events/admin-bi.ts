@@ -8,7 +8,7 @@ const duration = z.object({ meanSeconds: z.number().nonnegative().finite().nulla
 export const eventBiSchema = z.object({
   event: z.object({ id: z.string().uuid(), name: z.string(), timezone: z.string(), effectivePhase: z.enum(['scheduled','not_ready','open','closing','closed']) }),
   observedAt: z.string().datetime(),
-  overview: z.object({ participations: count, arenaEntries: count, completed: count, absent: count }),
+  overview: z.object({ participations: count, uniqueParticipants: count, arenaEntries: count, completed: count, absent: count }),
   ranking: z.array(z.object({ id: z.string().uuid(), name: z.string(), completed: count, percent: z.number().min(0).max(100) })),
   ratings: z.object({ count, mean: z.number().min(1).max(5).nullable(), distribution: z.array(z.object({ stars: z.number().int().min(1).max(5), count, percent: z.number().min(0).max(100) })).length(5) }),
   durationA: duration, durationB: duration,
@@ -18,7 +18,7 @@ export const eventBiSchema = z.object({
 /** Independent aggregates prevent fan-out across participations, sessions and evaluations. */
 export function eventBiQuery(eventId: string) {
   return sql`WITH people AS (
-    SELECT id,arena_entered_at,finished_at,status,finish_reason FROM participations WHERE event_id=${eventId}::uuid
+    SELECT id,user_id,arena_entered_at,finished_at,status,finish_reason FROM participations WHERE event_id=${eventId}::uuid
   ), services AS (
     SELECT s.* FROM service_sessions s JOIN experiences x ON x.id=s.experience_id WHERE x.event_id=${eventId}::uuid
   ), ranked AS (
@@ -35,7 +35,7 @@ export function eventBiQuery(eventId: string) {
     SELECT extract(epoch FROM (finished_at-arena_entered_at)) AS seconds FROM people
     WHERE status='finished' AND finish_reason='voluntary' AND arena_entered_at IS NOT NULL AND finished_at>=arena_entered_at
   ) SELECT jsonb_build_object(
-    'overview',jsonb_build_object('participations',(SELECT count(*) FROM people),'arenaEntries',(SELECT count(*) FROM people WHERE arena_entered_at IS NOT NULL),
+    'overview',jsonb_build_object('participations',(SELECT count(*) FROM people),'uniqueParticipants',(SELECT count(DISTINCT user_id) FROM people),'arenaEntries',(SELECT count(*) FROM people WHERE arena_entered_at IS NOT NULL),
       'completed',(SELECT count(*) FROM services WHERE status='completed'),'absent',(SELECT count(*) FROM services WHERE status='absent')),
     'ranking',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'completed',completed,
       'percent',100.0*completed/nullif((SELECT sum(completed) FROM ranked),0)) ORDER BY completed DESC,id ASC) FROM ranked),'[]'::jsonb),

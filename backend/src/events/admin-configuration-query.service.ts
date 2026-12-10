@@ -1,4 +1,5 @@
-import { audienceQuery, discloseAudience, commentsQuery, type AudienceAggregate } from './admin-audience';
+import { audienceQuery, audienceForEvents, discloseAudience, discloseGeneralAudienceDetails, commentsQuery, type AudienceAggregate } from './admin-audience';
+import { commentPageRow, encodeCommentCursor, eventComment, eventCommentsPageQuery, type EventCommentsPage } from './admin-event-details';
 import { Inject, Injectable } from "@nestjs/common";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -25,6 +26,22 @@ export async function authorizeConfigurationRead(tx:DatabaseTransactionExecutor,
 @Injectable()
 export class AdminConfigurationQueryService {
   constructor(@Inject(DRIZZLE_DATABASE) private readonly database:NodePgDatabase<typeof schema>){}
+  comments(actor: ConfigurationActor, eventId: string, page: EventCommentsPage) {
+    return this.snapshot(actor, async tx => {
+      if (!(await tx.execute(sql`SELECT id FROM events WHERE id=${eventId}::uuid`)).rows.length) failConfiguration('resource_not_found');
+      const rows = (await tx.execute(eventCommentsPageQuery(eventId, page))).rows.map(row => commentPageRow.parse(row));
+      const selected = rows.slice(0, page.limit), last = selected.at(-1);
+      return { eventId, items: selected.map(row => eventComment.parse(row)),
+        nextCursor: rows.length > page.limit && last ? encodeCommentCursor(eventId, last.submittedAt, last.id) : null };
+    });
+  }
+  audience(actor: ConfigurationActor, eventId: string) {
+    return this.snapshot(actor, async tx => {
+      if (!(await tx.execute(sql`SELECT id FROM events WHERE id=${eventId}::uuid`)).rows.length) failConfiguration('resource_not_found');
+      const rows = (await tx.execute<AudienceAggregate>(audienceForEvents(sql`p.event_id=${eventId}::uuid`, true))).rows;
+      return { eventId, audience: discloseGeneralAudienceDetails(rows) };
+    });
+  }
   bi(actor: ConfigurationActor, eventId: string) {
     return this.snapshot(actor, async tx => {
       const row = (await tx.execute<ConfigurationRow>(configurationProjection(sql`e.id=${eventId}::uuid`))).rows[0];

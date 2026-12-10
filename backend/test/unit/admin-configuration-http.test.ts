@@ -18,6 +18,7 @@ import { AdminConfigurationController } from "../../src/events/admin-configurati
 import { AdminConfigurationService } from "../../src/events/admin-configuration.service";
 import { AdminConfigurationQueryService } from "../../src/events/admin-configuration-query.service";
 import { AdminConfigurationError } from "../../src/events/admin-configuration.problem";
+import { encodeCommentCursor } from '../../src/events/admin-event-details';
 import { AdminScheduleController } from "../../src/events/admin-schedule.controller";
 import { AdminScheduleService } from "../../src/events/admin-schedule.service";
 import { AdminExternalQueueController } from "../../src/events/admin-external-queue.controller";
@@ -53,7 +54,7 @@ const routes: Route[] = [
   { name: "update event", method: "patch", path: `/admin/events/${eventId}`, body: { name: "Evento" }, operation: "update_event", response: { event }, status: 200 },
   { name: "readiness", method: "get", path: `/admin/events/${eventId}/readiness`, response: readiness, status: 200 },
   { name: "experiences", method: "get", path: `/admin/events/${eventId}/experiences`, response: { items: [{ ...experience, stations: [station] }] }, status: 200 },
-  { name: "create experience", method: "post", path: `/admin/events/${eventId}/experiences`, body: { name: "Experiência" }, operation: "create_experience", response: { experience }, status: 201 },
+  { name: "create experience", method: "post", path: `/admin/events/${eventId}/experiences`, body: { templateId: id(88) }, operation: "create_experience", response: { experience: { ...experience, templateId: id(88) } }, status: 201 },
   { name: "update experience", method: "patch", path: `/admin/events/${eventId}/experiences/${experienceId}`, body: { name: "Experiência" }, operation: "update_experience", response: { experience }, status: 200 },
   { name: "create station", method: "post", path: `/admin/events/${eventId}/experiences/${experienceId}/stations`, body: { label: "Estação" }, operation: "create_station", response: { station }, status: 201 },
   { name: "update station", method: "patch", path: `/admin/events/${eventId}/experiences/${experienceId}/stations/${stationId}`, body: { label: "Estação" }, operation: "update_station", response: { station }, status: 200 },
@@ -78,6 +79,8 @@ function record(method: string, actor: Actor, input?: unknown) {
   } } },
   { provide: AdminConfigurationService, useValue: { async mutate(input: MutationInput) { record("mutate", { userId: input.userId, sessionId: input.sessionId }, input); return result; } } },
   { provide: AdminConfigurationQueryService, useValue: {
+    comments: async (actor: Actor, target: string, query: unknown) => { record('comments', actor, { eventId: target, query }); return readResult; },
+    audience: async (actor: Actor, target: string) => { record('audience', actor, target); return readResult; },
     bi: async (actor: Actor, target: string) => { record("bi", actor, target); return readResult; },
     history: async (actor: Actor, query: unknown) => { record("history", actor, query); return readResult; },
     summary: async (actor: Actor, target: string) => { record("summary", actor, target); return readResult; },
@@ -115,6 +118,68 @@ function request(route: Route, path = route.path, token = "unit-admin") {
 function problem(r: supertest.Response, status: number, code: string) {
   assert.equal(r.status, status, JSON.stringify(r.body)); assert.equal(r.body.status, status); assert.equal(r.body.code, code); assert.match(r.headers["content-type"], /application\/problem\+json/);
 }
+
+test('REF03 T03 HTTP valida metadata e exige experiência de catálogo', async () => {
+  const create = routes.find(route => route.name === 'create event')!;
+  for (const metadata of [{}, { iconKey: 'music' }, { location: '  Arena A  ' }, { location: '' }, { location: null }]) {
+    reset(create);
+    assert.equal((await request(create).send({ ...createBody, ...metadata })).status, 201);
+    const payload = (calls[0].input as MutationInput).payload;
+    if (metadata.location === '  Arena A  ') assert.equal(payload.location, 'Arena A');
+    if (metadata.location === '') assert.equal(payload.location, null);
+  }
+  for (const metadata of [{ iconKey: 'invalid' }, { location: 'a'.repeat(241) }, { location: 'A\nB' }]) {
+    reset(create);
+    problem(await request(create).send({ ...createBody, ...metadata }), 400, 'VALIDATION_ERROR');
+    assert.equal(calls.length, 0);
+  }
+  const route = routes.find(item => item.name === 'create experience')!;
+  reset(route);
+  assert.equal((await request(route).send({ templateId: id(88) })).status, 201);
+  reset(route);
+  problem(await request(route).send({ name: 'Experiência livre' }), 400, 'VALIDATION_ERROR');
+  assert.equal(calls.length, 0);
+  reset(route);
+  problem(await request(route, route.path, 'staff').send({ templateId: id(88) }), 403, 'ADMIN_REQUIRED');
+  for (const [kind, status, code] of [
+    ['template_not_found', 404, 'EXPERIENCE_TEMPLATE_NOT_FOUND'],
+    ['template_archived', 409, 'EXPERIENCE_TEMPLATE_ARCHIVED'],
+    ['template_already_linked', 409, 'EXPERIENCE_TEMPLATE_ALREADY_LINKED'],
+  ] as const) {
+    reset(route);
+    failure = new AdminConfigurationError(kind);
+    problem(await request(route).send({ templateId: id(88) }), status, code);
+  }
+  reset(create);
+  assert.equal((await request(create).send({ ...createBody, location: 'a'.repeat(240) })).status, 201);
+});
+
+test('REF03 comentários e público: rotas, no-store, escopo, cursores e permissões', async () => {
+  for (const name of ['comments', 'audience']) {
+    const route: Route = { name, method: 'get', path: `/admin/events/${eventId}/${name}`, status: 200, response: { eventId, items: [] } };
+    reset(route);
+    const response = await request(route);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.deepEqual(calls[0], { method: name, actor: { userId, sessionId }, input: name === 'comments' ? { eventId, query: { limit: 20 } } : eventId });
+    for (const token of ['staff', 'participant']) problem(await request(route, route.path, token), 403, 'ADMIN_REQUIRED');
+    problem(await request(route, route.path, 'no-2fa'), 401, 'ADMIN_2FA_REQUIRED');
+    problem(await request(route, route.path, 'revoked'), 401, 'SESSION_REVOKED');
+    problem(await request(route, route.path.replace(eventId, 'bad')), 400, 'VALIDATION_ERROR');
+    reset(route);
+    failure = new AdminConfigurationError('resource_not_found');
+    problem(await request(route), 404, 'RESOURCE_NOT_FOUND');
+    if (name === 'comments') {
+      reset(route);
+      for (const query of [{ limit: '51' }, { cursor: 'e30' }, { userId }, { cursor: encodeCommentCursor(id(99), at, id(80)) }])
+        problem(await request(route).query(query), 400, 'VALIDATION_ERROR');
+      assert.equal(calls.length, 0);
+      const cursor = encodeCommentCursor(eventId, at, id(80));
+      assert.equal((await request(route).query({ limit: '2', cursor })).status, 200);
+      assert.deepEqual(calls[0].input, { eventId, query: { limit: 2, cursor: { v: 1, eventId, submittedAt: at, id: id(80) } } });
+    }
+  }
+});
 
 test("ADMIN-10 rotas exatas, validação, sessão, TOTP e papéis", async () => {
   const history: Route = { name: "history", method: "get", path: "/admin/events/history",
@@ -339,4 +404,19 @@ test("E08.13 DI real resolve controller, consultas, mutações e TTL Admin sem c
     const dependencies = Object.values(controller); assert.ok(dependencies.includes(reads)); assert.ok(dependencies.includes(writes)); assert.ok(dependencies.includes(real.get(AdminIdempotencyPolicy)));
     assert.equal(Reflect.get(reads, "database"), real.get(DRIZZLE_DATABASE)); assert.equal(Reflect.get(writes, "database"), real.get(DRIZZLE_DATABASE)); assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount, 0);
   } finally { await real.close(); }
+});
+
+
+test('REF03 T04 HTTP PATCH metadata normaliza, remove explicitamente e preserva omissão',async()=>{
+  const route=routes[3];
+  for(const payload of [{iconKey:'music',location:'  Arena A  '},{iconKey:null,location:'   '},{name:'Nome anterior'}]){
+    reset(route);const response=await request(route).send(payload);assert.equal(response.status,200);
+    assert.equal(calls.length,1);
+    const actual=(calls[0].input as MutationInput).payload;
+    assert.deepEqual(actual,Object.hasOwn(payload,'name')?payload:{iconKey:payload.iconKey,location:(typeof payload.location==='string'?payload.location.trim():null)||null});
+    if(Object.hasOwn(payload,'name')){assert.equal(Object.hasOwn(actual as object,'iconKey'),false);assert.equal(Object.hasOwn(actual as object,'location'),false);}
+  }
+  reset(route);
+  for(const payload of [{},{iconKey:'bad'},{location:'á'.repeat(241)},{iconKey:3}])problem(await request(route).send(payload),400,'VALIDATION_ERROR');
+  assert.equal(calls.length,0);
 });

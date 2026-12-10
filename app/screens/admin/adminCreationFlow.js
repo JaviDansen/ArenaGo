@@ -6,11 +6,12 @@ import { attemptStructureIntent, forgetStructureIntent, matchesStructureIntent, 
   structureIntentsFor } from './adminStructureIntents';
 
 const emptyDate = () => ({ date: '', time: '' });
-const initialForm = () => ({ name: '', accessCode: '', timezone: 'America/Fortaleza', margin: '0',
+const initialForm = () => ({ name: '', accessCode: '', iconKey: null, location: '', timezone: 'America/Fortaleza', margin: '0',
   start: emptyDate(), end: emptyDate(), externalQueueEnabled: false });
 const endedPhase = phase => phase === 'closing' || phase === 'closed';
 const uncertainMessage = 'Resultado não confirmado. Consulte os dados ou repita explicitamente a mesma solicitação.';
-function structureRecoveryMessage({ kind, value }) {
+function structureRecoveryMessage({ kind, value, templateId }) {
+  if (kind === 'addExperience' && !templateId) return 'Confira a estrutura: a tentativa anterior pode ter sido salva. Após encerrar a tentativa, selecione uma experiência do catálogo.';
   const resource = kind === 'addExperience' ? `experiência “${value}”` : `estação “${value}”`;
   return `O cadastro da ${resource} ficou sem confirmação. Confira os dados salvos antes de repetir a solicitação.`;
 }
@@ -195,10 +196,7 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
     const structural = kind === 'experience' || kind === 'station';
     if (!(structural ? canEditStructure() : editable()) || state.loading || state.readError || state.ended || !id || !state.event) return;
     try {
-      if (kind === 'experience' && state.step === 3) {
-        const name = configurationName(state.experience, 160);
-        return writeStructure({ kind: 'addExperience', eventId: id, value: name });
-      }
+      if (kind === 'experience') return;
       if (kind === 'station' && state.step === 3 && state.items.some(item => item.id === state.parent)) {
         const label = configurationName(state.station, 120);
         return writeStructure({ kind: 'addStation', eventId: id, experienceId: state.parent, value: label });

@@ -1,4 +1,5 @@
 import AdminAudience from './components/AdminAudience';
+import AdminHistoryComments from './components/AdminHistoryComments';
 import { useMemo } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { formatAdminDate } from '../../services/adminEventsService';
@@ -10,18 +11,14 @@ import AdminNotice from './components/AdminNotice';
 import { HistoryBadge, HistoryHeading, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
 import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
 import useAdminHistory from './useAdminHistory';
+import { formatAdminDuration } from './formatAdminDuration';
 
 const number = new Intl.NumberFormat('pt-BR');
-function duration(seconds) {
-  if (seconds === null) return 'Sem dados';
-  const total = Math.floor(seconds);
-  const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60);
-  return hours ? `${hours} h ${minutes} min` : minutes ? `${minutes} min` : `${total} s`;
-}
+const durationLabel = 'Tempo médio da entrada até a última experiência concluída';
 
 export function scheduledDuration(seconds) {
   const days = Math.floor(seconds / 86400);
-  if (!days) return duration(seconds);
+  if (!days) return formatAdminDuration(seconds);
   const hours = Math.floor(seconds % 86400 / 3600);
   const minutes = Math.floor(seconds % 3600 / 60);
   const remainder = Math.floor(seconds % 60);
@@ -35,8 +32,10 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
   const state = useAdminHistory(navigation, read);
   const data = state.data;
   const event = data?.event;
+  const openDetails = section => navigation.navigate('AdminHistoryDetails', { eventId, section, timezone: event.timezone });
   const metrics = data && [
     ['users', 'Participações registradas', number.format(data.overview.participations)],
+    ['users', 'Participações únicas', data.overview.uniqueParticipants === null ? 'Indisponível' : number.format(data.overview.uniqueParticipants)],
     ['star', 'Avaliações enviadas', number.format(data.ratings.count)],
     ['star', 'Nota média', formatBiRating(data.ratings.mean)],
     ['layers', 'Atendimentos concluídos', number.format(data.overview.completed)],
@@ -71,25 +70,23 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
           <HistoryMetric key={label} icon={icon} label={label} value={value} detail={detail} centered style={styles.summaryMetric} />)}
         </View>
         <View style={[hs.tile, styles.indicator]} accessible
-          accessibilityLabel={`Tempo até a última experiência concluída: ${duration(data.durationA.meanSeconds)}. Indicador A, ${number.format(data.durationA.population)} participações elegíveis`}>
-          <HistoryHeading icon="history">Tempo até a última experiência concluída</HistoryHeading>
-          <Text style={styles.indicatorValue}>{duration(data.durationA.meanSeconds)}</Text>
+          accessibilityLabel={`${durationLabel}: ${formatAdminDuration(data.durationA.meanSeconds)}. Indicador A, ${number.format(data.durationA.population)} participações elegíveis`}>
+          <HistoryHeading icon="history">{durationLabel}</HistoryHeading>
+          <Text style={styles.indicatorValue}>{formatAdminDuration(data.durationA.meanSeconds)}</Text>
           <Text style={hs.copy}>Indicador A · {number.format(data.durationA.population)} participações elegíveis</Text>
         </View>
         {data.overview.participations === 0 && <Text style={[hs.copy, styles.empty]}>Evento sem participações</Text>}
       </View>
       <AdminBiRanking ranking={data.ranking} title="Experiências concluídas" compact />
       <AdminBiRatings ratings={data.ratings} compact />
-      <View style={hs.panel}>
-        <HistoryHeading icon="comment">Comentários</HistoryHeading>
-        {data.comments.length === 0 ? <Text style={hs.copy}>Sem comentários.</Text> : data.comments.map((row, index) =>
-          <View key={index} style={[hs.tile, { marginTop: 8, padding: 12, gap: 6 }]}>
-            <Text style={hs.title}>{row.rating} / 5</Text>
-            <Text style={hs.copy}>Primeiro envio: {formatAdminDate(row.submittedAt, event.timezone)}</Text>
-            <Text selectable style={hs.copy}>{row.comment}</Text>
-          </View>)}
-      </View>
-      <AdminAudience audience={data.audience} games={false} />
+      <AdminHistoryComments items={data.comments.slice(0, 2)} timezone={event.timezone}>
+        {data.comments.length > 2 && <AdminButton label="Ver mais" accessibilityLabel="Ver mais comentários"
+          variant="secondary" onPress={() => openDetails('comments')} />}
+      </AdminHistoryComments>
+      <AdminAudience audience={data.audience} games={false}>
+        <AdminButton label="Ver mais" accessibilityLabel="Ver mais sobre o perfil do público"
+          variant="secondary" onPress={() => openDetails('audience')} />
+      </AdminAudience>
     </>}
   </AdminLiveScreen>;
 }
@@ -102,6 +99,5 @@ const styles = StyleSheet.create({
   summaryMetric: { flexBasis: '46%', minWidth: 130 },
   indicator: { marginTop: 8, padding: 12, gap: 6 },
   indicatorValue: { color: c.text, fontSize: 26, fontWeight: '700' },
-  audience: { flexGrow: 1, flexBasis: '46%', minWidth: 126, gap: 4 },
   empty: { marginTop: 8 },
 });

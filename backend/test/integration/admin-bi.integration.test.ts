@@ -38,7 +38,7 @@ test('ADMIN-09 PostgreSQL agrega sem multiplicar, isola evento, reentradas, nota
         const note=randomUUID();await client.query('INSERT INTO evaluations(id,participation_id,rating) VALUES($1,$2,2)',[note,p[1]]);
         await client.query('UPDATE evaluations SET rating=5 WHERE id=$1',[note]);
         const result=await get();
-        assert.deepEqual(result.overview,{participations:3,arenaEntries:2,completed:2,absent:1});
+        assert.deepEqual(result.overview,{participations:3,uniqueParticipants:1,arenaEntries:2,completed:2,absent:1});
         assert.equal(result.ranking.length,1);assert.equal(result.ranking[0].percent,100);
         assert.deepEqual(result.durationA,{population:1,meanSeconds:1200});
         assert.deepEqual(result.durationB,{population:1,meanSeconds:1800});

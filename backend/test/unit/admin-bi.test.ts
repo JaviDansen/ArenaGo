@@ -11,7 +11,7 @@ test('ADMIN-09 query isola evento, agrega fontes independentes e usa última con
 });
 test('ADMIN-09 contrato distingue médias nulas de zero e mantém cinco notas',()=>{
   const value={event:{id:id(1),name:'Teste',timezone:'UTC',effectivePhase:'closed'},observedAt:'2026-11-26T12:00:00.000Z',
-    overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
+    overview:{participations:0,uniqueParticipants:0,arenaEntries:0,completed:0,absent:0},ranking:[],ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
     durationA:{meanSeconds:null,population:0},durationB:{meanSeconds:null,population:0},audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } }};
   assert.deepEqual(eventBiSchema.parse(value),value);
   assert.equal(eventBiSchema.safeParse({...value,audience:{...value.audience,age:{available:false,reason:'INSUFFICIENT_SAMPLE'}}}).success,true);

@@ -29,7 +29,8 @@ const eventId = id(1), path = '/admin/events/' + eventId;
 const form = { name: ' Encontro ', accessCode: ' abc-123 ', timezone: 'America/Fortaleza',
   start: { date: '01/12/2090', time: '19:00' }, end: { date: '01/12/2090', time: '21:00' }, margin: '30', externalQueueEnabled: false };
 const event = { ...forms.creationBody(form), id: eventId, effectivePhase: 'scheduled', readiness: { ready: false } };
-const experience = { id: id(2), eventId, name: 'Oficina' };
+const template = { id: id(88), name: 'Oficina', archivedAt: null };
+const experience = { id: id(2), eventId, name: 'Oficina', templateId: template.id };
 const station = { id: id(3), experienceId: experience.id, label: 'Mesa A', availability: 'available' };
 const grant = { id: id(4), userId: id(5), role: 'staff', eventId, grantedAt: '2090-11-01T12:00:00Z', revokedAt: null };
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -78,7 +79,7 @@ function fixture({ resume = false, post, get, now, isCurrent = () => true } = {}
   return open();
 }
 
-test('wizard recupera o cadastro da gestão e preserva sua chave sem reenviar durante a leitura', async () => {
+test('wizard conserva tentativa legada sem reenviar corpo incompatível após releitura', async () => {
   const h = fixture({ post: (url, body, db) => {
     assert.equal(url, path + '/experiences');
     db.items = [{ ...experience, stations: [] }];
@@ -89,15 +90,16 @@ test('wizard recupera o cadastro da gestão e preserva sua chave sem reenviar du
   const pending = new Map([[record.id, record]]);
   const page = h.open(eventId, pending);
   await page.settled();
-  page.flow.editSetup({ experience: experience.name });
-  await page.flow.run('experience');
+  assert.match(page.flow.snapshot().message, /catálogo/);
+  await page.flow.retry();
   assert.equal(page.writes.length, 0);
   assert.equal(pending.get(record.id).key, id(9));
-  assert.match(page.flow.snapshot().message, /ficou sem confirmação/);
+  assert.match(page.flow.snapshot().message, /catálogo/);
   await page.settled();
   await page.flow.retry();
-  assert.deepEqual(page.writes, [{ url: path + '/experiences', body: { name: experience.name }, key: id(9) }]);
-  assert.equal(pending.size, 0);
+  assert.equal(page.writes.length, 0);
+  assert.equal(pending.get(record.id).key, id(9));
+  assert.equal(record.attempts, 1);
   page.dispose();
   h.dispose();
 });
@@ -108,7 +110,7 @@ test('identidade aplica limites por caractere, valida ASCII antes da caixa e nor
   for (const accessCode of ['abc', 'ßABC', '-ABC', 'ABC--D', 'ABC-', 'a'.repeat(65)]) {
     assert.throws(() => forms.eventIdentity({ ...form, accessCode }));
   }
-  assert.deepEqual(plain(forms.eventIdentity(form)), { name: 'Encontro', accessCode: 'ABC-123' });
+  assert.deepEqual(plain(forms.eventIdentity(form)), { name: 'Encontro', accessCode: 'ABC-123', iconKey: null, location: null });
 });
 
 test('programação usa fuso do evento, virada do dia, margens extremas e configuração explícita da fila', () => {
@@ -198,7 +200,7 @@ test('persistência incremental, falha parcial, concessão e revogação atualiz
   let rejectStation = true, rejectStaff = true;
   const h = fixture({ resume: true, post: (url, body, db) => {
     if (url === path + '/experiences') {
-      assert.deepEqual(plain(body), { name: experience.name });
+      assert.deepEqual(plain(body), { templateId: template.id });
       db.items = [{ ...experience, stations: [] }];
       return { experience };
     }
@@ -221,7 +223,7 @@ test('persistência incremental, falha parcial, concessão e revogação atualiz
   } });
   await h.settled();
   h.flow.editSetup({ experience: experience.name });
-  await h.flow.run('experience');
+  await h.flow.addTemplate(template);
   h.flow.editSetup({ parent: experience.id, station: station.label });
   await h.flow.run('station');
   assert.equal(h.flow.snapshot().items[0].stations.length, 0);
@@ -313,7 +315,7 @@ for (const kind of ['experience', 'station']) {
         return { experience };
       }
       assert.equal(url, route);
-      assert.deepEqual(plain(body), kind === 'experience' ? { name: experience.name } : { label: station.label });
+      assert.deepEqual(plain(body), kind === 'experience' ? { templateId: template.id } : { label: station.label });
       if (first) {
         first = false;
         db.items = [{ ...experience, stations: kind === 'station' ? [station] : [] }];
@@ -324,10 +326,10 @@ for (const kind of ['experience', 'station']) {
     await h.settled();
     h.flow.editSetup({ experience: experience.name });
     if (kind === 'station') {
-      await h.flow.run('experience');
+      await h.flow.addTemplate(template);
       h.flow.editSetup({ parent: experience.id, station: station.label });
     }
-    await h.flow.run(kind);
+    await (kind === 'experience' ? h.flow.addTemplate(template) : h.flow.run(kind));
     assert.equal(h.flow.snapshot().uncertain, true);
     h.dispose();
 
@@ -349,7 +351,7 @@ for (const kind of ['experience', 'station']) {
     assert.equal(originals.length, 1);
     assert.equal(originals[0].stations.length, kind === 'station' ? 1 : 0);
     reopened.flow.editSetup({ experience: experience.name, station: station.label, parent: experience.id });
-    await reopened.flow.run(kind);
+    await (kind === 'experience' ? reopened.flow.addTemplate(template) : reopened.flow.run(kind));
     await reopened.flow.refresh();
     assert.equal(h.writes.length, writesBefore);
     await reopened.flow.retry();
@@ -367,7 +369,7 @@ test('encerrar a confirmação de estrutura libera uma nova ação explícita se
   const h = fixture({ resume: true, post: () => { throw { outcomeUnknown: true }; } });
   await h.settled();
   h.flow.editSetup({ experience: experience.name });
-  await h.flow.run('experience');
+  await h.flow.addTemplate(template);
   h.flow.discardStructureIntent();
   assert.equal(h.writes.length, 1);
   assert.equal(h.flow.snapshot().uncertain, false);
@@ -378,7 +380,7 @@ test('encerrar a confirmação de estrutura libera uma nova ação explícita se
   assert.equal(reopened.flow.snapshot().uncertain, false);
   assert.equal(h.writes.length, 1);
   reopened.flow.editSetup({ experience: 'Outra oficina' });
-  await reopened.flow.run('experience');
+  await reopened.flow.addTemplate({ ...template, id: id(89), name: 'Outra oficina' });
   assert.notEqual(h.writes[1].key, h.writes[0].key);
   reopened.dispose();
 });
@@ -432,7 +434,7 @@ test('uma confirmação Staff da gestão não sobrescreve o aviso estrutural do 
   try {
     await h.settled();
     h.flow.editSetup({ experience: 'Oficina' });
-    await h.flow.run('experience');
+    await h.flow.addTemplate(template);
     const warning = h.flow.snapshot().message;
     assert.match(warning, /ficou sem confirmação/);
     await h.staffSession.send(eventId, 'grant', 'staff@example.test');

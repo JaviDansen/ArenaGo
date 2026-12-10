@@ -12,6 +12,8 @@ import { checkoutMigrations } from "../integration/admin-event-operations-db-gua
 const localRequire = createRequire(__filename);
 const fixtures = [localRequire("../../scripts/prepare-staff-homologation.cjs"),
   localRequire("../../scripts/prepare-staff-a4-homologation.cjs")];
+const suffixTags = ["0010_admin_totp_enrollment", "0011_push_installations",
+  "0012_queue_recent_results_index", "0013_event_presentation"];
 
 // Copies only migration text into an isolated temporary directory; never opens a DB.
 function migrationCopy(work: (folder: string) => void) {
@@ -21,6 +23,9 @@ function migrationCopy(work: (folder: string) => void) {
     const source = resolve(__dirname, "../../drizzle");
     const journal = readFileSync(join(source, "meta/_journal.json"), "utf8");
     writeFileSync(join(folder, "meta/_journal.json"), journal);
+    for (const snapshot of ["0011_snapshot.json", "0013_snapshot.json"]) {
+      writeFileSync(join(folder, "meta", snapshot), readFileSync(join(source, "meta", snapshot)));
+    }
     for (const entry of JSON.parse(journal).entries) {
       writeFileSync(join(folder, `${entry.tag}.sql`), readFileSync(join(source, `${entry.tag}.sql`)));
     }
@@ -31,7 +36,7 @@ function migrationCopy(work: (folder: string) => void) {
 for (const ending of ["\n", "\r\n"]) {
   test(`P02-C guardas aprovam sufixos em ${ending === "\n" ? "LF" : "CRLF"} sem normalizar hashes fisicos`, () => {
     migrationCopy(folder => {
-      for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations", "0012_queue_recent_results_index"]) {
+      for (const tag of ["0009_experience_templates", ...suffixTags]) {
         const file = join(folder, `${tag}.sql`);
         writeFileSync(file, readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/\n/g, ending));
       }
@@ -42,13 +47,14 @@ for (const ending of ["\n", "\r\n"]) {
     });
   });
 }
-for (const tag of ["0010_admin_totp_enrollment", "0011_push_installations", "0012_queue_recent_results_index"]) {
+for (const tag of ["0009_experience_templates", ...suffixTags]) {
   test(`P02-C guardas recusam conteudo alterado em ${tag}, mesmo com fim de linha valido`, () => {
     migrationCopy(folder => {
       const file = join(folder, `${tag}.sql`);
       writeFileSync(file, readFileSync(file, "utf8") + "\n-- unauthorized change\n");
-      assert.throws(() => checkoutMigrations(folder));
-      for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder));
+      assert.throws(() => checkoutMigrations(folder), /Journal do checkout incompatível/);
+      const reason = tag.startsWith("0009") ? /Prefixo histórico.*divergente/ : /Sufixo do checkout não aprovado/;
+      for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder), reason);
     });
   });
 }
@@ -58,8 +64,31 @@ test("P02-C guardas recusam journal fora de ordem apesar de hashes de SQL aprova
     const journal = JSON.parse(readFileSync(file, "utf8"));
     journal.entries[10].when = journal.entries[9].when;
     writeFileSync(file, JSON.stringify(journal));
-    assert.throws(() => checkoutMigrations(folder));
-    for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder));
+    assert.throws(() => checkoutMigrations(folder), /Journal do checkout incompatível/);
+    for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder), /Journal incompatível/);
+  });
+});
+
+test("REF03 guardas recusam migration desconhecida mesmo com journal contínuo e SQL presente", () => {
+  migrationCopy(folder => {
+    const file = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(file, "utf8"));
+    journal.entries.push({ ...journal.entries[12], idx: 13, when: 1796385600004, tag: "0014_unknown" });
+    writeFileSync(file, JSON.stringify(journal));
+    writeFileSync(join(folder, "0014_unknown.sql"), "SELECT 1;");
+    assert.throws(() => checkoutMigrations(folder), /Journal do checkout incompatível/);
+    for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder), /Journal incompatível/);
+  });
+});
+
+test("REF03 guardas recusam quebra do encadeamento do snapshot 0013", () => {
+  migrationCopy(folder => {
+    const file = join(folder, "meta/0013_snapshot.json");
+    const snapshot = JSON.parse(readFileSync(file, "utf8"));
+    snapshot.prevId = snapshot.id;
+    writeFileSync(file, JSON.stringify(snapshot));
+    assert.throws(() => checkoutMigrations(folder), /Journal do checkout incompatível/);
+    for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder), /Snapshots.*divergentes/);
   });
 });
 

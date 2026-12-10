@@ -20,9 +20,9 @@ export async function startAdminGeneralBiAfterPreflight<Client extends BiPreflig
       try {
         const { rows } = await client.query(`SELECT created_at::text AS migration, hash
           FROM drizzle.__drizzle_migrations ORDER BY created_at`);
-        if (migrations.length !== 9 || rows.length !== migrations.length || rows.some((row, index) =>
+        if (!migrations.length || rows.length !== migrations.length || rows.some((row, index) =>
           row.migration !== timestamps[index] || row.hash !== migrations[index].hash)) {
-          throw new Error('[SEGURANÇA BLOQUEADA] Timestamps ou hashes das nove migrations divergem do checkout.');
+          throw new Error('[SEGURANÇA BLOQUEADA] Timestamps ou hashes das migrations divergem do checkout.');
         }
         await initialize(client);
         discard = false;

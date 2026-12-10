@@ -3,7 +3,7 @@ import type { ConfigOperation } from "./admin-configuration.dto";
 import { effectiveEventDeadline } from "./event-closure.projection";
 
 /** Todos os predicados temporais/históricos e o efeito usam o mesmo relógio após os locks. */
-export function configurationMutation(operation:Exclude<ConfigOperation,'create_event'>,eventId:string,id:string,experienceId:string|undefined,body:Record<string,string|boolean|undefined>,template?:{id:string;name:string}):SQL{
+export function configurationMutation(operation:Exclude<ConfigOperation,'create_event'>,eventId:string,id:string,experienceId:string|undefined,body:Record<string,string|boolean|null|undefined>,template?:{id:string;name:string}):SQL{
   const allowed=sql`NOT f.ended AND (${operation==='create_station'}::boolean OR NOT f.history)`;
   let write:SQL;
   if(operation==='create_experience'&&template)write=sql`INSERT INTO experiences(id,event_id,name,experience_template_id,queue_accepting_entries,last_queue_order,created_at,updated_at)
@@ -13,7 +13,13 @@ export function configurationMutation(operation:Exclude<ConfigOperation,'create_
     SELECT ${id}::uuid,${eventId}::uuid,${body.name}::varchar(160),true,0,f.at,f.at FROM facts f WHERE ${allowed} RETURNING id`;
   else if(operation==='create_station')write=sql`INSERT INTO stations(id,experience_id,label,availability,created_at,updated_at)
     SELECT ${id}::uuid,${experienceId}::uuid,${body.label}::varchar(120),'available',f.at,f.at FROM facts f WHERE ${allowed} RETURNING id`;
-  else if(operation==='update_event')write=sql`UPDATE events e SET name=${body.name}::varchar(180),updated_at=f.at FROM facts f WHERE e.id=${id}::uuid AND ${allowed} RETURNING e.id`;
+  else if(operation==='update_event'){
+    const fields:SQL[]=[sql`updated_at=f.at`];
+    if(body.name!==undefined)fields.push(sql`name=${body.name}::varchar(180)`);
+    if(body.iconKey!==undefined)fields.push(sql`icon_key=${body.iconKey}::varchar(32)`);
+    if(body.location!==undefined)fields.push(sql`location=${body.location}::varchar(240)`);
+    write=sql`UPDATE events e SET ${sql.join(fields,sql`, `)} FROM facts f WHERE e.id=${id}::uuid AND ${allowed} RETURNING e.id`;
+  }
   else if(operation==='update_experience')write=sql`UPDATE experiences x SET name=${body.name}::varchar(160),updated_at=f.at FROM facts f
     WHERE x.id=${id}::uuid AND x.event_id=${eventId}::uuid AND ${allowed} RETURNING x.id`;
   else write=sql`UPDATE stations s SET label=${body.label}::varchar(120),updated_at=f.at FROM facts f

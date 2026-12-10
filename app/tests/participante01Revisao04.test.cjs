@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createHarness, loadModule, nodes } = require('./helpers/questionnaireHarness.cjs');
+const { createHarness, loadModule, nodes, textOf } = require('./helpers/questionnaireHarness.cjs');
 
 const palette = loadModule('theme/participantColors.js', require).exports.default;
 const globalColors = loadModule('theme/colors.js', require).exports.default;
@@ -26,7 +26,8 @@ const flatten = style => (Array.isArray(style) ? Object.assign({}, ...style.filt
 
 test('R04: paleta participante é isolada e preserva tokens globais e semânticos', () => {
   assert.deepEqual(structuredClone(palette), { primary: '#742DE8', pressed: '#6324CF', accent: '#A278FF',
-    selected: '#241632', surface: '#161626', background: '#0B0B12' });
+    selected: '#241632', surface: '#161626', background: '#0B0B12',
+    destructive: '#E58A9D', destructiveBorder: '#A84E66' });
   assert.equal(globalColors.brand.primary, '#5F33FA');
   assert.equal(globalColors.semantic.warning, '#FFB800');
   assert.equal(globalColors.semantic.danger, '#E11D48');
@@ -80,15 +81,34 @@ test('R04: ícone de estrela tem dez segmentos e fica oculto da acessibilidade',
   assert.ok(segments.every(n => n.props.style.height === 1.8));
 });
 
-test('R04: tutorial e aviso de avaliação usam a estrela e a cor participante', () => {
+test('R04: tutorial mantém a estrela da paleta e o evento recente sinaliza avaliação pendente', () => {
   const user = { id: 'p1', name: 'Ana', hasCompletedQuestionnaire: true };
   const create = overview => createHarness('screens/home/HomeScreen.js', { authContext: { user, isAuthenticated: true }, props: { overview } });
   const empty = create({ status: 'empty', recent: null, pending: { status: 'none' }, retry() {} });
-  const recent = { participationId: 'p1', event: { name: 'Evento' }, status: 'finished',
+  const recent = { participationId: 'participation-1', event: { name: 'Evento' }, status: 'finished',
     joinedAt: '2026-11-08T13:00:00.000Z', evaluation: { eligible: true, submitted: false, pending: true } };
   const history = create({ status: 'history', recent, pending: { status: 'single', item: recent, count: 1 }, retry() {} });
-  for (const h of [empty, history]) {
-    assert.ok(h.nodes.some(n => n.props?.name === 'star' && n.props?.color === palette.accent));
-    assert.ok(h.nodes.some(n => n.props?.title === 'Entrar em um evento' && n.props?.palette?.primary === palette.primary));
+  try {
+    const tutorial = empty.nodes.find(n => n.props?.testID === 'home-first-access');
+    assert.ok(tutorial);
+    assert.ok(nodes(tutorial).some(n => n.props?.name === 'star' && n.props?.color === palette.accent));
+
+    const eventCard = history.nodes.find(n => n.props?.testID === 'home-recent-event-card');
+    assert.ok(eventCard);
+    const cardNodes = nodes(eventCard);
+    const pendingBadge = cardNodes.find(n => n.props?.label === 'AVALIAÇÃO PENDENTE');
+    assert.ok(pendingBadge);
+    assert.equal(pendingBadge.props.variant, 'warning');
+    assert.equal(pendingBadge.props.palette?.primary, palette.primary);
+    assert.ok(cardNodes.some(n => n.type === 'Text' && textOf(n) === 'AVALIAÇÃO PENDENTE'));
+    assert.ok(!cardNodes.some(n => n.props?.name === 'star' || ['★', '☆'].includes(textOf(n))));
+    assert.ok(!history.nodes.some(n => n.props?.testID === 'home-pending-evaluation-card'));
+
+    for (const h of [empty, history]) {
+      assert.ok(h.nodes.some(n => n.props?.title === 'Entrar em um evento' && n.props?.palette?.primary === palette.primary));
+    }
+  } finally {
+    empty.unmount();
+    history.unmount();
   }
 });

@@ -65,6 +65,20 @@ export async function renameAdminEvent(client, eventId, name, idempotencyKey) {
   const result = await client.patch(adminEventPath(eventId), { name }, mutationOptions(idempotencyKey));
   if (result?.event?.id !== eventId || result.event.name !== name) throw new InvalidAdminEventResponse('Renomeação não confirmada.');
 }
+const metadataMemories = new WeakMap();
+export function adminMetadataMemory(client, owner, eventId) {
+  let scopes = metadataMemories.get(client);
+  if (!scopes) { scopes = new Map(); metadataMemories.set(client, scopes); }
+  const key = owner + '/' + eventId;
+  if (!scopes.has(key)) scopes.set(key, { intent: null });
+  return scopes.get(key);
+}
+export async function updateAdminEventMetadata(client, eventId, payload, idempotencyKey) {
+  const result = await client.patch(adminEventPath(eventId), payload, mutationOptions(idempotencyKey));
+  if (result?.event?.id !== eventId || Object.entries(payload).some(([key, value]) => result.event[key] !== value)) {
+    throw new InvalidAdminEventResponse('Alteração não confirmada.');
+  }
+}
 export async function changeAdminSchedule(client, eventId, schedule, idempotencyKey) {
   const { startsAt, officialEndsAt, operationalDeadlineAt, expectedUpdatedAt, reason } = schedule;
   const result = await client.patch(`${adminEventPath(eventId)}/schedule`,

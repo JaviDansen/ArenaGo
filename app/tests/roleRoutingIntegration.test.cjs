@@ -135,10 +135,11 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
     if (!state.routeNames.includes('AdminHistorySummary')) {
       return React.createElement(NavigationContent, null, descriptors[focused.key].render());
     }
-    // Native stack keeps AdminTabs mounted under the summary. Keep its key
-    // across push/pop so the nested TabRouter and History retain their state.
+    // Keep the source of admin details mounted below the current route, as in the native stack.
     const mountedRoutes = state.routes.filter(route => route.key === focused.key ||
-      (focused.name === 'AdminHistorySummary' && route.name === 'AdminTabs'));
+      (focused.name === 'AdminHistorySummary' && route.name === 'AdminTabs') ||
+      (focused.name === 'AdminHistoryDetails' && ['AdminTabs', 'AdminHistorySummary'].includes(route.name)) ||
+      (focused.name === 'AdminEventBiAudience' && route.name === 'AdminEventManagementInfo'));
     return React.createElement(NavigationContent, null, mountedRoutes.map(route =>
       React.createElement(React.Fragment, { key: route.key }, descriptors[route.key].render())));
   }
@@ -228,8 +229,18 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       }
       return { __esModule: true, default: ({ route }) => React.createElement('Text', null, route?.name ?? 'screen') };
     });
-    cache.set(relative, exports);
-    return exports;
+    let observed = exports;
+    const factory = relative === 'services/staffDashboardService.js' ? 'createStaffDashboardStore' :
+      relative === 'services/staffEntryService.js' ? 'createStaffEntryStore' : null;
+    if (factory && control.observeStaffStore) {
+      observed = { ...exports, [factory]: (...args) => {
+        const store = exports[factory](...args);
+        control.observeStaffStore(factory, store);
+        return store;
+      } };
+    }
+    cache.set(relative, observed);
+    return observed;
   }
   const { createAuthSessionManager } = load('services/authService.js');
   const manager = createAuthSessionManager({ client, tokenStorage: storage });
@@ -261,8 +272,40 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
       return route.name;
     },
     storedToken() { return token; },
+    staffEntryScreen() {
+      assert.equal(this.activeRoute(), 'StaffEventHome');
+      const screens = tree.root.findAllByType(load('screens/staff/StaffEntryControlRealScreen.js').default);
+      assert.equal(screens.length, 1, 'Controle de Entrada real deve estar montado');
+      return screens[0];
+    },
     inputValue(label) {
       return tree.root.findAllByType('TextInput').find(node => node.props.accessibilityLabel === label)?.props.value;
+    },
+    wizardHasControl(type, label) {
+      assert.equal(this.activeRoute(), 'AdminEventSetup');
+      const screens = tree.root.findAllByType(load('screens/admin/AdminEventSetupScreen.js').default);
+      assert.equal(screens.length, 1, 'wizard ativo deve estar montado');
+      return screens[0].findAllByType(type).some(node => node.props.accessibilityLabel === label);
+    },
+    adminScreen(file) {
+      assert.ok(['AdminEventStructure', 'AdminEventManagementInfo', 'AdminHistoryDetails', 'AdminEventBiAudience'].includes(this.activeRoute()), this.activeRoute());
+      const nodes = tree.root.findAllByType(load('screens/admin/' + file + '.js').default);
+      assert.equal(nodes.length, 1, 'tela administrativa ativa renderizada');
+      return nodes[0];
+    },
+    wizardScreen() {
+      assert.equal(this.activeRoute(), 'AdminEventSetup');
+      const screens = tree.root.findAllByType(load('screens/admin/AdminEventSetupScreen.js').default);
+      assert.equal(screens.length, 1);
+      return screens[0];
+    },
+    wizardIcons() {
+      return this.wizardScreen().findAll(node => typeof node.type === 'function' && node.type.name === 'CatalogIcon');
+    },
+    async wizardInput(label, value) {
+      const fields = this.wizardScreen().findAllByType('TextInput').filter(node => node.props.accessibilityLabel === label);
+      assert.equal(fields.length, 1, label);
+      await Renderer.act(async () => fields[0].props.onChangeText(value));
     },
     async input(label, value) {
       const field = tree.root.findAllByType('TextInput').find(node => node.props.accessibilityLabel === label);
@@ -1105,6 +1148,18 @@ test('ADMIN-05: Home e listagem abrem o fluxo, cinco etapas preservam UUID e ret
     await app.press('Criar evento');
     assert.ok(app.hasText('20% do fluxo'));
     await app.input('Nome do evento', 'Encontro de novembro');
+    assert.equal(app.activeRoute(), 'AdminEventSetup');
+    assert.equal(app.wizardIcons().length, 1);
+    assert.equal(app.wizardIcons()[0].props.iconKey, null);
+    assert.equal(app.wizardIcons()[0].findAllByType('LineIcon')[0].props.name, 'gamepad');
+    assert.equal(app.wizardHasControl('Pressable', 'Usar ícone padrão'), true);
+    await app.press('Música');
+    await app.press('Arcade');
+    await app.press('Usar ícone padrão');
+    assert.equal(app.wizardIcons()[0].props.iconKey, null);
+    assert.equal(app.wizardIcons()[0].findAllByType('LineIcon')[0].props.name, 'gamepad');
+    await app.press('Música');
+    await app.input('Localização física (opcional)', '  Arena A  ');
     await app.press('Gerar código');
     await app.press('Continuar');
     assert.ok(app.hasText('40% do fluxo'));
@@ -1113,17 +1168,22 @@ test('ADMIN-05: Home e listagem abrem o fluxo, cinco etapas preservam UUID e ret
     await app.input('Data de término oficial', '25/11/2090');
     await app.input('Hora de término oficial', '18:00');
     await app.press('Voltar uma etapa');
+    assert.equal(app.inputValue('Localização física (opcional)'), 'Arena A');
     const advanceIdentity = app.handler('Continuar');
     await app.act(async () => { advanceIdentity(); advanceIdentity(); });
     assert.ok(app.hasText('40% do fluxo'));
     assert.deepEqual(writes, []);
     await app.press('Criar evento e continuar');
+    assert.equal(saved.iconKey, 'music');
+    assert.equal(saved.location, 'Arena A');
     assert.ok(app.hasText('60% do fluxo'));
     await app.press('Voltar uma etapa');
     await app.press('Voltar uma etapa');
     assert.ok(app.hasText(saved.accessCode));
     assert.match(saved.accessCode, /^ARENA-[A-F0-9]{8}$/);
     assert.ok(!app.hasButton('Gerar código'));
+    assert.equal(app.wizardHasControl('Pressable', 'Usar ícone padrão'), false);
+    assert.equal(app.wizardHasControl('Pressable', 'Música'), false);
     await app.press('Continuar');
     await app.press('Continuar');
     await app.press('Continuar');
@@ -1543,6 +1603,13 @@ test('ADMIN-10 a aba Histórico abre o resumo real na pilha Admin e retorna à a
           ratings: { count: 0, mean: null, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: 0, percent: 0 })) },
           durationA: { meanSeconds: null, population: 0 }, comments: [], audience: { age: {available:false,reason:'NO_HISTORY'}, gender: {available:false,reason:'NO_HISTORY'} } };
       }
+      if (route === `/admin/events/${eventId}/audience`) {
+        seen.push(route);
+        assert.equal(options.method, 'GET');
+        const keys = ['age', 'gender', 'education', 'games', 'marketKnowledge', 'marketInterest'];
+        return { eventId, audience: Object.fromEntries(keys.map(key =>
+          [key, { available: false, denominator: null, reason: 'NO_HISTORY' }])) };
+      }
       return undefined;
     } } });
   await app.mount();
@@ -1560,6 +1627,72 @@ test('ADMIN-10 a aba Histórico abre o resumo real na pilha Admin e retorna à a
     assert.equal(app.buttonProps('Histórico').accessibilityState.selected, true);
     assert.ok(app.hasText(event.name));
     assert.deepEqual(seen, ['/admin/events/history', summaryPath, '/admin/events/history']);
+    await app.press('Ver resumo');
+    assert.equal(app.activeRoute(), 'AdminHistorySummary');
+    await app.press('Ver mais sobre o perfil do público');
+    assert.equal(app.activeRoute(), 'AdminHistoryDetails');
+    const detail = app.adminScreen('AdminHistoryDetailsScreen');
+    assert.ok(detail.findAllByType('Text').some(node => node.props.children === 'Escolaridade'));
+    assert.equal(seen.filter(route => route === `/admin/events/${eventId}/audience`).length, 1);
+    await app.press('Voltar ao resumo');
+    assert.equal(app.activeRoute(), 'AdminHistorySummary');
+  } finally { app.dispose(); }
+});
+
+test('REF03 T06.1 BI individual abre o público do evento aberto e retorna com releitura do mesmo evento', async () => {
+  const eventId = 'abcdef00-0000-4000-8000-000000000041';
+  const path = `/admin/events/${eventId}`;
+  const observedAt = '2026-11-26T12:00:00Z';
+  const event = { id: eventId, name: 'Arena do BI', effectivePhase: 'open', timezone: 'UTC',
+    startsAt: '2026-11-26T10:00:00Z', officialEndsAt: '2026-11-26T20:00:00Z', readiness: { ready: true } };
+  const overview = { participations: 9, arenaEntries: 6, uniqueParticipants: 5, completed: 1, absent: 0 };
+  const dimension = { available: false, reason: 'NO_HISTORY' };
+  const calls = [];
+  const button = 'Ver mais sobre o perfil do público';
+  const app = createIntegration({ initialToken: 'stored-admin', initialUser: adminUser, control: { realAdmin: true,
+    http: async (route, options) => {
+      if (route === '/admin/events') return { items: [event], nextCursor: null };
+      if (route === path) return { event };
+      if (route === `${path}/readiness`) return { eventId, statusStored: 'open', effectivePhase: 'open', ready: true,
+        missing: [], observedAt, acceptingNewParticipations: true, checks: { nameAndAccessCode: true,
+          validScheduleAndTimezone: true, externalQueueConfigured: true, hasExperienceWithAvailableStation: true, hasVerifiedActiveStaff: true } };
+      if (route === `${path}/bi` || route === `${path}/audience`) {
+        calls.push(route);
+        assert.equal(options.method, 'GET');
+        assert.ok(options.headers.Authorization);
+      }
+      if (route === `${path}/bi`) return { event, observedAt, overview, ranking: [],
+        ratings: { count: 0, mean: null, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: 0, percent: 0 })) },
+        durationA: { population: 1, meanSeconds: 45 }, durationB: { population: 0, meanSeconds: null },
+        audience: { age: dimension, gender: dimension, games: dimension } };
+      if (route === `${path}/audience`) {
+        const keys = ['age', 'gender', 'education', 'games', 'marketKnowledge', 'marketInterest'];
+        return { eventId, audience: Object.fromEntries(keys.map(key => [key, { ...dimension, denominator: null }])) };
+      }
+      return undefined;
+    } } });
+  const texts = screen => screen.findAllByType('Text').map(node => node.props.children);
+  await app.mount();
+  try {
+    await app.press('Gerenciar eventos');
+    await app.press('Acessar evento Arena do BI');
+    await app.press('BI do evento');
+    assert.equal(app.activeRoute(), 'AdminEventManagementInfo');
+    const preview = texts(app.adminScreen('AdminRealEventBiScreen'));
+    for (const label of ['Faixa etária', 'Gênero', 'Participações únicas', 'Arena do BI']) assert.ok(preview.includes(label), label);
+    for (const label of ['Escolaridade', 'Jogos selecionados', 'Jogos contemplados pelo questionário',
+      'Conhecimento do mercado de jogos', 'Interesse no mercado de jogos']) assert.ok(!preview.includes(label), label);
+    assert.deepEqual(calls, [`${path}/bi`]);
+    await app.press(button);
+    assert.equal(app.activeRoute(), 'AdminEventBiAudience');
+    const full = texts(app.adminScreen('AdminEventBiAudienceScreen'));
+    for (const label of ['Faixa etária', 'Gênero', 'Escolaridade', 'Jogos contemplados pelo questionário',
+      'Conhecimento do mercado de jogos', 'Interesse no mercado de jogos']) assert.ok(full.includes(label), label);
+    assert.deepEqual(calls, [`${path}/bi`, `${path}/audience`]);
+    await app.press('Voltar ao BI do evento');
+    assert.equal(app.activeRoute(), 'AdminEventManagementInfo');
+    assert.ok(texts(app.adminScreen('AdminRealEventBiScreen')).includes('Arena do BI'));
+    assert.deepEqual(calls, [`${path}/bi`, `${path}/audience`, `${path}/bi`]);
   } finally { app.dispose(); }
 });
 
@@ -1613,7 +1746,8 @@ test('ADMIN-04: painel abre estrutura por UUID, edita em contexto e reconsulta a
     assert.ok(app.hasText('2 experiências · 1 estação'));
     assert.equal(app.hasButton('Sair da conta'), false);
     assert.equal(app.hasButton('Catálogo · Em breve'), false);
-    assert.ok(app.hasButton('Selecionar do catálogo'));
+    assert.ok(app.hasButton('Adicionar experiência'));
+    assert.equal(app.hasButton('Atualizar'), false);
     await app.press('Editar experiência Arena');
     assert.equal(app.inputValue('Nome da experiência'), 'Arena');
     await app.input('Nome da experiência', 'Rascunho');
@@ -1652,7 +1786,7 @@ test('ADMIN-04: painel abre estrutura por UUID, edita em contexto e reconsulta a
     await app.press('Ver todas as experiências');
     assert.ok(app.hasButton('Adicionar estação em Oficina'));
     eligibleStaff = false;
-    await app.press('Atualizar');
+    await app.pullRefresh();
     assert.ok(app.hasText('Configuração pendente'));
     assert.ok(app.hasButton('Pista, Arena, Disponível'));
     eligibleStaff = true;
@@ -1686,6 +1820,7 @@ function structureIntegration({ initialStation = false, write, read, me, platfor
       if (options.method === 'POST' && route === stationPath) {
         return write ? write({ db, group, station, route, options }) : { statusCode: 201, body: { station } };
       }
+      if (options.method === 'PATCH' && route === path) return write({ db, group, route, options });
       if (options.method === 'PATCH' && route === availabilityPath) return write({ db, group, station, route, options });
       if (options.method !== 'GET') return;
       const override = read?.({ route, path, group, eventId, db });
@@ -1694,7 +1829,7 @@ function structureIntegration({ initialStation = false, write, read, me, platfor
       const ready = available && db.eligibleStaff;
       const event = { id: eventId, name: db.name, accessCode: 'ESTRUTURA', timezone: 'UTC', effectivePhase: db.phase,
         startsAt: '2090-12-01T10:00:00Z', officialEndsAt: '2090-12-01T14:00:00Z', operationalDeadlineAt: '2090-12-01T14:30:00Z',
-        externalQueueEnabled: false, readiness: { ready } };
+        externalQueueEnabled: false, readiness: { ready }, ...db.metadata };
       if (route === '/admin/events') return { items: [event], nextCursor: null };
       if (route === path) return { event };
       if (route === path + '/experiences') return { eventId, items: [group] };
@@ -2169,6 +2304,7 @@ test('ADMIN-04: rascunho protege retorno visual, ação Android e remoção prog
     await app.press('Experiências e estações');
     await app.press('Adicionar experiência');
     await app.press('Voltar ao painel');
+    await app.press('Voltar ao painel');
     assert.equal(app.activeRoute(), 'AdminRealEvent');
     for (const exit of [() => app.press('Voltar ao painel'), () => app.back(), () => app.popActive()]) {
       await app.press('Experiências e estações');
@@ -2188,7 +2324,7 @@ test('ADMIN-04: rascunho protege retorno visual, ação Android e remoção prog
     await app.press('Adicionar estação em Oficina');
     await app.input('Identificação da estação', 'Rascunho descartado');
     pendingRead = deferred();
-    const refresh = app.handler('Atualizar');
+    const refresh = app.refreshHandler();
     await app.act(async () => { refresh(); });
     await app.press('Voltar ao painel');
     await app.press('Descartar alterações');
@@ -3200,6 +3336,9 @@ test('AUD-01 + AUD-05: perda de autorização propaga entre painel e Controle de
   // Parte B: Negativa identificada pelo painel em voo propaga à subtela aberta e preserva intenção dispatching persistida
   const values = new Map();
   let pendingStationsFlight = null;
+  const stationsStarted = deferred(), entryStarted = deferred(), lateEntry = deferred();
+  const stores = new Map();
+  let refreshFlight, entryFlight, holdEntry = false;
   let postOffline = false;
   let posts = 0;
   const appPanelRevoke = createIntegration({
@@ -3207,6 +3346,8 @@ test('AUD-01 + AUD-05: perda de autorização propaga entre painel e Controle de
     control: {
       realStaff: true,
       platformOS: 'android',
+      manualTimers: true,
+      observeStaffStore: (name, store) => stores.set(name, store),
       events: [staffEvent],
       experiences: [{ id: realExperienceId, name: 'Experiência real' }],
       secureStore: {
@@ -3216,7 +3357,7 @@ test('AUD-01 + AUD-05: perda de autorização propaga entre painel e Controle de
       },
       http: async (route, options) => {
         if (route.endsWith('/stations')) {
-          if (pendingStationsFlight) return pendingStationsFlight.promise;
+          if (pendingStationsFlight) { stationsStarted.resolve(); return pendingStationsFlight.promise; }
           return { eventId: staffEvent.id, stations: [realStation] };
         }
         if (!route.includes('/entry-control')) return undefined;
@@ -3224,6 +3365,7 @@ test('AUD-01 + AUD-05: perda de autorização propaga entre painel e Controle de
           posts += 1;
           if (postOffline) throw Object.assign(new Error('offline'), { isNetworkError: true });
         }
+        if (options.method === 'GET' && holdEntry) { entryStarted.resolve(); return lateEntry.promise; }
         return {
           eventId: staffEvent.id,
           externalQueueEnabled: true,
@@ -3245,24 +3387,54 @@ test('AUD-01 + AUD-05: perda de autorização propaga entre painel e Controle de
     await appPanelRevoke.act(() => appPanelRevoke.manager.login({ email: staffUser.email, password: 'ficticia' }));
     await appPanelRevoke.press('Selecionar evento Evento autorizado');
     pendingStationsFlight = deferred();
-    await appPanelRevoke.pullRefresh();
+    // Inicia o gesto sem aguardar a resposta que esta própria fixture ainda vai liberar.
+    // Não avança os timers de timeout/polling enquanto a resposta está controlada.
+    await appPanelRevoke.act(() => { refreshFlight = appPanelRevoke.refreshHandler()(); });
+    await stationsStarted.promise;
     await appPanelRevoke.press('Controle de Entrada');
     postOffline = true;
     await appPanelRevoke.press('Chamar próximo');
     assert.equal(posts, 1);
+    const entryStore = stores.get('createStaffEntryStore');
+    const dashboardStore = stores.get('createStaffDashboardStore');
+    assert.ok(entryStore); assert.ok(dashboardStore);
+    const entryScreen = appPanelRevoke.staffEntryScreen();
+    const entryShows = name => entryScreen.findAllByType('Text').some(n => n.props.children === name);
+    assert.ok(entryShows('Ana'), 'nome visível antes de reconhecer a recusa');
     assert.ok([...values.values()].some((raw) => raw.includes('dispatching')));
+    holdEntry = true;
+    await appPanelRevoke.act(() => { entryFlight = entryStore.poll(); });
+    await entryStarted.promise;
 
     // O GET em voo do painel (/stations) rejeita com 404 enquanto a subtela de Controle de Entrada está aberta
     await appPanelRevoke.act(async () => {
       pendingStationsFlight.resolve({ statusCode: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
-      await new Promise((r) => setTimeout(r, 0));
+      await refreshFlight;
     });
+    assert.equal(dashboardStore.getSnapshot().accessLocked, true, '404 reconhecido pelo coordenador');
+    assert.equal(dashboardStore.getSnapshot().stations.length, 0);
+    assert.equal(dashboardStore.getSnapshot().entry, null);
+    assert.equal(entryStore.getSnapshot().data, null, 'contexto da subtela descarta dados nominais');
+    assert.equal(entryShows('Ana'), false);
     assert.ok(!appPanelRevoke.hasText('Ana'), 'informação nominal removida imediatamente na subtela aberta');
     assert.ok(appPanelRevoke.hasText('Acesso ao evento indisponível'));
     assert.equal(appPanelRevoke.hasButton('Chamar próximo'), false);
     assert.ok([...values.values()].some((raw) => raw.includes('dispatching')),
       'intenção persistida necessária à recuperação segura permanece intacta');
+    await appPanelRevoke.act(async () => {
+      lateEntry.resolve({ eventId: staffEvent.id, externalQueueEnabled: true, canManage: true, observedAt: at,
+        pendingCall: null, canCall: true, canConfirm: false, canMarkAbsent: false, canRemove: false,
+        waitingCount: 1, waiting: [{ participationId: 'abcdef00-0000-4000-8000-000000000004', displayName: 'Ana', position: 1 }] });
+      await entryFlight;
+    });
+    assert.equal(entryShows('Ana'), false, 'sucesso antigo não restaura nome após a recusa');
+    assert.equal(entryStore.getSnapshot().data, null);
   } finally {
+    await appPanelRevoke.act(async () => {
+      pendingStationsFlight?.resolve({ statusCode: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
+      lateEntry.resolve({ statusCode: 403, body: { code: 'STAFF_EVENT_FORBIDDEN' } });
+      await Promise.all([refreshFlight, entryFlight]);
+    });
     appPanelRevoke.dispose();
   }
 });
@@ -6603,20 +6775,23 @@ test('ADMIN-08.D assistente e estrutura compartilham seleção, sem perder rascu
     await app.mount();
     await h.openPanel();
     await app.press('Experiências e estações');
-    await app.press('Selecionar do catálogo');
+    assert.equal(app.activeRoute(), 'AdminEventManagementInfo');
+    assert.ok(app.adminScreen('AdminStructureScreen'));
+    await app.press('Adicionar experiência');
     assert.ok(app.hasButton('Usar modelo Modelo Arcade'));
     await app.press('Voltar da seleção de modelos');
     assert.equal(writes.length, 0);
     await app.press('Voltar ao painel');
     await app.press('Continuar configuração');
     assert.equal(app.activeRoute(), 'AdminEventSetup');
-    await app.input('Nome da experiência', 'Rascunho personalizado');
+    assert.equal(app.wizardHasControl('TextInput', 'Nome da experiência'), false);
+    assert.equal(app.wizardHasControl('Pressable', 'Selecionar do catálogo'), true);
     await app.press('Selecionar do catálogo');
     assert.ok(app.hasText('Descrição de catálogo'));
     const priorReadiness = readiness;
     await app.press('Usar modelo Modelo Arcade');
     assert.ok(app.hasText('Nome oficial do modelo'));
-    assert.equal(app.inputValue('Nome da experiência'), 'Rascunho personalizado');
+    assert.equal(app.wizardHasControl('TextInput', 'Nome da experiência'), false);
     assert.ok(readiness > priorReadiness);
     assert.equal(writes.length, 1);
     assert.ok(writes[0].key);
@@ -6624,7 +6799,200 @@ test('ADMIN-08.D assistente e estrutura compartilham seleção, sem perder rascu
     assert.ok(app.hasText('Já utilizado neste evento'));
     assert.equal(app.buttonProps('Usar modelo Modelo Arcade').disabled, true);
     await app.press('Voltar da seleção de modelos');
-    assert.equal(app.inputValue('Nome da experiência'), 'Rascunho personalizado');
+    assert.equal(app.wizardHasControl('TextInput', 'Nome da experiência'), false);
+    assert.equal(app.wizardHasControl('Pressable', 'Selecionar do catálogo'), true);
     assert.equal(writes.length, 1);
   } finally { app.dispose(); }
+});
+
+test('REF03 wizard mantém ícones e estações vinculados às experiências após navegar', async () => {
+  const eventId = 'abcdef00-0000-4000-8000-000000000001';
+  const one = 'abcdef00-0000-4000-8000-000000000002';
+  const two = 'abcdef00-0000-4000-8000-000000000042';
+  const legacy = 'abcdef00-0000-4000-8000-000000000043';
+  const unknown = 'abcdef00-0000-4000-8000-000000000044';
+  const stationId = 'abcdef00-0000-4000-8000-000000000003';
+  const groups = [
+    { id: one, eventId, name: 'Experiência música', iconKey: 'music', stations: [] },
+    { id: two, eventId, name: 'Experiência arcade', iconKey: 'arcade', stations: [
+      { id: 'abcdef00-0000-4000-8000-000000000045', experienceId: two, label: 'Mesa arcade', availability: 'available', pendingServiceSessionId: null }] },
+    { id: legacy, eventId, name: 'Experiência legada', stations: [] },
+    { id: unknown, eventId, name: 'Experiência desconhecida', iconKey: 'unknown-icon', stations: [] },
+  ];
+  const writes = [];
+  const h = structureIntegration({ read({ route, path }) {
+    if (route === path + '/experiences') return { eventId, items: groups };
+  }, write({ route, options }) {
+    assert.equal(route, `/admin/events/${eventId}/experiences/${one}/stations`);
+    assert.deepEqual(JSON.parse(options.body), { label: 'Mesa música' });
+    writes.push({ route, key: options.headers['Idempotency-Key'] });
+    const station = { id: stationId, experienceId: one, label: 'Mesa música', availability: 'available', pendingServiceSessionId: null };
+    groups[0].stations.push(station);
+    return { statusCode: 201, body: { station } };
+  } });
+  const { app } = h;
+  function checkIcons() {
+    const icons = app.wizardIcons();
+    assert.deepEqual(icons.map(icon => icon.props.iconKey), ['music', 'music', 'arcade', 'arcade', undefined, 'unknown-icon']);
+    for (const icon of icons.slice(-2)) assert.equal(icon.findAllByType('LineIcon')[0].props.name, 'gamepad');
+    assert.equal(icons[1].props.size, 20);
+    assert.equal(icons[3].props.size, 20);
+  }
+  try {
+    await app.mount(); await h.openPanel(); await app.press('Continuar configuração');
+    assert.equal(app.activeRoute(), 'AdminEventSetup');
+    await app.press('Adicionar estação a Experiência música');
+    await app.wizardInput('Identificação da estação', 'Mesa música');
+    await app.press('Salvar estação');
+    assert.equal(writes.length, 1); assert.ok(writes[0].key);
+    checkIcons();
+    await app.press('Continuar'); await app.press('Voltar uma etapa');
+    checkIcons();
+    const screen = app.wizardScreen();
+    assert.ok(screen.findAllByType('Text').some(node => node.props.children === 'Mesa música'));
+    assert.ok(screen.findAllByType('Text').some(node => node.props.children === 'Mesa arcade'));
+    assert.equal(writes.length, 1);
+  } finally { app.dispose(); }
+});
+
+for (const value of ['', '   ']) test(`REF03 wizard remove localização e cria com valor nulo: ${JSON.stringify(value)}`, async () => {
+  const eventId = 'abcdef00-0000-4000-8000-000000000071';
+  const path = '/admin/events/' + eventId, writes = [];
+  let saved;
+  const app = createIntegration({ initialToken: 'stored-admin', initialUser: adminUser, control: {
+    realAdmin: true, http: async (route, options) => {
+      if (route === '/admin/events' && options.method === 'POST') {
+        const body = JSON.parse(options.body); writes.push(body);
+        saved = { ...body, id: eventId, effectivePhase: 'scheduled', readiness: { ready: false } };
+        return { statusCode: 201, body: { event: saved } };
+      }
+      if (route === path) return { event: saved };
+      if (route === path + '/experiences') return { eventId, items: [] };
+      if (route === path + '/readiness') return { eventId, statusStored: 'scheduled', effectivePhase: 'scheduled', ready: false,
+        acceptingNewParticipations: false, missing: ['EXPERIENCE_WITH_AVAILABLE_STATION', 'VERIFIED_ACTIVE_STAFF'],
+        checks: { nameAndAccessCode: true, validScheduleAndTimezone: true, externalQueueConfigured: true,
+          hasExperienceWithAvailableStation: false, hasVerifiedActiveStaff: false } };
+    },
+  } });
+  try {
+    await app.mount(); await app.press('Criar evento');
+    await app.wizardInput('Nome do evento', 'Evento localização');
+    await app.wizardInput('Código de acesso', 'LOCAL-TEST');
+    await app.wizardInput('Localização física (opcional)', 'Local anterior');
+    await app.wizardInput('Localização física (opcional)', value);
+    const field = app.wizardScreen().findAllByType('TextInput').find(node => node.props.accessibilityLabel === 'Localização física (opcional)');
+    assert.equal(field.props.value, value); assert.equal(field.props.maxLength, undefined);
+    await app.wizardInput('Localização física (opcional)', 'a'.repeat(241));
+    await app.press('Continuar');
+    assert.equal(app.activeRoute(), 'AdminEventSetup');
+    assert.ok(app.wizardScreen().findAllByType('Text').some(node => node.props.children === 'Informe uma localização de até 240 caracteres.'));
+    assert.equal(writes.length, 0);
+    await app.wizardInput('Localização física (opcional)', value);
+    await app.press('Continuar');
+    await app.wizardInput('Data de início', '25/11/2090');
+    await app.wizardInput('Hora de início', '14:00');
+    await app.wizardInput('Data de término oficial', '25/11/2090');
+    await app.wizardInput('Hora de término oficial', '18:00');
+    await app.press('Criar evento e continuar');
+    assert.equal(writes.length, 1); assert.equal(writes[0].location, null);
+    assert.equal(writes[0].iconKey, null);
+  } finally { app.dispose(); }
+});
+
+
+test('REF03 T04 informações edita e remove metadata, falha preserva draft e replay usa chave original',async()=>{
+  let attempts=0;const writes=[];
+  const h=structureIntegration({write({db,options}){
+    const payload=JSON.parse(options.body);writes.push({payload,key:options.headers['Idempotency-Key']});
+    if(++attempts===1)throw new Error('Resposta perdida');
+    db.metadata=payload;
+    return {event:{id:'abcdef00-0000-4000-8000-000000000001',...payload}};
+  }});
+  h.db.metadata={iconKey:'music',location:'Arena A'};
+  const {app}=h;await app.mount();
+  try{
+    await h.openPanel();await app.press('Informações e horários');
+    const screen=()=>app.adminScreen('AdminEventSettingsScreen');
+    assert.ok(screen().findAllByType('Text').some(n=>n.props.children==='Arena A'));
+    await app.press('Editar ícone e localização');
+    assert.equal(screen().findAllByType('TextInput').find(n=>n.props.accessibilityLabel==='Localização física (opcional)').props.value,'Arena A');
+    await app.press('Arcade');await app.input('Localização física (opcional)','  Arena B  ');
+    await app.press('Salvar ícone e localização');
+    assert.equal(writes.length,1);assert.deepEqual(writes[0].payload,{iconKey:'arcade',location:'Arena B'});
+    assert.equal(app.hasButton('Repetir a mesma solicitação'),true);
+    await app.press('Voltar ao painel');await app.press('Descartar alterações');
+    await app.press('Informações e horários');
+    assert.equal(app.hasButton('Repetir a mesma solicitação'),true);
+    await app.press('Repetir a mesma solicitação');assert.deepEqual(writes[1],writes[0]);
+    await app.press('Editar ícone e localização');await app.press('Usar ícone padrão');
+    await app.input('Localização física (opcional)','   ');await app.press('Salvar ícone e localização');
+    assert.deepEqual(writes[2].payload,{iconKey:null,location:null});assert.notEqual(writes[2].key,writes[1].key);
+    const icon=screen().findAll(n=>typeof n.type==='function'&&n.type.name==='CatalogIcon')[0];
+    assert.equal(icon.props.iconKey,null);assert.equal(icon.findAllByType('LineIcon')[0].props.name,'gamepad');
+  }finally{app.dispose();}
+});
+
+test('REF03 T04 estrutura mantém contêiner, draft, ícones legados e gesto durante erros e POST',async()=>{
+  let waiting=null,fail=false;const write=deferred();
+  const h=structureIntegration({initialStation:true,read({route,path,group,eventId}){
+    if(route!==path+'/experiences')return;
+    if(fail)throw {status:503};
+    if(waiting)return waiting.promise.then(()=>({eventId,items:[group]}));
+  },async write({group,station,options}){await write.promise;const created={...station,id:'abcdef00-0000-4000-8000-000000000099',label:JSON.parse(options.body).label};group.stations.push(created);return {station:created};}});
+  const {app}=h;await app.mount();
+  try{
+    await h.openPanel();await app.press('Experiências e estações');
+    const screen=()=>app.adminScreen('AdminStructureScreen');
+    const scroll=screen().findAllByType('ScrollView')[0];assert.ok(scroll.props.refreshControl);
+    assert.equal(app.hasButton('Atualizar'),false);
+    await app.press('Adicionar estação em Oficina');
+    const field=()=>{const fields=screen().findAllByType('TextInput').filter(n=>n.props.accessibilityLabel==='Identificação da estação');assert.equal(fields.length,1);return fields[0];};
+    await app.act(()=>field().props.onChangeText('Draft'));assert.equal(field().props.value,'Draft');
+    waiting=deferred();const refresh=app.refreshHandler();const readsBefore=h.requests.filter(r=>r.method==='GET').length;await app.act(()=>{refresh();refresh();});
+    assert.equal(h.requests.filter(r=>r.method==='GET').length-readsBefore,3);
+    assert.equal(app.isRefreshing(),true);assert.equal(screen().findAllByType('ScrollView')[0],scroll);
+    assert.equal(screen().findAllByType('View').filter(n=>n.props.accessibilityLabel==='Identificação da estação: Draft. Somente leitura.').length,1);
+    await app.act(()=>waiting.resolve());waiting=null;assert.equal(field().props.value,'Draft');fail=true;await app.pullRefresh();
+    assert.equal(screen().findAllByType('View').filter(n=>n.props.accessibilityLabel==='Identificação da estação: Draft. Somente leitura.').length,1);assert.equal(app.isRefreshing(),false);
+    fail=false;await app.pullRefresh();assert.equal(field().props.value,'Draft');
+    const stationRoute=h.stationPath;
+    const stationWrites=()=>h.requests.filter(r=>r.method==='POST'&&r.route===stationRoute);
+    const beforeWrites=stationWrites().length;
+    const send=app.handler('Confirmar gravação');await app.act(()=>{send();send();});
+    const count=h.requests.length;await app.pullRefresh();assert.equal(h.requests.length,count);
+    assert.equal(stationWrites().length-beforeWrites,1);
+    await app.act(()=>write.resolve());
+    assert.equal(screen().findAllByType('ScrollView')[0],scroll);
+    const icons=screen().findAll(n=>typeof n.type==='function'&&n.type.name==='CatalogIcon');
+    assert.ok(icons.length);assert.equal(icons[0].findAllByType('LineIcon')[0].props.name,'gamepad');
+  }finally{write.resolve();app.dispose();}
+});
+
+
+test('REF03 T04 gestão cria somente por catálogo e preserva legado, ícones e estações',async()=>{
+  const eventId='abcdef00-0000-4000-8000-000000000001',templateId='abcdef00-0000-4000-8000-000000000088';
+  let groups,body;
+  const model={id:templateId,name:'Modelo catálogo',iconKey:'music',description:null,archivedAt:null,
+    createdAt:'2026-12-01T00:00:00Z',updatedAt:'2026-12-01T00:00:00Z',linkedEventCount:0};
+  const h=structureIntegration({initialStation:true,read({route,path,group}){
+    groups??=[group];
+    if(route==='/admin/experience-templates')return {items:[model],counts:{active:1,archived:0},nextCursor:null};
+    if(route===path+'/experiences')return {eventId,items:groups};
+  },write({options}){
+    body=JSON.parse(options.body);assert.deepEqual(body,{templateId});
+    const experience={id:'abcdef00-0000-4000-8000-000000000090',eventId,name:model.name,templateId,iconKey:'music'};
+    groups.push({...experience,stations:[]});return {experience};
+  }});
+  const {app}=h;await app.mount();
+  try{
+    await h.openPanel();await app.press('Experiências e estações');await app.press('Adicionar experiência');
+    const screen=()=>app.adminScreen('AdminStructureScreen');
+    assert.equal(screen().findAllByType('TextInput').some(n=>n.props.accessibilityLabel==='Nome da experiência'),false);
+    assert.ok(screen().findAllByType('TextInput').some(n=>n.props.accessibilityLabel==='Buscar modelos ativos'));
+    await app.press('Usar modelo '+model.name);assert.deepEqual(body,{templateId});
+    assert.ok(app.hasButton('Mesa, Oficina, Disponível'));assert.ok(app.hasButton('Editar experiência Oficina'));
+    const icons=screen().findAll(n=>typeof n.type==='function'&&n.type.name==='CatalogIcon');
+    assert.ok(icons.some(n=>n.props.iconKey==='music'));assert.ok(icons.some(n=>n.props.iconKey==null));
+    await app.press('Adicionar experiência');assert.equal(app.isDisabled('Usar modelo '+model.name),true);
+  }finally{app.dispose();}
 });

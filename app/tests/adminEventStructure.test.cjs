@@ -25,8 +25,25 @@ const stationPath = groupPath + '/stations/' + stationId;
 const availabilityPath = '/staff/events/' + eventId + '/stations/' + stationId + '/availability';
 const group = (stations = []) => ({ id: groupId, eventId, name: 'Oficina', stations });
 const station = () => ({ id: stationId, experienceId: groupId, label: 'Mesa', availability: 'available', pendingServiceSessionId: null });
+const template = { id: id(88), name: 'Oficina', archivedAt: null };
 const copy = value => JSON.parse(JSON.stringify(value));
-const change = (kind, value) => ({ kind, value, experienceId: groupId, stationId });
+const change = (kind, value) => ({ kind, value, experienceId: groupId, stationId, ...(kind === 'addExperience' ? { template } : {}) });
+test('intenção legada desconhecida não envia POST nem perde chave; resultado comprovado usa identidade', async () => {
+  const record = { eventId, kind: 'addExperience', value: 'Oficina', key: id(9), attempts: 1 };
+  record.id = shared.structureIntentId(record);
+  const intents = new Map([[record.id, record]]);
+  let writes = 0;
+  const client = { post() { writes++; throw new Error('POST inesperado'); } };
+  await assert.rejects(shared.attemptStructureIntent(client, intents, record), { code: 'LEGACY_EXPERIENCE_INTENT' });
+  assert.equal(writes, 0);
+  assert.equal(intents.get(record.id), record);
+  assert.equal(record.key, id(9));
+  assert.equal(record.attempts, 1);
+  assert.equal(shared.matchesStructureIntent([group()], record), false);
+  record.result = { id: groupId };
+  assert.equal(shared.matchesStructureIntent([group()], record), true);
+  assert.equal(shared.forgetStructureIntent(intents, record), true);
+});
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -109,28 +126,33 @@ test('leitura confirma evento, grupos vazios, vínculos, disponibilidade e chama
 test('POST de experiência valida caracteres, normaliza o corpo e exige confirmação da leitura', async () => {
   const h = fixture(), page = h.open();
   await page.ready();
-  for (const value of [' ', '\ud800', 'a\nb', '🎮'.repeat(161)]) {
-    await page.flow.save({ kind: 'addExperience', value });
-    assert.match(page.flow.snapshot().message, /160/);
-  }
+  await page.flow.save({ kind: 'addExperience', value: 'Nome livre' });
+  assert.match(page.flow.snapshot().message, /catálogo/);
   assert.equal(h.writes.length, 0);
-  const name = '🎮'.repeat(160);
-  h.db.write = body => {
-    const experience = { ...group(), name: body.name };
+  h.db.write = () => {
+    const experience = { ...group(), templateId: template.id };
     h.db.items.push(experience);
     return { experience };
   };
-  await page.flow.save({ kind: 'addExperience', value: ' ' + name + ' ' });
-  assert.deepEqual(h.writes, [{ method: 'post', url: collection, body: { name }, key: id(1) }]);
+  await page.flow.save({ kind: 'addExperience', template });
+  assert.deepEqual(h.writes, [{ method: 'post', url: collection, body: { templateId: template.id }, key: id(1) }]);
   assert.equal(page.flow.snapshot().data.items[0].id, groupId);
   assert.match(page.flow.snapshot().message, /confirmado/);
   page.dispose();
+  const renamed = fixture([group()]), editing = renamed.open();
+  await editing.ready();
+  for (const value of [' ', '\ud800', 'a\nb', '🎮'.repeat(161)]) {
+    await editing.flow.save(change('renameExperience', value));
+    assert.match(editing.flow.snapshot().message, /160/);
+  }
+  assert.equal(renamed.writes.length, 0);
+  editing.dispose();
 });
 
 test('duplo toque, timeout, remount e replay explícito mantêm chave e corpo', async () => {
   const h = fixture(), first = h.open();
   await first.ready();
-  const delay = deferred(), command = { kind: 'addExperience', value: 'Oficina' };
+  const delay = deferred(), command = { kind: 'addExperience', template };
   h.db.write = () => delay.promise;
   const writing = first.flow.save(command);
   await first.flow.save(command);
@@ -143,7 +165,7 @@ test('duplo toque, timeout, remount e replay explícito mantêm chave e corpo', 
   await next.flow.refresh();
   await next.flow.save(command);
   assert.equal(h.writes.length, 1);
-  h.db.write = () => { h.db.items = [group()]; return { experience: group() }; };
+  h.db.write = () => { h.db.items = [{ ...group(), templateId: template.id }]; return { experience: { ...group(), templateId: template.id } }; };
   await next.flow.retry(next.flow.snapshot().pending[0]);
   assert.equal(h.writes.length, 2);
   assert.deepEqual(h.writes[0], h.writes[1]);
@@ -285,13 +307,14 @@ test('401 e 403 em leitura ou escrita removem dados protegidos e bloqueiam novas
   }
 });
 
-test('404 e falha de rede ocultam o conteúdo e permitem recuperar por leitura', async () => {
+test('404 oculta recurso ausente e rede preserva dados para recuperar por leitura', async () => {
   const h = fixture([group()]), page = h.open();
   await page.ready();
   for (const error of [{ status: 404, code: 'RESOURCE_NOT_FOUND' }, { isNetworkError: true }]) {
     h.db.read = url => { if (url === collection) throw error; };
     await page.flow.refresh();
-    assert.equal(page.flow.snapshot().data, null);
+    if (error.status === 404) assert.equal(page.flow.snapshot().data, null);
+    else assert.equal(page.flow.snapshot().data.items[0].id, groupId);
     assert.match(page.flow.snapshot().message, error.status === 404 ? /não encontrado/ : /conexão/);
     delete h.db.read;
     await page.flow.refresh();
@@ -380,7 +403,7 @@ test('gestão recupera a estação do wizard e permite cadastro independente e h
   page.dispose();
 });
 
-test('GET antigo termina depois da escrita e da releitura sem restaurar a disponibilidade anterior', async () => {
+test('refresh bloqueia escrita concorrente e readiness reflete a mutação posterior', async () => {
   const h = fixture([group([station()])]), page = h.open();
   await page.ready();
   const delay = deferred();
@@ -390,16 +413,17 @@ test('GET antigo termina depois da escrita e da releitura sem restaurar a dispon
   };
   const oldRead = page.flow.refresh();
   await page.flow.refresh();
+  await page.flow.save(change('availability', 'unavailable'));
+  assert.equal(h.writes.length, 0, 'refresh em andamento bloqueia mutação');
+  delay.resolve({ eventId, items: [group([station()])] });
+  await oldRead;
   h.db.write = ({ availability }) => {
     h.db.items[0].stations[0].availability = availability;
     return { stationId, availability, pendingServiceSessionId: null };
   };
   await page.flow.save(change('availability', 'unavailable'));
+  assert.equal(h.writes.length, 1, 'mutação executada após a leitura');
   assert.equal(page.flow.snapshot().data.readiness.ready, false);
-  const publications = page.published.length;
-  delay.resolve({ eventId, items: [group([station()])] });
-  await oldRead;
-  assert.equal(page.published.length, publications);
   assert.equal(page.flow.snapshot().data.items[0].stations[0].availability, 'unavailable');
   page.dispose();
 });
@@ -504,4 +528,21 @@ test('ADMIN-08.D conflito definitivo do catálogo atualiza estrutura e prontidã
     assert.equal(page.flow.snapshot().data.readiness.ready, true);
     assert.deepEqual(h.reads.slice(-3), [path, collection, path + '/readiness']);
   } finally { page.dispose(); }
+});
+
+
+test('REF03 T04 refresh deduplica, preserva snapshot e intenção e recupera erro',async()=>{
+  const h=fixture([group([station()])]), page=h.open();await page.ready();
+  const initial=page.flow.snapshot().data, pending=deferred();
+  h.db.read=url=>url===collection?pending.promise:undefined;
+  const request=page.flow.refresh(); await until(()=>page.flow.snapshot().refreshing);
+  const count=h.reads.length;await page.flow.refresh();assert.equal(h.reads.length,count);
+  assert.equal(page.flow.snapshot().data,initial);assert.equal(page.flow.snapshot().loading,false);
+  await page.flow.save(change('renameStation','Não enviar'));assert.equal(h.writes.length,0);
+  pending.reject({status:503});await request;
+  assert.equal(page.flow.snapshot().refreshing,false);assert.equal(page.flow.snapshot().data,initial);
+  delete h.db.read;await page.flow.refresh();assert.equal(page.flow.snapshot().data.items[0].stations[0].id,stationId);
+  const late=deferred();h.db.read=url=>url===collection?late.promise:undefined;
+  const stale=page.flow.refresh();page.flow.setFocused(false);late.resolve({eventId,items:[]});await stale;
+  assert.equal(page.flow.snapshot().data.items.length,1);page.dispose();
 });
