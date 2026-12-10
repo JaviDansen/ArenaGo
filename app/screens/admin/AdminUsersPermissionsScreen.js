@@ -321,13 +321,11 @@ function Permissions({ navigation, owner, auth, session }) {
   const pending = confirmation.snapshot;
   const account = search?.account;
   const ineligible = account && grantIneligibility(account);
-  return <AdminLiveScreen mode="tab" navigation={navigation} showTabs title="Usuários e permissões"
+  return <AdminLiveScreen navigation={navigation} showTabs backLabel="Voltar à Home"
+    onBack={() => navigation.popTo('AdminTabs', { screen: 'Home' })} title="Usuários e permissões"
     subtitle="Gerencie o acesso administrativo ao ArenaGO.">
-    <Pressable accessibilityRole="button" accessibilityLabel="Voltar à Home" style={[s.row, styles.back]}
-      onPress={() => navigation.popTo('AdminTabs', { screen: 'Home' })}>
-      <AdminIcon name="back" size={20} /><Text style={styles.backText}>Voltar à Home</Text>
-    </Pressable>
     {accessLost ? <AdminNotice tone="error" message={accessLost} /> : <>
+      <View style={styles.searchLabel}><AdminIcon name="search" size={18} /></View>
       <AdminField label="Buscar usuário por e-mail" placeholder="nome@exemplo.com" autoCapitalize="none"
         keyboardType="email-address" value={email} editable={!saving && !retry} onChangeText={editEmail} />
       <AdminButton label="Adicionar administrador" onPress={findAccount} loading={Boolean(search?.pending)}
@@ -347,7 +345,7 @@ function Permissions({ navigation, owner, auth, session }) {
         disabled={saving || roster.pending || !!roster.error} /> : null}
       <View style={[s.card, styles.roster]}>
         <View style={styles.rosterTitle}>
-          <Text accessibilityRole="header" style={s.title}>Administradores</Text>
+          <View style={s.row}><AdminIcon name="users" size={20} /><Text accessibilityRole="header" style={s.title}>Administradores</Text></View>
           {roster.total !== null && <Text style={styles.rosterCount}>{roster.total} {roster.total === 1 ? 'administrador' : 'administradores'}</Text>}
         </View>
         {roster.pending ? <AdminNotice tone="neutral" message="Carregando administradores…" /> : null}
@@ -362,6 +360,7 @@ function Permissions({ navigation, owner, auth, session }) {
             style={({ pressed }) => [styles.manage, (saving || !!retry || roster.pending) && styles.manageDisabled,
               pressed && styles.managePressed]}
             disabled={saving || !!retry || roster.pending} onPress={() => { setSearch(null); searchTicket.current = null; setSelected(row.grantId); }}>
+            <View style={styles.avatar}><Text style={styles.avatarText}>{row.name.trim().split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase()}</Text></View>
             <View style={s.grow}><Account account={row} /></View><AdminIcon name="chevron" size={16} />
           </Pressable>
           {selected === row.grantId ? <View>
@@ -426,6 +425,7 @@ const styles = StyleSheet.create({
   back: { minHeight: 44, alignSelf: 'flex-start' },
   backText: { color: c.accent, fontWeight: '600', fontSize: 15 },
   roster: { marginTop: 18, padding: 12 },
+  searchLabel: { marginTop: 4, marginBottom: -13, alignSelf: 'flex-end' },
   rosterTitle: { gap: 2, marginBottom: 4 },
   rosterCount: { color: c.muted, fontSize: 14, lineHeight: 20 },
   accountCard: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.surfaceRaised,
@@ -433,11 +433,13 @@ const styles = StyleSheet.create({
   accountSummary: { gap: 4 },
   nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   name: { color: c.text, fontSize: 16, lineHeight: 22, fontWeight: '700', flexShrink: 1 },
-  self: { color: c.accent, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  self: { color: c.accent, fontSize: 12, lineHeight: 18, fontWeight: '600', borderColor: c.border, borderWidth: 1, borderRadius: 8, paddingHorizontal: 6 },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.iconFill, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: c.text, fontWeight: '700' },
   email: { color: c.muted, fontSize: 14, lineHeight: 20 },
   adminRole: { color: c.accent, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   statuses: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 4 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: c.surfaceRaised, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 2 },
   statusLabel: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   manage: { minHeight: 44,
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },

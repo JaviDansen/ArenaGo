@@ -73,10 +73,10 @@ test('ADMIN-09 atualização manual conserva dados em falha de rede e apaga em n
   const h=createHarness('screens/admin/AdminRealEventBiScreen.js',{props:{route:{params:{eventId:id}}},authContext:verifiedAdminAuth({httpClient:{get:async()=>{if(failure)throw failure;return view();}}})});
   const settle=async()=>{for(let n=0;n<12;n++)await h.actAsync(()=>new Promise(done=>setImmediate(done)));};
   try{
-    await settle();failure=new Error('rede indisponível');h.press('Atualizar indicadores');await settle();
+    await settle();failure=new Error('rede indisponível');h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh();await settle();
     assert.ok(h.nodes.some(node=>textOf(node).includes('Dados desatualizados')));
     assert.ok(h.nodes.some(node=>textOf(node).includes('Arena teste')));
-    failure={status:403};h.press('Atualizar indicadores');await settle();
+    failure={status:403};h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh();await settle();
     assert.ok(!h.nodes.some(node=>textOf(node).includes('Arena teste')));
   }finally{h.unmount();}
 });
@@ -251,7 +251,7 @@ test('REF03 T06.1 abrir perfil invalida atualização pendente e retorno revalid
   try {
     await flush(h);
     assert.ok(has(h, 'Experiência oficial') && has(h, '4,0 / 5'));
-    h.act(() => { void h.press('Atualizar indicadores'); });
+    h.act(() => { void h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh(); });
     assert.equal(calls, 2);
     h.act(() => h.press('Ver mais sobre o perfil do público'));
     assert.deepEqual(JSON.parse(JSON.stringify(h.navigationCalls)), [
@@ -269,7 +269,7 @@ test('REF03 T06.1 abrir perfil invalida atualização pendente e retorno revalid
     returning.reject({ status: 403 });
     await flush(h);
     assert.ok(has(h, 'BI indisponível') && !has(h, 'Arena teste'));
-    h.act(() => { void h.press('Atualizar indicadores'); });
+    h.act(() => { void h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh(); });
     recovered.resolve(data);
     await flush(h);
     assert.equal(calls, 4);

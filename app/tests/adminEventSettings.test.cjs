@@ -13,6 +13,11 @@ const initial = { id: eventId, name: 'Arena do Norte', timezone: 'America/Fortal
 const readiness = { eventId, effectivePhase: 'scheduled', statusStored: 'scheduled', ready: true,
   missing: [], checks: { nameAndAccessCode: true, validScheduleAndTimezone: true, externalQueueConfigured: true,
     hasExperienceWithAvailableStation: true, hasVerifiedActiveStaff: true }, acceptingNewParticipations: false };
+const bi = (participations = 0) => ({ event: { id:eventId, name:initial.name, timezone:initial.timezone, effectivePhase:'scheduled' },
+  observedAt:'2026-12-01T00:00:00Z', overview:{ participations, arenaEntries:0, completed:0, absent:0 }, ranking:[],
+  ratings:{ count:0, mean:null, distribution:[1,2,3,4,5].map(stars => ({ stars, count:0, percent:0 })) },
+  durationA:{ population:0, meanSeconds:null }, durationB:{ population:0, meanSeconds:null },
+  audience:{ age:{ available:false, reason:'NO_HISTORY' }, gender:{ available:false, reason:'NO_HISTORY' }, games:{ available:false, reason:'NO_HISTORY' } } });
 
 const text = (h, value) => h.nodes.some(n => n.type === 'Text' && textOf(n).includes(value));
 function input(h, label) { return h.nodes.find(n => n.type === 'TextInput' && n.props.accessibilityLabel === label); }
@@ -25,11 +30,12 @@ async function settle(h, predicate) {
   }
   assert.fail('O estado esperado não apareceu.');
 }
-function mount({ event = initial, patch, read, ...options } = {}) {
+function mount({ event = initial, patch, read, biRead = () => bi(), ...options } = {}) {
   const calls = [];
   const httpClient = {
     async get(url, config) {
       assert.equal(config.auth, true);
+      if (url === `${path}/bi`) return biRead();
       calls.push(url);
       if (read) return read(url);
       if (url === path) return { event };
@@ -45,6 +51,36 @@ function mount({ event = initial, patch, read, ...options } = {}) {
   return { h, calls, httpClient };
 }
 
+test('R2.19 mantém informações somente para leitura quando há participação ou a verificação falha', async () => {
+  for (const biRead of [() => bi(1), () => { throw new Error('indisponível'); }]) {
+    const { h } = mount({ biRead });
+    try {
+      await settle(h, () => text(h, 'participação registrada') || text(h, 'Não foi possível verificar'));
+      assert.ok(!button(h, 'Editar informações'));
+      assert.ok(!input(h, 'Nome do evento') && !input(h, 'Localização física (opcional)'));
+    } finally { h.unmount(); }
+  }
+});
+
+test('R2.19 explica o bloqueio após o prazo oficial e o prazo operacional', async () => {
+  const blockedCopy = 'As informa\u00e7\u00f5es n\u00e3o podem ser alteradas';
+  const cases = [
+    { label: 'prazo oficial', event: { ...initial, officialEndsAt: '2020-01-01T00:00:00.000Z' },
+      message: `${blockedCopy} ap\u00f3s o encerramento ou o t\u00e9rmino do evento.` },
+    { label: 'prazo operacional', event: { ...initial, operationalDeadlineAt: '2020-01-01T00:00:00.000Z' },
+      message: `${blockedCopy} ap\u00f3s o prazo operacional do evento.` },
+  ];
+  for (const { label, event, message } of cases) {
+    const { h } = mount({ event });
+    try {
+      await settle(h, () => text(h, message));
+      assert.ok(!button(h, 'Editar informações'), `${label}: ação de edição indisponível`);
+      assert.ok(!input(h, 'Nome do evento'), `${label}: nome somente para leitura`);
+      assert.ok(!input(h, 'Localização física (opcional)'), `${label}: localização somente para leitura`);
+    } finally { h.unmount(); }
+  }
+});
+
 test('ADMIN-03 abre os três grupos em consulta, protege código/fuso e descarta edição', async () => {
   const { h, calls } = mount({ platform: 'web', patch: () => assert.fail('Consulta e descarte não persistem') });
   try {
@@ -54,10 +90,10 @@ test('ADMIN-03 abre os três grupos em consulta, protege código/fuso e descarta
       assert.ok(text(h, label), label);
     }
     assert.equal(h.nodes.filter(n => n.type === 'TextInput').length, 0);
-    h.act(() => h.press('Editar nome'));
-    assert.equal(button(h, 'Salvar nome').props.disabled, true);
+    h.act(() => h.press('Editar informações'));
+    assert.equal(button(h, 'Salvar informações').props.disabled, true);
     change(h, 'Nome do evento', 'Novo nome');
-    assert.equal(button(h, 'Salvar nome').props.disabled, false);
+    assert.equal(button(h, 'Salvar informações').props.disabled, false);
     h.act(() => h.press('Descartar'));
     assert.ok(!input(h, 'Nome do evento') && text(h, initial.name));
     h.act(() => h.press('Editar horários'));
@@ -81,9 +117,9 @@ test('ADMIN-03 salva nome uma vez e reconsulta, preservando dados oficiais em co
     } });
   try {
     await settle(h, () => text(h, initial.name));
-    h.act(() => h.press('Editar nome'));
+    h.act(() => h.press('Editar informações'));
     change(h, 'Nome do evento', ' Arena oficial ');
-    const send = button(h, 'Salvar nome').props.onPress;
+    const send = button(h, 'Salvar informações').props.onPress;
     h.act(() => { void send(); void send(); });
     assert.equal(writes.length, 1);
     assert.equal(writes[0].url, path);
@@ -91,17 +127,46 @@ test('ADMIN-03 salva nome uma vez e reconsulta, preservando dados oficiais em co
     assert.equal(writes[0].options.auth, true);
     assert.equal(writes[0].options.retryOnUnauthorized, false);
     assert.ok(writes[0].options.headers['Idempotency-Key']);
-    assert.ok(!text(h, 'Nome salvo.'));
+    assert.ok(!text(h, 'Informações salvas.'));
     release();
-    await settle(h, () => text(h, 'Nome salvo.') && text(h, 'Arena oficial') && !!button(h, 'Editar nome'));
+    await settle(h, () => text(h, 'Informações salvas.') && text(h, 'Arena oficial') && !!button(h, 'Editar informações'));
     assert.equal(calls.filter(url => url === path).length, 2);
     rejectWrite = true;
-    h.act(() => h.press('Editar nome'));
+    h.act(() => h.press('Editar informações'));
     change(h, 'Nome do evento', 'Não persistido');
-    h.act(() => h.press('Salvar nome'));
+    h.act(() => h.press('Salvar informações'));
     await settle(h, () => text(h, 'Já existe participação registrada') && text(h, 'Arena oficial'));
-    assert.ok(!text(h, 'Não persistido') && !button(h, 'Editar nome'));
+    assert.ok(!input(h, 'Nome do evento') && !input(h, 'Localização física (opcional)'));
+    assert.equal(button(h, 'Realidade virtual')?.props.disabled, true, 'a seleção do ícone também fica bloqueada');
+    assert.equal(button(h, 'Usar ícone padrão')?.props.disabled, true, 'a remoção do ícone fica bloqueada');
     assert.equal(calls.filter(url => url === path).length, 3);
+  } finally { h.unmount(); }
+});
+
+test('R2.19 salva apenas informações alteradas no mesmo PATCH e consulta antes de reconciliar resultado incerto', async () => {
+  let saved = { ...initial, iconKey: null, location: null }, uncertain = true;
+  const writes = [], reads = [];
+  const { h } = mount({ read: url => { reads.push(url); return url === path ? { event: saved } : readiness; },
+    patch: async (url, payload, options) => {
+      writes.push({ url, payload: { ...payload }, key: options.headers['Idempotency-Key'] });
+      saved = { ...saved, ...payload };
+      if (uncertain) { uncertain = false; throw { outcomeUnknown: true }; }
+      return { event: saved };
+    } });
+  try {
+    await settle(h, () => !!button(h, 'Editar informações'));
+    h.act(() => h.press('Editar informações'));
+    change(h, 'Nome do evento', 'Novo nome');
+    change(h, 'Localização física (opcional)', ' Sala A ');
+    h.act(() => h.press('Salvar informações'));
+    await settle(h, () => !!button(h, 'Consultar e reconciliar'));
+    assert.deepEqual(writes[0].payload, { name: 'Novo nome', location: 'Sala A' });
+    assert.ok(!text(h, 'Informações salvas.'));
+    const before = reads.length;
+    h.act(() => h.press('Consultar e reconciliar'));
+    await settle(h, () => text(h, 'Informações salvas.'));
+    assert.ok(reads.length > before, 'o estado persistido foi consultado');
+    assert.equal(writes.length, 1, 'a gravação confirmada pela leitura não é repetida');
   } finally { h.unmount(); }
 });
 
@@ -200,20 +265,20 @@ test('ADMIN-03 bloqueia dados após 401/403/404 e ignora confirmação de sessã
     } });
     try {
       await settle(h, () => text(h, 'Evento indisponível'));
-      assert.ok(!text(h, 'ARENA-TESTE') && !button(h, 'Editar nome'));
+      assert.ok(!text(h, 'ARENA-TESTE') && !button(h, 'Editar informações'));
     } finally { h.unmount(); }
   }
   let resolve;
   const { h, httpClient, calls } = mount({ patch: () => new Promise(done => { resolve = done; }) });
   try {
-    await settle(h, () => !!button(h, 'Editar nome'));
-    h.act(() => h.press('Editar nome'));
+    await settle(h, () => !!button(h, 'Editar informações'));
+    h.act(() => h.press('Editar informações'));
     change(h, 'Nome do evento', 'Nome depois do logout');
-    h.act(() => h.press('Salvar nome'));
+    h.act(() => h.press('Salvar informações'));
     h.setAuthContext(verifiedAdminAuth({ isAuthenticated: false, httpClient }));
     resolve({ event: { ...initial, name: 'Nome depois do logout' } });
     await h.actAsync(() => new Promise(done => setImmediate(done)));
-    assert.ok(!text(h, 'Nome salvo.') && !text(h, 'ARENA-TESTE'));
+    assert.ok(!text(h, 'Informações salvas.') && !text(h, 'ARENA-TESTE'));
     assert.equal(calls.filter(url => url === path).length, 1);
   } finally { h.unmount(); }
 });
@@ -223,7 +288,7 @@ test('ADMIN-03 copia e mostra QR local com o conteúdo aceito pelo leitor Partic
   const { h } = mount({ copyToClipboard: value => copied.push(value) });
   try {
     await settle(h, () => text(h, 'ARENA-TESTE'));
-    h.act(() => h.press('Copiar'));
+    h.act(() => h.press('Copiar código'));
     assert.deepEqual(copied, ['ARENA-TESTE']);
     assert.ok(text(h, 'Código copiado.'));
     h.act(() => h.press('Visualizar QR Code'));

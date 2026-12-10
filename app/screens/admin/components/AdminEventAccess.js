@@ -44,8 +44,10 @@ export default function AdminEventAccess({ code, isCurrent }) {
   }
   return <SettingsSection title="Acesso ao evento" icon="qr">
     <SettingsField label="Código de acesso" value={valid ? code : 'Código indisponível'} />
-    <AdminButton label="Copiar" variant="secondary" compact disabled={!valid} onPress={copy} />
-    <AdminButton label="Visualizar QR Code" variant="ghost" disabled={!valid} onPress={openQr} />
+    <View style={styles.actions}>
+      <View style={styles.action}><AdminButton label="Copiar código" icon="copy" stretch variant="ghost" disabled={!valid} onPress={copy} /></View>
+      <View style={styles.action}><AdminButton label="QR Code" accessibilityLabel="Visualizar QR Code" icon="qr" stretch disabled={!valid} onPress={openQr} /></View>
+    </View>
     <Text style={s.body}>O código de acesso é fixo após a criação do evento.</Text>
     {!!feedback && <Text accessibilityLiveRegion="polite" style={s.body}>{feedback}</Text>}
     {qr && <Modal visible transparent animationType="fade" onRequestClose={() => setQr(null)}>
@@ -68,6 +70,8 @@ export default function AdminEventAccess({ code, isCurrent }) {
 }
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  action: { flex: 1, minWidth: 0 },
   overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: '#000c' },
   dialog: { width: '100%', maxWidth: 420, alignItems: 'center', gap: 10 },
   matrix: { width: '100%', maxWidth: 288, aspectRatio: 1, backgroundColor: '#fff' },

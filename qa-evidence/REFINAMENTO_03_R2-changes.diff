@@ -116,10 +116,21 @@ index c550edce604995c41f673636b3a5ae66c0333288..c18f42d16a920be9d308abf861514da9
  import { useAdminDemo } from './AdminDemoContext';
  import { waitAdminDemoLatency } from './adminDemoLatency';
 diff --git a/app/screens/admin/AdminEventSettingsScreen.js b/app/screens/admin/AdminEventSettingsScreen.js
-index 0a2ab956f8640149df0f4c98eef14aa36530726d..64375f6b82b14f7e3f8be088e964a0448d37cf79 100644
+index 0a2ab956f8640149df0f4c98eef14aa36530726d..d91e0d4d727e5e28e8a5cc913ca2174f8751e67d 100644
 --- a/app/screens/admin/AdminEventSettingsScreen.js
 +++ b/app/screens/admin/AdminEventSettingsScreen.js
-@@ -16,7 +16,7 @@ import AdminButton from './components/AdminButton';
+@@ -3,8 +3,9 @@ import { Modal, Text, View } from 'react-native';
+ import { usePreventRemove } from '@react-navigation/native';
+ import { randomUUID } from 'expo-crypto';
+ import { useAuth } from '../../context/AuthContext';
+-import { adminEventWriteError, changeAdminSchedule, formatAdminDate, renameAdminEvent, updateAdminEventMetadata, adminMetadataMemory } from '../../services/adminEventsService';
++import { adminEventWriteError, changeAdminSchedule, formatAdminDate, renameAdminEvent, updateAdminEventMetadata, getAdminEvent, adminMetadataMemory } from '../../services/adminEventsService';
+ import { adminReadOwner } from './useAdminEvents';
++import { getAdminBi } from '../../services/adminBiService';
+ import useAdminEventPanel from './useAdminEventPanel';
+ import { eventScheduleDraft, prepareSchedule, previewOperationalDeadline, scheduleChanged } from './adminScheduleForm';
+ import CatalogIcon from '../../components/ui/CatalogIcon';
+@@ -16,7 +17,7 @@ import AdminButton from './components/AdminButton';
  import AdminNotice from './components/AdminNotice';
  import AdminEventAccess from './components/AdminEventAccess';
  import { ScheduleDateTime, SettingsField, SettingsSection } from './components/AdminScheduleFields';
@@ -128,15 +139,150 @@ index 0a2ab956f8640149df0f4c98eef14aa36530726d..64375f6b82b14f7e3f8be088e964a044
  
  export default function AdminEventSettingsScreen({ navigation, eventId }) {
    const auth = useAuth();
-@@ -138,7 +138,7 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
-         {nameEdit && <EditActions label="Salvar nome" dirty={dirty} busy={busy} save={save} discard={() => update({ draft: null, notice: null })} />}
-       </SettingsSection>
-       <SettingsSection title="Ícone e localização" icon="edit">
+@@ -33,15 +34,33 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+   const [model, setModel] = useState(null);
+   const [expanded, setExpanded] = useState(false);
+   const [leave, setLeave] = useState(null);
++  const [eligibility, setEligibility] = useState(null);
+   const panel = useAdminEventPanel(navigation, eventId);
+-  const current = model?.scope === scope ? model : memory.intent ? { scope, intent: memory.intent, draft: { group: 'metadata', ...memory.intent.payload } } : null;
++  const current = model?.scope === scope ? model : memory.intent && panel.event ? { scope, intent: memory.intent, draft: { group: 'metadata', name: panel.event.name, iconKey: panel.event.iconKey ?? null, location: panel.event.location ?? '', ...memory.intent.payload } } : null;
+   const event = current?.blocked ? null : panel.event;
+   const original = useMemo(() => event && eventScheduleDraft(event), [event]);
+   const draft = current?.draft;
+   const busy = Boolean(current?.busy);
+-  const dirty = Boolean(draft && event && (draft.group === 'metadata' ? (draft.iconKey !== (event.iconKey ?? null) || draft.location !== (event.location ?? '')) : draft.group === 'name' ? draft.name.trim() !== event.name :
++  const dirty = Boolean(draft && event && (draft.group === 'metadata' ? (draft.name.trim() !== event.name || draft.iconKey !== (event.iconKey ?? null) || (draft.location ?? '').trim() !== (event.location ?? '')) : draft.group === 'name' ? draft.name.trim() !== event.name :
+     original && scheduleChanged(draft, original)));
+ 
++  useEffect(() => {
++    let active = true;
++    let revision = 0;
++    const verify = () => {
++      const ticket = ++revision;
++      setEligibility(null);
++      if (!owner || !navigation.isFocused()) return;
++      getAdminBi(client, eventId).then(result => {
++        if (active && revision === ticket && live.current.scope === scope && navigation.isFocused()) setEligibility({ scope, count: result.overview.participations });
++      }).catch(() => { if (active && revision === ticket && live.current.scope === scope && navigation.isFocused()) setEligibility({ scope, error: true }); });
++    };
++    const unfocus = navigation.addListener('blur', () => { revision++; setEligibility(null); });
++    const focus = navigation.addListener('focus', verify);
++    verify();
++    return () => { active = false; unfocus(); focus(); };
++  }, [client, eventId, navigation, owner, scope]);
++
+   useEffect(() => {
+     mounted.current = true;
+     const unsubscribe = navigation.addListener('blur', () => {
+@@ -65,7 +84,7 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+   }
+   function edit(group) {
+     if (inFlight.current) return;
+-    update({ draft: group === 'name' ? { group, name: event.name } : group === 'metadata' ? { group, iconKey: event.iconKey ?? null, location: event.location ?? '' } : { group, ...original }, notice: null });
++    update({ draft: group === 'name' ? { group, name: event.name } : group === 'metadata' ? { group, name: event.name, iconKey: event.iconKey ?? null, location: event.location ?? '' } : { group, ...original }, notice: null });
+   }
+   function change(value) {
+     if (!inFlight.current && !current?.intent) update({ draft: { ...draft, ...value }, notice: null });
+@@ -73,7 +92,7 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+   async function save() {
+     if (!isCurrent() || inFlight.current || (!dirty && !current?.intent) || !event) return;
+     let payload;
+-    try { payload = draft.group === 'metadata' ? (({ iconKey, location }) => ({ iconKey, location }))(eventIdentity({ name: event.name, accessCode: event.accessCode, ...draft })) : draft.group === 'name' ? configurationName(draft.name) : prepareSchedule(event, original, draft, Date.now()); }
++    try { payload = draft.group === 'metadata' ? Object.fromEntries(Object.entries(eventIdentity({ accessCode: event.accessCode, ...draft })).filter(([key, value]) => ['name', 'iconKey', 'location'].includes(key) && value !== (key === 'name' ? event.name : event[key] ?? null))) : draft.group === 'name' ? configurationName(draft.name) : prepareSchedule(event, original, draft, Date.now()); }
+     catch (error) { update({ notice: { tone: 'error', message: error.message } }); return; }
+ 
+     const ticket = { generation: generation.current };
+@@ -87,17 +106,28 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+         memory.intent = { key, payload };
+         update({ intent: memory.intent });
+       }
+-      if (draft.group === 'metadata') await updateAdminEventMetadata(client, eventId, payload, key);
++      if (draft.group === 'metadata') {
++        if (current?.intent) {
++          const persisted = await getAdminEvent(client, eventId);
++          if (!isCurrent()) return;
++          if (!Object.entries(payload).every(([field, value]) => (persisted[field] ?? null) === value)) {
++            await updateAdminEventMetadata(client, eventId, payload, key);
++          }
++        } else await updateAdminEventMetadata(client, eventId, payload, key);
++      }
+       else if (draft.group === 'name') await renameAdminEvent(client, eventId, payload, key);
+       else await changeAdminSchedule(client, eventId, payload, key);
+       if (draft.group === 'metadata') memory.intent = null;
+-      notice = { tone: 'success', message: draft.group === 'name' ? 'Nome salvo.' : draft.group === 'metadata' ? 'Ícone e localização salvos.' : 'Programação salva.' };
++      notice = { tone: 'success', message: draft.group === 'name' ? 'Nome salvo.' : draft.group === 'metadata' ? 'Informações salvas.' : 'Programação salva.' };
+     } catch (error) {
+       notice = { tone: 'error', message: adminEventWriteError(error) };
+       blocked = [401, 403, 404].includes(error?.status);
+       keepDraft = draft.group === 'metadata' && !blocked;
+       if (keepDraft && error?.status && error.status < 500 && !error.outcomeUnknown && error.code !== 'IDEMPOTENCY_IN_PROGRESS' && error.status !== 408) { memory.intent = null; update({ intent: null }); }
+-      if (error?.code === 'EVENT_CONFIGURATION_LOCKED') locks = { nameLocked: true, startLocked: true };
++      if (error?.code === 'EVENT_CONFIGURATION_LOCKED') {
++        locks = { nameLocked: true, startLocked: true };
++        setEligibility({ scope, count: 1 });
++      }
+     } finally {
+       if (isCurrent() && inFlight.current === ticket && ticket.generation === generation.current) {
+         update({ ...(keepDraft ? {} : { draft: null, intent: null }), blocked, notice, ...locks });
+@@ -111,10 +141,10 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+ 
+   const now = Date.now();
+   const ended = ['closing', 'closed'].includes(event?.effectivePhase);
+-  const canEditName = Boolean(event && !ended && !current?.nameLocked);
++  const infoAllowed = Boolean(event && !ended && now < Date.parse(event.officialEndsAt) && now < Date.parse(event.operationalDeadlineAt) && eligibility?.scope === scope && eligibility.count === 0 && !current?.nameLocked);
++  const canEditName = infoAllowed;
+   const canEditEnd = Boolean(event && original && !ended && now < Date.parse(event.officialEndsAt));
+   const canEditStart = canEditEnd && !current?.startLocked && now < Date.parse(event.startsAt);
+-  const nameEdit = draft?.group === 'name';
+   const metadataEdit = draft?.group === 'metadata';
+   const scheduleEdit = draft?.group === 'schedule';
+   const schedule = scheduleEdit ? draft : original;
+@@ -131,25 +161,21 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+       <AdminSelectedEvent event={event} readiness={panel.readiness} expanded={expanded} onToggle={() => setExpanded(value => !value)} />
+       <Text style={s.body}>A possibilidade de edição será confirmada ao salvar.</Text>
+       <SettingsSection title="Informações gerais" icon="edit">
+-        <SettingsField label="Nome do evento" value={nameEdit ? draft.name : event.name}
+-          onChangeText={nameEdit && !lockForm ? name => change({ name }) : undefined} />
+-        <Text style={s.body}>{canEditName ? 'A primeira participação registrada bloqueia a renomeação.' : 'Nome bloqueado para edição nesta fase.'}</Text>
+-        {canEditName && !draft && <AdminButton label="Editar nome" variant="ghost" disabled={busy} onPress={() => edit('name')} />}
+-        {nameEdit && <EditActions label="Salvar nome" dirty={dirty} busy={busy} save={save} discard={() => update({ draft: null, notice: null })} />}
+-      </SettingsSection>
+-      <SettingsSection title="Ícone e localização" icon="edit">
 -        <CatalogIcon iconKey={metadataEdit ? draft.iconKey : event.iconKey} />
+-        <SettingsField label="Localização física (opcional)" value={metadataEdit ? draft.location : (event.location ?? '')}
+-          onChangeText={metadataEdit && !lockForm && !current?.intent ? location => change({ location }) : undefined} />
+-        {canEditName && !draft && <AdminButton label="Editar ícone e localização" disabled={busy} onPress={() => edit('metadata')} />}
 +        <CatalogIcon color={c.onAccent} iconKey={metadataEdit ? draft.iconKey : event.iconKey} />
-         <SettingsField label="Localização física (opcional)" value={metadataEdit ? draft.location : (event.location ?? '')}
-           onChangeText={metadataEdit && !lockForm && !current?.intent ? location => change({ location }) : undefined} />
-         {canEditName && !draft && <AdminButton label="Editar ícone e localização" disabled={busy} onPress={() => edit('metadata')} />}
++        <SettingsField label="Nome do evento" value={metadataEdit ? draft.name : event.name}
++          onChangeText={metadataEdit && canEditName && !lockForm && !current?.intent ? name => change({ name }) : undefined} />
++        <Text style={s.body}>{infoAllowed ? 'O registro de uma participação bloqueia a edição das informações.' : eligibility?.error ? 'Não foi possível verificar se as informações podem ser editadas.' : eligibility?.count > 0 || current?.nameLocked ? 'As informações não podem ser alteradas porque o evento possui participação registrada.' : ended || (event && now >= Date.parse(event.officialEndsAt)) ? 'As informações não podem ser alteradas após o encerramento ou o término do evento.' : event && now >= Date.parse(event.operationalDeadlineAt) ? 'As informações não podem ser alteradas após o prazo operacional do evento.' : 'Verificando se as informações podem ser editadas.'}</Text>
++        <SettingsField label="Localização física (opcional)" value={metadataEdit ? (draft.location ?? '') : (event.location ?? '')}
++          onChangeText={metadataEdit && infoAllowed && !lockForm && !current?.intent ? location => change({ location }) : undefined} />
++        {infoAllowed && !draft && <AdminButton label="Editar informações" variant="ghost" disabled={busy} onPress={() => edit('metadata')} />}
+         {metadataEdit && <>
+           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{Object.entries(catalogIcons).map(([key, [label, glyph]]) =>
+             <View key={key} style={{ flexBasis: '46%', flexGrow: 1, minWidth: 100 }}>
+               <AdminButton label={glyph + ' ' + label} accessibilityLabel={label} selected={draft.iconKey === key}
+-                disabled={busy || Boolean(current?.intent)} variant="secondary" onPress={() => change({ iconKey: key })} />
++                disabled={!infoAllowed || busy || Boolean(current?.intent)} variant="secondary" onPress={() => change({ iconKey: key })} />
+             </View>)}</View>
+-          <AdminButton label="Usar ícone padrão" disabled={busy || Boolean(current?.intent)} variant="ghost" onPress={() => change({ iconKey: null })} />
+-          <EditActions label={current?.intent ? 'Repetir a mesma solicitação' : 'Salvar ícone e localização'} dirty={dirty || Boolean(current?.intent)} busy={busy}
++          <AdminButton label="Usar ícone padrão" disabled={!infoAllowed || busy || Boolean(current?.intent)} variant="ghost" onPress={() => change({ iconKey: null })} />
++          <EditActions label={current?.intent ? 'Consultar e reconciliar' : 'Salvar informações'} dirty={Boolean(current?.intent) || (infoAllowed && dirty)} busy={busy}
+             save={save} discardDisabled={Boolean(current?.intent)} discard={() => { if (!current?.intent) update({ draft: null, notice: null }); }} />
+           {current?.intent && <Text style={s.body}>Confira os dados persistidos antes de repetir. A chave e os valores do envio anterior serão preservados.</Text>}
+         </>}
+@@ -183,7 +209,7 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+         <View accessibilityViewIsModal style={s.card}>
+           <Text accessibilityRole="header" style={s.title}>Alterações não salvas</Text>
+           <AdminButton label="Permanecer editando" onPress={() => setLeave(null)} variant="secondary" />
+-          <AdminButton label="Descartar alterações" onPress={() => {
++          <AdminButton label="Descartar alterações" disabled={Boolean(current?.intent)} onPress={() => {
+             if (!isCurrent()) return;
+             update({ draft: null, notice: null });
+             setLeave(null);
 diff --git a/app/screens/admin/AdminEventSetupScreen.js b/app/screens/admin/AdminEventSetupScreen.js
 index 26194605f2268474299a8c57b77e0f5099a18502..2d2831cd715b7170ca5c51e6408fb578984f46cd 100644
 --- a/app/screens/admin/AdminEventSetupScreen.js
@@ -636,7 +782,7 @@ index 1ebf65e9f3d4f100af095a4e86e60d1afe03f365..82ea10dc307ecfbd881c6ebb881b4382
  import { getPanelSummary } from './adminDemoState';
  
 diff --git a/app/screens/admin/AdminRealEventBiScreen.js b/app/screens/admin/AdminRealEventBiScreen.js
-index f3f45f218c555b89f61f032d648fb1891be9503a..a44b280a69fefcca0a809461a39d37aa3fb27032 100644
+index f3f45f218c555b89f61f032d648fb1891be9503a..015dd916dd628693d878208ec835f6e8d01458fa 100644
 --- a/app/screens/admin/AdminRealEventBiScreen.js
 +++ b/app/screens/admin/AdminRealEventBiScreen.js
 @@ -3,7 +3,7 @@ import { RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -648,6 +794,14 @@ index f3f45f218c555b89f61f032d648fb1891be9503a..a44b280a69fefcca0a809461a39d37aa
  import { AdminBiRanking, AdminBiRatings } from './components/AdminBiResults';
  import { adminEventPhases, formatAdminDate } from '../../services/adminEventsService';
  import useAdminBi from './useAdminBi';
+@@ -37,7 +37,6 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected})
+     refreshControl={<RefreshControl refreshing={Boolean(refreshing)} onRefresh={refresh} tintColor={c.accent} />}>
+     {pending&&<AdminNotice title="Carregando indicadores..." />}
+     {error&&<AdminNotice tone="error" title={stale?'Dados desatualizados':'BI indisponível'} message={error} />}
+-    <AdminButton label={refreshing?'Atualizando indicadores...':'Atualizar indicadores'} onPress={refresh} disabled={Boolean(refreshing)} variant="secondary" />
+     {data&&<>
+       <View style={[s.card,s.row]}><AdminIcon name="calendar" /><View style={s.grow}><Text style={s.title}>{data.event.name}</Text>
+         <Text style={s.body}>{adminEventPhases[data.event.effectivePhase]}</Text><Text style={s.body}>
 diff --git a/app/screens/admin/AdminRealEventScreen.js b/app/screens/admin/AdminRealEventScreen.js
 index 802386b816d9b172a58629785113d750473beaeb..634682cc85b4619a7c11e55b0db1aa4a59da10b3 100644
 --- a/app/screens/admin/AdminRealEventScreen.js
@@ -823,7 +977,7 @@ index 8bde25252f3129485ed6711b05d278a002c0a958..7b0ce2473943c31a4f10ccb0a82256d2
          </View>)}
        </>}
 diff --git a/app/screens/admin/AdminUsersPermissionsScreen.js b/app/screens/admin/AdminUsersPermissionsScreen.js
-index 69620e1e8ad6c26f7a93841d1dcf24fe9896c51d..5be4b7caab0ad65cb8c3a781f565aa889be0339d 100644
+index 69620e1e8ad6c26f7a93841d1dcf24fe9896c51d..686d7b5629053fbe670195fe4c201695be2ef237 100644
 --- a/app/screens/admin/AdminUsersPermissionsScreen.js
 +++ b/app/screens/admin/AdminUsersPermissionsScreen.js
 @@ -15,7 +15,7 @@ import AdminButton from './components/AdminButton';
@@ -835,6 +989,76 @@ index 69620e1e8ad6c26f7a93841d1dcf24fe9896c51d..5be4b7caab0ad65cb8c3a781f565aa88
  
  const accessMessage = 'A sessão não permite consultar permissões. Entre novamente.';
  const denied = error => [401, 403].includes(error?.status);
+@@ -321,13 +321,11 @@ function Permissions({ navigation, owner, auth, session }) {
+   const pending = confirmation.snapshot;
+   const account = search?.account;
+   const ineligible = account && grantIneligibility(account);
+-  return <AdminLiveScreen mode="tab" navigation={navigation} showTabs title="Usuários e permissões"
++  return <AdminLiveScreen navigation={navigation} showTabs backLabel="Voltar à Home"
++    onBack={() => navigation.popTo('AdminTabs', { screen: 'Home' })} title="Usuários e permissões"
+     subtitle="Gerencie o acesso administrativo ao ArenaGO.">
+-    <Pressable accessibilityRole="button" accessibilityLabel="Voltar à Home" style={[s.row, styles.back]}
+-      onPress={() => navigation.popTo('AdminTabs', { screen: 'Home' })}>
+-      <AdminIcon name="back" size={20} /><Text style={styles.backText}>Voltar à Home</Text>
+-    </Pressable>
+     {accessLost ? <AdminNotice tone="error" message={accessLost} /> : <>
++      <View style={styles.searchLabel}><AdminIcon name="search" size={18} /></View>
+       <AdminField label="Buscar usuário por e-mail" placeholder="nome@exemplo.com" autoCapitalize="none"
+         keyboardType="email-address" value={email} editable={!saving && !retry} onChangeText={editEmail} />
+       <AdminButton label="Adicionar administrador" onPress={findAccount} loading={Boolean(search?.pending)}
+@@ -347,7 +345,7 @@ function Permissions({ navigation, owner, auth, session }) {
+         disabled={saving || roster.pending || !!roster.error} /> : null}
+       <View style={[s.card, styles.roster]}>
+         <View style={styles.rosterTitle}>
+-          <Text accessibilityRole="header" style={s.title}>Administradores</Text>
++          <View style={s.row}><AdminIcon name="users" size={20} /><Text accessibilityRole="header" style={s.title}>Administradores</Text></View>
+           {roster.total !== null && <Text style={styles.rosterCount}>{roster.total} {roster.total === 1 ? 'administrador' : 'administradores'}</Text>}
+         </View>
+         {roster.pending ? <AdminNotice tone="neutral" message="Carregando administradores…" /> : null}
+@@ -362,6 +360,7 @@ function Permissions({ navigation, owner, auth, session }) {
+             style={({ pressed }) => [styles.manage, (saving || !!retry || roster.pending) && styles.manageDisabled,
+               pressed && styles.managePressed]}
+             disabled={saving || !!retry || roster.pending} onPress={() => { setSearch(null); searchTicket.current = null; setSelected(row.grantId); }}>
++            <View style={styles.avatar}><Text style={styles.avatarText}>{row.name.trim().split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase()}</Text></View>
+             <View style={s.grow}><Account account={row} /></View><AdminIcon name="chevron" size={16} />
+           </Pressable>
+           {selected === row.grantId ? <View>
+@@ -426,6 +425,7 @@ const styles = StyleSheet.create({
+   back: { minHeight: 44, alignSelf: 'flex-start' },
+   backText: { color: c.accent, fontWeight: '600', fontSize: 15 },
+   roster: { marginTop: 18, padding: 12 },
++  searchLabel: { marginTop: 4, marginBottom: -13, alignSelf: 'flex-end' },
+   rosterTitle: { gap: 2, marginBottom: 4 },
+   rosterCount: { color: c.muted, fontSize: 14, lineHeight: 20 },
+   accountCard: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.surfaceRaised,
+@@ -433,11 +433,13 @@ const styles = StyleSheet.create({
+   accountSummary: { gap: 4 },
+   nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+   name: { color: c.text, fontSize: 16, lineHeight: 22, fontWeight: '700', flexShrink: 1 },
+-  self: { color: c.accent, fontSize: 12, lineHeight: 18, fontWeight: '600' },
++  self: { color: c.accent, fontSize: 12, lineHeight: 18, fontWeight: '600', borderColor: c.border, borderWidth: 1, borderRadius: 8, paddingHorizontal: 6 },
++  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.iconFill, alignItems: 'center', justifyContent: 'center' },
++  avatarText: { color: c.text, fontWeight: '700' },
+   email: { color: c.muted, fontSize: 14, lineHeight: 20 },
+   adminRole: { color: c.accent, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+   statuses: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 4 },
+-  status: { flexDirection: 'row', alignItems: 'center', gap: 4 },
++  status: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: c.surfaceRaised, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 2 },
+   statusLabel: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
+   manage: { minHeight: 44,
+     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+diff --git a/app/screens/admin/components/AdminAccentTheme.js b/app/screens/admin/components/AdminAccentTheme.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..3375caa126d9daaf811411722d3f7e0a24bce706
+--- /dev/null
++++ b/app/screens/admin/components/AdminAccentTheme.js
+@@ -0,0 +1,5 @@
++import { adminPhaseColors, adminSpacing } from './adminTheme';
++import { liveColors } from './AdminLiveUI';
++
++export const adminColors = liveColors;
++export { adminPhaseColors, adminSpacing };
+\ No newline at end of file
 diff --git a/app/screens/admin/components/AdminAudience.js b/app/screens/admin/components/AdminAudience.js
 index 3625b53380dd136c3a72df15c11d0f88fad51d27..f27cca40c6a090506dab62a87c8daf302ca74f1f 100644
 --- a/app/screens/admin/components/AdminAudience.js
@@ -884,15 +1108,25 @@ index e9b4c5b39ef847133162b1700321379bc7c61bc4..e1bb726242122c59a2716a974fba5de6
  
  const tabs = [['Home', 'home'], ['Histórico', 'history'], ['BI', 'chart']];
  export default function AdminBottomBar({ active, onSelect, onLongPress }) {
+diff --git a/app/screens/admin/components/AdminBrandUI.js b/app/screens/admin/components/AdminBrandUI.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..64bef96ea2cdef051852bdf64eca8294d5ac995b
+--- /dev/null
++++ b/app/screens/admin/components/AdminBrandUI.js
+@@ -0,0 +1,2 @@
++// A tela Eventos Staff e o Admin usam os mesmos componentes e cores.
++export { AdminIcon, AdminIconTile, AdminEventActions, liveColors, liveStyles } from './AdminLiveUI';
+\ No newline at end of file
 diff --git a/app/screens/admin/components/AdminButton.js b/app/screens/admin/components/AdminButton.js
-index f29ace8a93e8eceea1b7c528e651a0301e290f19..cd287750ce0779da5b1249723fc5afe53355bfd3 100644
+index f29ace8a93e8eceea1b7c528e651a0301e290f19..a2da7e81df2941324485f9420b2825520f51ed75 100644
 --- a/app/screens/admin/components/AdminButton.js
 +++ b/app/screens/admin/components/AdminButton.js
-@@ -1,9 +1,9 @@
+@@ -1,9 +1,10 @@
  import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
  
 -import { adminColors, adminSpacing } from './adminTheme';
 +import { adminColors, adminSpacing } from './AdminAccentTheme';
++import { AdminIcon } from './AdminBrandUI';
  
  const variants = {
 -  primary: { fill: { backgroundColor: adminColors.accentStrong }, text: adminColors.onAccent },
@@ -900,7 +1134,20 @@ index f29ace8a93e8eceea1b7c528e651a0301e290f19..cd287750ce0779da5b1249723fc5afe5
    secondary: {
      fill: { backgroundColor: adminColors.surfaceRaised, borderColor: adminColors.border, borderWidth: 1 },
      text: adminColors.text,
-@@ -41,6 +41,7 @@ export default function AdminButton({
+@@ -29,6 +30,8 @@ export default function AdminButton({
+   multiple = false,
+   accessibilityLabel,
+   accessibilityHint,
++  icon,
++  stretch = false,
+ }) {
+   const colors = variants[variant] ?? variants.primary;
+   const isDisabled = disabled || loading;
+@@ -38,9 +41,11 @@ export default function AdminButton({
+     <Pressable
+       style={({ pressed }) => [
+         styles.button,
++        stretch && styles.stretch,
          compact && styles.compact,
          colors.fill,
          isOption && selected && styles.selected,
@@ -908,11 +1155,20 @@ index f29ace8a93e8eceea1b7c528e651a0301e290f19..cd287750ce0779da5b1249723fc5afe5
          isDisabled && styles.disabled,
          pressed && !isDisabled && styles.pressed,
        ]}
-@@ -72,7 +73,8 @@ const styles = StyleSheet.create({
+@@ -55,6 +60,7 @@ export default function AdminButton({
+         : { disabled: isDisabled, busy: loading }}
+     >
+       {loading ? <ActivityIndicator color={colors.text} style={styles.spinner} /> : null}
++      {icon && !loading ? <AdminIcon name={icon} color={colors.text} size={18} /> : null}
+       <Text style={[styles.text, compact && styles.compactText, { color: colors.text }]}>{label}</Text>
+     </Pressable>
+   );
+@@ -72,7 +78,9 @@ const styles = StyleSheet.create({
      paddingVertical: 12,
    },
    compact: { borderRadius: 8, marginTop: 8, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8 },
 -  selected: { backgroundColor: adminColors.accentStrong, borderColor: adminColors.accent },
++  stretch: { flex: 1, gap: 6 },
 +  selected: { backgroundColor: adminColors.accent, borderColor: adminColors.accent },
 +  disabledPrimary: { backgroundColor: adminColors.accentStrong },
    disabled: { opacity: 0.45 },
@@ -957,7 +1213,7 @@ index d31b25254fb3b676274fc3974120e5001e283164..c2fdebf774bfb778b2a832ab1316eb40
  // Ferramentas exclusivas da demonstração: relógio de teste controlado (as
  // fases dependem dele) e erro simulado na próxima ação.
 diff --git a/app/screens/admin/components/AdminEventAccess.js b/app/screens/admin/components/AdminEventAccess.js
-index 751df66e469145eb9b890a946d5b57761bc4a7d0..e83d889818e8f4e7ec87e480f40feae48efffb03 100644
+index 751df66e469145eb9b890a946d5b57761bc4a7d0..52f81e3f3e9a376f4429be30064959445379f95e 100644
 --- a/app/screens/admin/components/AdminEventAccess.js
 +++ b/app/screens/admin/components/AdminEventAccess.js
 @@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
@@ -969,6 +1225,28 @@ index 751df66e469145eb9b890a946d5b57761bc4a7d0..e83d889818e8f4e7ec87e480f40feae4
  
  export function eventQrPayload(code) {
    if (typeof code !== 'string' || code.length < 4 || code.length > 64 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code)) {
+@@ -44,8 +44,10 @@ export default function AdminEventAccess({ code, isCurrent }) {
+   }
+   return <SettingsSection title="Acesso ao evento" icon="qr">
+     <SettingsField label="Código de acesso" value={valid ? code : 'Código indisponível'} />
+-    <AdminButton label="Copiar" variant="secondary" compact disabled={!valid} onPress={copy} />
+-    <AdminButton label="Visualizar QR Code" variant="ghost" disabled={!valid} onPress={openQr} />
++    <View style={styles.actions}>
++      <View style={styles.action}><AdminButton label="Copiar código" icon="copy" stretch variant="ghost" disabled={!valid} onPress={copy} /></View>
++      <View style={styles.action}><AdminButton label="QR Code" accessibilityLabel="Visualizar QR Code" icon="qr" stretch disabled={!valid} onPress={openQr} /></View>
++    </View>
+     <Text style={s.body}>O código de acesso é fixo após a criação do evento.</Text>
+     {!!feedback && <Text accessibilityLiveRegion="polite" style={s.body}>{feedback}</Text>}
+     {qr && <Modal visible transparent animationType="fade" onRequestClose={() => setQr(null)}>
+@@ -68,6 +70,8 @@ export default function AdminEventAccess({ code, isCurrent }) {
+ }
+ 
+ const styles = StyleSheet.create({
++  actions: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
++  action: { flex: 1, minWidth: 0 },
+   overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: '#000c' },
+   dialog: { width: '100%', maxWidth: 420, alignItems: 'center', gap: 10 },
+   matrix: { width: '100%', maxWidth: 288, aspectRatio: 1, backgroundColor: '#fff' },
 diff --git a/app/screens/admin/components/AdminEventSummary.js b/app/screens/admin/components/AdminEventSummary.js
 index 5ff9f577e4e0f5967aee2f442f91718ee4bdf3a9..146b114dd62f8647f4c9ee027e89e83ff1f9fdc6 100644
 --- a/app/screens/admin/components/AdminEventSummary.js
@@ -1018,7 +1296,7 @@ index 17aaa714035f2c7312e0e0da56b8521dda76c738..04146d7c7bcae9f5fcf16094fe7a2301
  // Campo de formulário com rótulo, dica e erro associados (acessíveis).
  export default function AdminField({
 diff --git a/app/screens/admin/components/AdminGeneralBiResults.js b/app/screens/admin/components/AdminGeneralBiResults.js
-index 3f716e533ec7b6c6c5de41a63dcafbc3aa86a2d1..a3890fcb4a34ef5b4d6bf926ef951235bb82b8af 100644
+index 3f716e533ec7b6c6c5de41a63dcafbc3aa86a2d1..d7cfcdc0ae1c223cd88352c0272768a024283763 100644
 --- a/app/screens/admin/components/AdminGeneralBiResults.js
 +++ b/app/screens/admin/components/AdminGeneralBiResults.js
 @@ -1,6 +1,6 @@
@@ -1029,6 +1307,95 @@ index 3f716e533ec7b6c6c5de41a63dcafbc3aa86a2d1..a3890fcb4a34ef5b4d6bf926ef951235
  import { formatBiDuration } from '../AdminRealEventBiScreen';
  
  const heading = (icon, label, style) => <View style={[styles.heading,style]}><AdminIcon name={icon} size={20} />
+@@ -87,42 +87,54 @@ function RankingRows({ items, openExperience, compact = false, singleEvent = fal
+ export function BiParticipationChart({ events, comparison = false, width, onWidth, onDetail, initialX, onScrollX }) {
+   const { fontScale } = useWindowDimensions();
+   if (!events.length) return null;
+-  const max = Math.max(1,...events.map(event => event.arenaEntries));
+-  const longestValue = Math.max(...events.map(event => countText(event.arenaEntries).length));
+-  const step = Math.max(92, Math.ceil(8.5*(longestValue+1)*fontScale)+18,
+-    Math.floor(width / Math.min(events.length, 3)));
+-  const height = 76, labelHeight = Math.ceil(19*fontScale)+6, baseline = labelHeight+height;
+-  const points = events.map((event,index) => ({ x: index*step+step/2, y: labelHeight+height*(1-event.arenaEntries/max) }));
++  const max = Math.max(1,...events.flatMap(event => [event.arenaEntries ?? 0, event.uniqueParticipants ?? 0]));
++  const longestValue = Math.max(...events.flatMap(event => [countText(event.arenaEntries ?? 0).length, countText(event.uniqueParticipants ?? 0).length]));
++  const step = Math.max(112, Math.ceil(9*(longestValue+2)*fontScale)+36,
++    Math.floor((width || 0) / Math.min(events.length, 3)));
++  const height = 96, inset = 10, baseline = inset+height;
++  const position = (value,index) => value == null ? null :
++    ({ x:index*step+step/2, y:inset+height*(1-value/max) });
++  const points = events.map((event,index) => position(event.arenaEntries,index));
++  const uniquePoints = events.map((event,index) => position(event.uniqueParticipants,index));
++  const series = [
++    { key:'entries', points, color:c.accent },
++    { key:'unique', points:uniquePoints, color:'#9CAAF5' },
++  ];
+   return <View style={styles.card}>
+     <CardHeading icon="chart" title={comparison ? 'Participações por evento' : 'Evolução dos eventos'}
+       detailLabel="Ver evolução detalhada" onDetail={onDetail} />
+-    <Text style={styles.copy}>Entradas efetivas na Arena</Text>
++    <Text style={[styles.copy,{ color:c.accent }]}>● Entradas efetivas na Arena</Text>
++    <Text style={[styles.copy,{ color:'#9CAAF5' }]}>● Participações únicas</Text>
+     <ScrollView horizontal onLayout={event => onWidth(event.nativeEvent.layout.width)}
+       contentOffset={initialX === undefined ? undefined : {x:initialX,y:0}}
+       scrollEventThrottle={onScrollX ? 16 : undefined}
+       onScroll={onScrollX ? event => onScrollX(event.nativeEvent.contentOffset.x) : undefined}>
+       <View>
+-        <View style={{ width: events.length*step, height: baseline+6, borderBottomWidth: 1, borderBottomColor: c.border }}>
+-          {!comparison && points.slice(1).map((point,index) => {
+-            const previous = points[index], dy = point.y-previous.y;
+-            const length = Math.hypot(step,dy);
+-            return <View key={events[index].id} style={[styles.line,{
+-              left: (previous.x+point.x-length)/2, top: (previous.y+point.y)/2-1,
+-              width: length, transform: [{ rotate: Math.atan2(dy,step)+'rad' }],
++        <View style={{ width: events.length*step, height: baseline+inset }}>
++          <View style={{position:'absolute',left:0,right:0,top:baseline,borderTopWidth:1,borderColor:c.border}} />
++          {series.map(item => item.points.slice(1).map((point,index) => {
++            const previous=item.points[index];
++            if (!point || !previous) return null;
++            const dy=point.y-previous.y, dx=point.x-previous.x, length=Math.hypot(dx,dy);
++            return <View key={item.key+'-line-'+events[index].id} style={[styles.line,{
++              backgroundColor:item.color, left:(previous.x+point.x-length)/2, top:(previous.y+point.y)/2-1,
++              width:length, transform:[{rotate:Math.atan2(dy,dx)+'rad'}],
+             }]} />;
+-          })}
+-          {points.map((point,index) => <View key={events[index].id} accessibilityElementsHidden
+-            importantForAccessibility="no-hide-descendants" style={[styles.point,{
+-              left: point.x-step/2, width:step, top:point.y-labelHeight,
+-            }]}>
+-            <View style={[styles.valueBox,{height:labelHeight}]}><Text style={styles.plotValue}>
+-              {countText(events[index].arenaEntries)}
+-            </Text></View>
+-            <View style={comparison ? [styles.column,{height: baseline-point.y+1, width:Math.min(60,step-26)}] : styles.dot} />
+-          </View>)}
++          }))}
++          {series.map(item => item.points.map((point,index) => point && <View key={item.key+'-'+events[index].id}
++            accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
++            style={{position:'absolute',left:point.x-5,top:point.y-5}}>
++            <View style={[styles.dot,{marginTop:0,backgroundColor:item.color}, item.key==='unique' && {width:6,height:6,marginLeft:2,marginTop:2,borderWidth:0}]} />
++          </View>))}
+         </View>
++        <View style={styles.plotLabels}>{events.map(event => <View key={'values-'+event.id}
++          style={{width:step,alignItems:'center',paddingVertical:4}} accessibilityElementsHidden
++          importantForAccessibility="no-hide-descendants">
++          <Text style={[styles.plotValue,{color:c.accent}]}>{event.arenaEntries == null ? '—' : countText(event.arenaEntries)}</Text>
++          <Text style={[styles.plotValue,{color:'#9CAAF5'}]}>{event.uniqueParticipants == null ? '—' : countText(event.uniqueParticipants)}</Text>
++        </View>)}</View>
+         <View style={styles.plotLabels}>{events.map((event,index) => <View key={event.id} style={[styles.plotLabel,{width:step}]}
+-          accessible accessibilityLabel={(comparison ? 'Evento '+(index+1)+', ' : '')+biEventLabel(event)+', '+countText(event.arenaEntries)+' entradas efetivas'}>
++          accessible accessibilityLabel={(comparison ? 'Evento '+(index+1)+', ' : '')+biEventLabel(event)+', '+(event.arenaEntries == null ? 'entradas efetivas indisponíveis' : countText(event.arenaEntries)+' entradas efetivas')+', '+(event.uniqueParticipants == null ? 'participações únicas indisponíveis' : countText(event.uniqueParticipants)+' participações únicas')}>
+           <Text style={styles.chartLabel} numberOfLines={2}>{comparison ? `#${index+1} · `+event.name : event.name}</Text>
+           <Text style={styles.chartLabel}>{events.some(other => other.id !== event.id &&
+             other.name === event.name && compactDate(other) === compactDate(event)) ? fullDate(event) : compactDate(event)}</Text>
+@@ -291,7 +303,7 @@ export function BiDetailResults({ report, page, openExperience, expanded, onGrou
+         <Text style={styles.label}>{event.name}</Text>
+         <Text style={styles.copy}>{fullDate(event)}</Text>
+         <View style={styles.evolutionMetrics}>
+-          {[[event.totalParticipations, 'Participações'], [event.uniqueParticipants, 'Participações únicas']].map(([value, label]) =>
++          {[[event.arenaEntries, 'Entradas efetivas na Arena'], [event.uniqueParticipants, 'Participações únicas']].map(([value, label]) =>
+             <View key={label} style={styles.evolutionMetric}>
+               <Text style={styles.title}>{value === undefined ? '—' : countText(value)}</Text>
+               <Text style={styles.copy}>{label}</Text>
 diff --git a/app/screens/admin/components/AdminHistoryUI.js b/app/screens/admin/components/AdminHistoryUI.js
 index 8d9aeaea1d5284868f1fbd159b861b5a3e5e47a6..ce5fede89bb9b86ae7d12899b65567c79a7f7973 100644
 --- a/app/screens/admin/components/AdminHistoryUI.js
@@ -1103,6 +1470,19 @@ index fea09b8e2e6d4969e328043b8839691c8dac758e..537198d0ff8a07412d8e1b4bfc0b459f
    content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 840, alignSelf: 'center' },
    eyebrow: { color: c.muted, fontSize: 12, lineHeight: 18, fontWeight: '700', letterSpacing: 2, marginTop: 12 },
    title: { color: c.text, fontSize: 28, lineHeight: 35, fontWeight: '700', marginTop: 8 },
+diff --git a/app/screens/admin/components/AdminLiveUI.js b/app/screens/admin/components/AdminLiveUI.js
+index 06c5aaefe3e4a8d01122ef35a1dee5982d35c743..155f473e2f4861f3031708264e7cbd8d11bfdce6 100644
+--- a/app/screens/admin/components/AdminLiveUI.js
++++ b/app/screens/admin/components/AdminLiveUI.js
+@@ -12,6 +12,8 @@ export function AdminIcon({ name, color = c.accent, size = 24 }) {
+   const part = (key, style) => <View key={key} style={[line, style]} />;
+   let shapes;
+   switch (name) {
++    case 'copy': shapes = [part('back', { left: 3, top: 2, width: 14, height: 16, borderRadius: 2 }),
++      part('front', { left: 7, top: 6, width: 14, height: 16, borderRadius: 2, backgroundColor: c.surface })]; break;
+     case 'edit': shapes = [part('pencil', { left: 5, top: 4, width: 7, height: 17, borderRadius: 2, transform: [{ rotate: '43deg' }] }),
+       part('tip', { left: 3, top: 17, width: 4, height: 4, borderTopWidth: 0, borderRightWidth: 0 })]; break;
+     case 'qr': shapes = [[3, 3], [14, 3], [3, 14], [15, 15]].map(([left, top], index) =>
 diff --git a/app/screens/admin/components/AdminNotice.js b/app/screens/admin/components/AdminNotice.js
 index 1a3663489ebdbc3b36c3464d2f5e17f8d30bd0d0..4be98b5c6a3b42f7474a22857c0986acd8bbe0b9 100644
 --- a/app/screens/admin/components/AdminNotice.js
@@ -1308,6 +1688,23 @@ index c07dcdaf288a02520e5610c1337f2c8a71bc633a..ecb15ccc7a57f8a8000395c26938fa5b
 +    backgroundColor: '#251a33', borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, padding: 10 },
    rowText: { color: c.text, fontSize: 15, fontWeight: '600' }, detail: { color: c.muted, fontSize: 13 },
  });
+diff --git a/app/screens/admin/components/AdminStationActions.js b/app/screens/admin/components/AdminStationActions.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e26731f91b6f73fe809ccb3d5136e36d9f681f82
+--- /dev/null
++++ b/app/screens/admin/components/AdminStationActions.js
+@@ -0,0 +1,11 @@
++import { Pressable, StyleSheet, Text, View } from 'react-native';
++import { AdminIcon, liveColors as c } from './AdminBrandUI';
++
++export default function AdminStationActions({ label, canRemove, disabled, onEdit, onRemove }) {
++  return <View style={styles.row}>
++    <Pressable accessibilityRole="button" accessibilityLabel={`Editar estação ${label}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onEdit} style={styles.button}><AdminIcon name="edit" size={20} /></Pressable>
++    <Pressable accessibilityRole="button" accessibilityLabel={`Remover estação ${label}`} accessibilityHint={!canRemove ? 'Remoção indisponível para esta estação.' : undefined} accessibilityState={{ disabled: disabled || !canRemove }} disabled={disabled || !canRemove} onPress={onRemove} style={[styles.button, !canRemove && styles.disabled]}><View accessible={false} style={styles.bin}><View style={styles.lid} /></View></Pressable>
++  </View>;
++}
++export function StationRemovalHint() { return <Text style={styles.hint}>Remoção indisponível: verifique entradas na Arena, encerramento e histórico da estação.</Text>; }
++const styles = StyleSheet.create({ row: { flexDirection: 'row', gap: 6 }, button: { width: 44, height: 44, borderWidth: 1, borderColor: c.border, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }, disabled: { opacity: 0.45 }, bin: { width: 14, height: 15, borderWidth: 1.5, borderColor: c.accent, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 }, lid: { position: 'absolute', top: -4, left: -3, width: 17, borderTopWidth: 1.5, borderColor: c.accent }, hint: { color: c.muted, fontSize: 12, marginTop: 4 } });
 diff --git a/app/screens/admin/components/AdminSuggestions.js b/app/screens/admin/components/AdminSuggestions.js
 index ebb0c9dd8d9a9ffe5fb018f2dee8dd7c59426671..f537824ce1d8e01c56143a4b6af69c8c68d08b05 100644
 --- a/app/screens/admin/components/AdminSuggestions.js
@@ -1334,6 +1731,224 @@ index ed4ae93c88887ef7b3df75c4e7b7fc07c3f45826..7d857bd0f7d75e691c6f9146c21e9846
  
  const SHORTCUTS = [0, 30, 60];
  
+diff --git a/app/tests/adminBi.test.cjs b/app/tests/adminBi.test.cjs
+index f14aceb62ac818cc1d44a2db9ce4a465d7fcb18e..0b7c7e1dfc2fa9429ce711e15637866b051b97ce 100644
+--- a/app/tests/adminBi.test.cjs
++++ b/app/tests/adminBi.test.cjs
+@@ -73,10 +73,10 @@ test('ADMIN-09 atualização manual conserva dados em falha de rede e apaga em n
+   const h=createHarness('screens/admin/AdminRealEventBiScreen.js',{props:{route:{params:{eventId:id}}},authContext:verifiedAdminAuth({httpClient:{get:async()=>{if(failure)throw failure;return view();}}})});
+   const settle=async()=>{for(let n=0;n<12;n++)await h.actAsync(()=>new Promise(done=>setImmediate(done)));};
+   try{
+-    await settle();failure=new Error('rede indisponível');h.press('Atualizar indicadores');await settle();
++    await settle();failure=new Error('rede indisponível');h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh();await settle();
+     assert.ok(h.nodes.some(node=>textOf(node).includes('Dados desatualizados')));
+     assert.ok(h.nodes.some(node=>textOf(node).includes('Arena teste')));
+-    failure={status:403};h.press('Atualizar indicadores');await settle();
++    failure={status:403};h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh();await settle();
+     assert.ok(!h.nodes.some(node=>textOf(node).includes('Arena teste')));
+   }finally{h.unmount();}
+ });
+@@ -251,7 +251,7 @@ test('REF03 T06.1 abrir perfil invalida atualização pendente e retorno revalid
+   try {
+     await flush(h);
+     assert.ok(has(h, 'Experiência oficial') && has(h, '4,0 / 5'));
+-    h.act(() => { void h.press('Atualizar indicadores'); });
++    h.act(() => { void h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh(); });
+     assert.equal(calls, 2);
+     h.act(() => h.press('Ver mais sobre o perfil do público'));
+     assert.deepEqual(JSON.parse(JSON.stringify(h.navigationCalls)), [
+@@ -269,7 +269,7 @@ test('REF03 T06.1 abrir perfil invalida atualização pendente e retorno revalid
+     returning.reject({ status: 403 });
+     await flush(h);
+     assert.ok(has(h, 'BI indisponível') && !has(h, 'Arena teste'));
+-    h.act(() => { void h.press('Atualizar indicadores'); });
++    h.act(() => { void h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl).props.refreshControl.props.onRefresh(); });
+     recovered.resolve(data);
+     await flush(h);
+     assert.equal(calls, 4);
+diff --git a/app/tests/adminEventSettings.test.cjs b/app/tests/adminEventSettings.test.cjs
+index 1ee0f263a5f7b3b4cc2835d2e9a87c5124593b55..cf3e2bf41cbf6e7574f96cb373560bd9fce46f6d 100644
+--- a/app/tests/adminEventSettings.test.cjs
++++ b/app/tests/adminEventSettings.test.cjs
+@@ -13,6 +13,11 @@ const initial = { id: eventId, name: 'Arena do Norte', timezone: 'America/Fortal
+ const readiness = { eventId, effectivePhase: 'scheduled', statusStored: 'scheduled', ready: true,
+   missing: [], checks: { nameAndAccessCode: true, validScheduleAndTimezone: true, externalQueueConfigured: true,
+     hasExperienceWithAvailableStation: true, hasVerifiedActiveStaff: true }, acceptingNewParticipations: false };
++const bi = (participations = 0) => ({ event: { id:eventId, name:initial.name, timezone:initial.timezone, effectivePhase:'scheduled' },
++  observedAt:'2026-12-01T00:00:00Z', overview:{ participations, arenaEntries:0, completed:0, absent:0 }, ranking:[],
++  ratings:{ count:0, mean:null, distribution:[1,2,3,4,5].map(stars => ({ stars, count:0, percent:0 })) },
++  durationA:{ population:0, meanSeconds:null }, durationB:{ population:0, meanSeconds:null },
++  audience:{ age:{ available:false, reason:'NO_HISTORY' }, gender:{ available:false, reason:'NO_HISTORY' }, games:{ available:false, reason:'NO_HISTORY' } } });
+ 
+ const text = (h, value) => h.nodes.some(n => n.type === 'Text' && textOf(n).includes(value));
+ function input(h, label) { return h.nodes.find(n => n.type === 'TextInput' && n.props.accessibilityLabel === label); }
+@@ -25,11 +30,12 @@ async function settle(h, predicate) {
+   }
+   assert.fail('O estado esperado não apareceu.');
+ }
+-function mount({ event = initial, patch, read, ...options } = {}) {
++function mount({ event = initial, patch, read, biRead = () => bi(), ...options } = {}) {
+   const calls = [];
+   const httpClient = {
+     async get(url, config) {
+       assert.equal(config.auth, true);
++      if (url === `${path}/bi`) return biRead();
+       calls.push(url);
+       if (read) return read(url);
+       if (url === path) return { event };
+@@ -45,6 +51,36 @@ function mount({ event = initial, patch, read, ...options } = {}) {
+   return { h, calls, httpClient };
+ }
+ 
++test('R2.19 mantém informações somente para leitura quando há participação ou a verificação falha', async () => {
++  for (const biRead of [() => bi(1), () => { throw new Error('indisponível'); }]) {
++    const { h } = mount({ biRead });
++    try {
++      await settle(h, () => text(h, 'participação registrada') || text(h, 'Não foi possível verificar'));
++      assert.ok(!button(h, 'Editar informações'));
++      assert.ok(!input(h, 'Nome do evento') && !input(h, 'Localização física (opcional)'));
++    } finally { h.unmount(); }
++  }
++});
++
++test('R2.19 explica o bloqueio após o prazo oficial e o prazo operacional', async () => {
++  const blockedCopy = 'As informa\u00e7\u00f5es n\u00e3o podem ser alteradas';
++  const cases = [
++    { label: 'prazo oficial', event: { ...initial, officialEndsAt: '2020-01-01T00:00:00.000Z' },
++      message: `${blockedCopy} ap\u00f3s o encerramento ou o t\u00e9rmino do evento.` },
++    { label: 'prazo operacional', event: { ...initial, operationalDeadlineAt: '2020-01-01T00:00:00.000Z' },
++      message: `${blockedCopy} ap\u00f3s o prazo operacional do evento.` },
++  ];
++  for (const { label, event, message } of cases) {
++    const { h } = mount({ event });
++    try {
++      await settle(h, () => text(h, message));
++      assert.ok(!button(h, 'Editar informações'), `${label}: ação de edição indisponível`);
++      assert.ok(!input(h, 'Nome do evento'), `${label}: nome somente para leitura`);
++      assert.ok(!input(h, 'Localização física (opcional)'), `${label}: localização somente para leitura`);
++    } finally { h.unmount(); }
++  }
++});
++
+ test('ADMIN-03 abre os três grupos em consulta, protege código/fuso e descarta edição', async () => {
+   const { h, calls } = mount({ platform: 'web', patch: () => assert.fail('Consulta e descarte não persistem') });
+   try {
+@@ -54,10 +90,10 @@ test('ADMIN-03 abre os três grupos em consulta, protege código/fuso e descarta
+       assert.ok(text(h, label), label);
+     }
+     assert.equal(h.nodes.filter(n => n.type === 'TextInput').length, 0);
+-    h.act(() => h.press('Editar nome'));
+-    assert.equal(button(h, 'Salvar nome').props.disabled, true);
++    h.act(() => h.press('Editar informações'));
++    assert.equal(button(h, 'Salvar informações').props.disabled, true);
+     change(h, 'Nome do evento', 'Novo nome');
+-    assert.equal(button(h, 'Salvar nome').props.disabled, false);
++    assert.equal(button(h, 'Salvar informações').props.disabled, false);
+     h.act(() => h.press('Descartar'));
+     assert.ok(!input(h, 'Nome do evento') && text(h, initial.name));
+     h.act(() => h.press('Editar horários'));
+@@ -81,9 +117,9 @@ test('ADMIN-03 salva nome uma vez e reconsulta, preservando dados oficiais em co
+     } });
+   try {
+     await settle(h, () => text(h, initial.name));
+-    h.act(() => h.press('Editar nome'));
++    h.act(() => h.press('Editar informações'));
+     change(h, 'Nome do evento', ' Arena oficial ');
+-    const send = button(h, 'Salvar nome').props.onPress;
++    const send = button(h, 'Salvar informações').props.onPress;
+     h.act(() => { void send(); void send(); });
+     assert.equal(writes.length, 1);
+     assert.equal(writes[0].url, path);
+@@ -91,20 +127,49 @@ test('ADMIN-03 salva nome uma vez e reconsulta, preservando dados oficiais em co
+     assert.equal(writes[0].options.auth, true);
+     assert.equal(writes[0].options.retryOnUnauthorized, false);
+     assert.ok(writes[0].options.headers['Idempotency-Key']);
+-    assert.ok(!text(h, 'Nome salvo.'));
++    assert.ok(!text(h, 'Informações salvas.'));
+     release();
+-    await settle(h, () => text(h, 'Nome salvo.') && text(h, 'Arena oficial') && !!button(h, 'Editar nome'));
++    await settle(h, () => text(h, 'Informações salvas.') && text(h, 'Arena oficial') && !!button(h, 'Editar informações'));
+     assert.equal(calls.filter(url => url === path).length, 2);
+     rejectWrite = true;
+-    h.act(() => h.press('Editar nome'));
++    h.act(() => h.press('Editar informações'));
+     change(h, 'Nome do evento', 'Não persistido');
+-    h.act(() => h.press('Salvar nome'));
++    h.act(() => h.press('Salvar informações'));
+     await settle(h, () => text(h, 'Já existe participação registrada') && text(h, 'Arena oficial'));
+-    assert.ok(!text(h, 'Não persistido') && !button(h, 'Editar nome'));
++    assert.ok(!input(h, 'Nome do evento') && !input(h, 'Localização física (opcional)'));
++    assert.equal(button(h, 'Realidade virtual')?.props.disabled, true, 'a seleção do ícone também fica bloqueada');
++    assert.equal(button(h, 'Usar ícone padrão')?.props.disabled, true, 'a remoção do ícone fica bloqueada');
+     assert.equal(calls.filter(url => url === path).length, 3);
+   } finally { h.unmount(); }
+ });
+ 
++test('R2.19 salva apenas informações alteradas no mesmo PATCH e consulta antes de reconciliar resultado incerto', async () => {
++  let saved = { ...initial, iconKey: null, location: null }, uncertain = true;
++  const writes = [], reads = [];
++  const { h } = mount({ read: url => { reads.push(url); return url === path ? { event: saved } : readiness; },
++    patch: async (url, payload, options) => {
++      writes.push({ url, payload: { ...payload }, key: options.headers['Idempotency-Key'] });
++      saved = { ...saved, ...payload };
++      if (uncertain) { uncertain = false; throw { outcomeUnknown: true }; }
++      return { event: saved };
++    } });
++  try {
++    await settle(h, () => !!button(h, 'Editar informações'));
++    h.act(() => h.press('Editar informações'));
++    change(h, 'Nome do evento', 'Novo nome');
++    change(h, 'Localização física (opcional)', ' Sala A ');
++    h.act(() => h.press('Salvar informações'));
++    await settle(h, () => !!button(h, 'Consultar e reconciliar'));
++    assert.deepEqual(writes[0].payload, { name: 'Novo nome', location: 'Sala A' });
++    assert.ok(!text(h, 'Informações salvas.'));
++    const before = reads.length;
++    h.act(() => h.press('Consultar e reconciliar'));
++    await settle(h, () => text(h, 'Informações salvas.'));
++    assert.ok(reads.length > before, 'o estado persistido foi consultado');
++    assert.equal(writes.length, 1, 'a gravação confirmada pela leitura não é repetida');
++  } finally { h.unmount(); }
++});
++
+ test('ADMIN-03 bloqueia início vigente e confirma saída enquanto há edição não salva', async () => {
+   let prevented, callback;
+   const { h } = mount({ platform: 'web', event: { ...initial, startsAt: '2020-01-01T00:00:00.000000Z', effectivePhase: 'open' },
+@@ -200,20 +265,20 @@ test('ADMIN-03 bloqueia dados após 401/403/404 e ignora confirmação de sessã
+     } });
+     try {
+       await settle(h, () => text(h, 'Evento indisponível'));
+-      assert.ok(!text(h, 'ARENA-TESTE') && !button(h, 'Editar nome'));
++      assert.ok(!text(h, 'ARENA-TESTE') && !button(h, 'Editar informações'));
+     } finally { h.unmount(); }
+   }
+   let resolve;
+   const { h, httpClient, calls } = mount({ patch: () => new Promise(done => { resolve = done; }) });
+   try {
+-    await settle(h, () => !!button(h, 'Editar nome'));
+-    h.act(() => h.press('Editar nome'));
++    await settle(h, () => !!button(h, 'Editar informações'));
++    h.act(() => h.press('Editar informações'));
+     change(h, 'Nome do evento', 'Nome depois do logout');
+-    h.act(() => h.press('Salvar nome'));
++    h.act(() => h.press('Salvar informações'));
+     h.setAuthContext(verifiedAdminAuth({ isAuthenticated: false, httpClient }));
+     resolve({ event: { ...initial, name: 'Nome depois do logout' } });
+     await h.actAsync(() => new Promise(done => setImmediate(done)));
+-    assert.ok(!text(h, 'Nome salvo.') && !text(h, 'ARENA-TESTE'));
++    assert.ok(!text(h, 'Informações salvas.') && !text(h, 'ARENA-TESTE'));
+     assert.equal(calls.filter(url => url === path).length, 1);
+   } finally { h.unmount(); }
+ });
+@@ -223,7 +288,7 @@ test('ADMIN-03 copia e mostra QR local com o conteúdo aceito pelo leitor Partic
+   const { h } = mount({ copyToClipboard: value => copied.push(value) });
+   try {
+     await settle(h, () => text(h, 'ARENA-TESTE'));
+-    h.act(() => h.press('Copiar'));
++    h.act(() => h.press('Copiar código'));
+     assert.deepEqual(copied, ['ARENA-TESTE']);
+     assert.ok(text(h, 'Código copiado.'));
+     h.act(() => h.press('Visualizar QR Code'));
 diff --git a/app/tests/adminExperienceCatalog.test.cjs b/app/tests/adminExperienceCatalog.test.cjs
 index 7599d61849a8f5bb4a677a3ffe1b01c10eb5abdb..2cf48703b035bfd30a9d7eae62a4c42238467ad1 100644
 --- a/app/tests/adminExperienceCatalog.test.cjs
@@ -1414,6 +2029,78 @@ index 7599d61849a8f5bb4a677a3ffe1b01c10eb5abdb..2cf48703b035bfd30a9d7eae62a4c422
      press(h, 'Editar modelo'); press(h, 'Salvar alterações'); await pump(h);
      assert.equal(calls.length, 1);
    } finally { h.unmount(); }
+diff --git a/app/tests/adminGeneralBi.test.cjs b/app/tests/adminGeneralBi.test.cjs
+index 24952f2a5b87525222008d2451f2ec5a1b727174..a467a63100fe061e118ebbd7da48301b811e1f8f 100644
+--- a/app/tests/adminGeneralBi.test.cjs
++++ b/app/tests/adminGeneralBi.test.cjs
+@@ -387,7 +387,7 @@ test('ADMIN-11 abre evolução e avaliações compactas e volta ao mesmo períod
+       child?.type === 'Text' && textOf(child) === name));
+     assert.ok(detail);
+     const texts = nodes(detail).filter(node => node.type === 'Text').map(textOf);
+-    assert.deepEqual(texts, [name,'01/12/2026','23.456','Participações','3.456','Participações únicas']);
++    assert.deepEqual(texts, [name,'01/12/2026','12.345','Entradas efetivas na Arena','3.456','Participações únicas']);
+     assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === '—'), 'sem dados oficiais na resposta legada');
+     assert.equal(verticalScroll(h).props.contentOffset.y,0);
+     press(h,'Voltar ao BI');
+@@ -405,6 +405,58 @@ test('ADMIN-11 abre evolução e avaliações compactas e volta ao mesmo períod
+   } finally { h.unmount(); }
+ });
+ 
++test('ADMIN-11 gráfico separa séries iguais, próximas, zero e ausentes em tela estreita e fonte ampliada', async () => {
++  const chartEvents = [
++    { ...events[0], name:'Valores iguais', arenaEntries:5, totalParticipations:5, uniqueParticipants:5 },
++    { ...events[1], name:'Valores próximos', arenaEntries:6, totalParticipations:6, uniqueParticipants:5 },
++    { ...events[2], name:'Valores zero', arenaEntries:0, totalParticipations:0, uniqueParticipants:0 },
++    { ...events[3], name:'Série ausente', arenaEntries:3, totalParticipations:undefined, uniqueParticipants:undefined },
++  ];
++  const h = screen({ post:async (_url,input) => report(input,chartEvents) }, { width:320, fontScale:2 });
++  const flatten = style => Array.isArray(style) ? Object.assign({},...style) : style || {};
++  try {
++    await settle(h);
++    const scroll = horizontalScroll(h);
++    assert.ok(scroll, 'o gráfico mantém rolagem horizontal em viewport estreita');
++    assert.ok(visible(h,'Entradas efetivas na Arena'));
++    assert.ok(visible(h,'Participações únicas'));
++
++    const valueRows = h.nodes.filter(node => node.type==='View' && Array.isArray(node.props.children) &&
++      node.props.children.length===2 && node.props.children.every(child => child?.type==='Text'))
++      .map(node => ({
++        values:node.props.children.map(textOf),
++        colors:node.props.children.map(child => flatten(child.props.style).color),
++      })).filter(row => row.colors[0] && row.colors[1] && row.colors[0]!==row.colors[1]);
++    for (const expected of [['5','5'],['6','5'],['0','0'],['3','—']]) {
++      assert.ok(valueRows.some(row => JSON.stringify(row.values)===JSON.stringify(expected)),
++        `valores das séries ${expected.join('/')}`);
++    }
++    const equalValues = h.nodes.find(node => node.type==='View' && Array.isArray(node.props.children) &&
++      node.props.children.map(textOf).join('/')==='5/5' &&
++      flatten(node.props.children[0].props.style).color!==flatten(node.props.children[1].props.style).color);
++    const plot = h.nodes.find(node => node.type==='View' && flatten(node.props.style).width===chartEvents.length*112 &&
++      flatten(node.props.style).height===116);
++    assert.ok(equalValues && plot,'pontos e valores pertencem a áreas de layout identificáveis');
++    assert.ok(!nodes(plot).includes(equalValues),'os valores ficam fora da área absoluta dos pontos');
++    assert.ok(h.nodes.indexOf(equalValues)>h.nodes.indexOf(plot),'os valores são posicionados após a área do gráfico');
++    assert.notEqual(flatten(equalValues.props.style).position,'absolute','rótulos participam do fluxo e não se sobrepõem aos pontos');
++
++    const eventLabel = name => h.nodes.find(node =>
++      typeof node.props?.accessibilityLabel==='string' && node.props.accessibilityLabel.includes(name))?.props.accessibilityLabel;
++    assert.match(eventLabel('Valores iguais'),/5 entradas efetivas.*5 participações únicas/);
++    assert.match(eventLabel('Série ausente'),/3 entradas efetivas.*participações únicas indisponíveis/);
++
++    const pointContainers = h.nodes.filter(node => node.type==='View' && flatten(node.props.style).position==='absolute' &&
++      node.props.children?.type==='View' && [6,10].includes(flatten(node.props.children.props.style).width))
++      .map(node => ({ ...flatten(node.props.style), color:flatten(node.props.children.props.style).backgroundColor }));
++    assert.equal(pointContainers.length,7,'há pontos para valores disponíveis, sem ponto para série ausente');
++    assert.notEqual(pointContainers[0].color,pointContainers[4].color,'as séries usam cores distintas');
++    assert.equal(pointContainers[0].top,pointContainers[4].top,'valores iguais compartilham altura');
++    assert.equal(pointContainers[0].left,pointContainers[4].left,
++      'as séries compartilham a coordenada horizontal');
++    assert.equal(pointContainers[2].top+5,106,'o zero fica sobre a linha de base');
++  } finally { h.unmount(); }
++});
+ test('ADMIN-11 reinicia a rolagem ao paginar e restaura a página do ranking ao voltar', async () => {
+   const ranking = Array.from({length:31},(_,index)=>({
+     id:'abcdef00-0000-4000-8000-'+String(index+1).padStart(12,'0'),
 diff --git a/app/tests/adminHistory.test.cjs b/app/tests/adminHistory.test.cjs
 index f83e39e24c5c3f13a049324563caf78f6373de37..aae04bff0e5303361f583a5e56fc4d36dcf20dc1 100644
 --- a/app/tests/adminHistory.test.cjs
@@ -1518,6 +2205,19 @@ index b1eda2d8d77cbdb8c55cc63031e18194fc66a184..738fb4c223e7c3e4e73e0f0679b56eb5
    assert.ok(scroll);
    assert.notEqual(scroll.props.scrollEnabled, false);
    h.press('Sair da conta');
+diff --git a/app/tests/helpers/questionnaireHarness.cjs b/app/tests/helpers/questionnaireHarness.cjs
+index dfd2ac63e2e8961c9977b684fe7c28e841ae74ed..33fb07348eb2e9a44b7f34ee8042ef3ef89ca66a 100644
+--- a/app/tests/helpers/questionnaireHarness.cjs
++++ b/app/tests/helpers/questionnaireHarness.cjs
+@@ -381,7 +381,7 @@ function createHarness(relativePath, options = {}) {
+   const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'RefreshControl', 'ScrollView',
+     'Text', 'TextInput', 'View', 'SafeAreaView'].map((name) => [name, name]));
+   native.Platform = { OS: options.platform || 'ios' };
+-  native.useWindowDimensions = () => ({ width: 390, fontScale: options.fontScale ?? 1 });
++  native.useWindowDimensions = () => ({ width: options.width ?? 390, fontScale: options.fontScale ?? 1 });
+   const appStateListeners = new Set();
+   native.AppState = { currentState: 'active', addEventListener(_event, listener) {
+     appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) };
 diff --git a/app/tests/roleRoutingIntegration.test.cjs b/app/tests/roleRoutingIntegration.test.cjs
 index 5298eed99b1353a8c4636998d7043209463b738d..41e01629a7a04757df311569318aecf5be5a61b7 100644
 --- a/app/tests/roleRoutingIntegration.test.cjs
@@ -1779,50 +2479,12 @@ index 1dc986c38c2693c62139fc606be308f8eacb3658..cdf77b2f6ac639124bbb789bc446e6af
    assert.match(statement, /NOT EXISTS\(SELECT 1 FROM service_sessions ss WHERE ss.station_id=/);
    assert.match(statement, /DELETE FROM stations s USING facts f/);
  });
-diff --git a/app/screens/admin/components/AdminAccentTheme.js b/app/screens/admin/components/AdminAccentTheme.js
-new file mode 100644
-index 0000000000000000000000000000000000000000..3375caa126d9daaf811411722d3f7e0a24bce706
---- /dev/null
-+++ b/app/screens/admin/components/AdminAccentTheme.js
-@@ -0,0 +1,5 @@
-+import { adminPhaseColors, adminSpacing } from './adminTheme';
-+import { liveColors } from './AdminLiveUI';
-+
-+export const adminColors = liveColors;
-+export { adminPhaseColors, adminSpacing };
-\ No newline at end of file
-diff --git a/app/screens/admin/components/AdminBrandUI.js b/app/screens/admin/components/AdminBrandUI.js
-new file mode 100644
-index 0000000000000000000000000000000000000000..64bef96ea2cdef051852bdf64eca8294d5ac995b
---- /dev/null
-+++ b/app/screens/admin/components/AdminBrandUI.js
-@@ -0,0 +1,2 @@
-+// A tela Eventos Staff e o Admin usam os mesmos componentes e cores.
-+export { AdminIcon, AdminIconTile, AdminEventActions, liveColors, liveStyles } from './AdminLiveUI';
-\ No newline at end of file
-diff --git a/app/screens/admin/components/AdminStationActions.js b/app/screens/admin/components/AdminStationActions.js
-new file mode 100644
-index 0000000000000000000000000000000000000000..e26731f91b6f73fe809ccb3d5136e36d9f681f82
---- /dev/null
-+++ b/app/screens/admin/components/AdminStationActions.js
-@@ -0,0 +1,11 @@
-+import { Pressable, StyleSheet, Text, View } from 'react-native';
-+import { AdminIcon, liveColors as c } from './AdminBrandUI';
-+
-+export default function AdminStationActions({ label, canRemove, disabled, onEdit, onRemove }) {
-+  return <View style={styles.row}>
-+    <Pressable accessibilityRole="button" accessibilityLabel={`Editar estação ${label}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onEdit} style={styles.button}><AdminIcon name="edit" size={20} /></Pressable>
-+    <Pressable accessibilityRole="button" accessibilityLabel={`Remover estação ${label}`} accessibilityHint={!canRemove ? 'Remoção indisponível para esta estação.' : undefined} accessibilityState={{ disabled: disabled || !canRemove }} disabled={disabled || !canRemove} onPress={onRemove} style={[styles.button, !canRemove && styles.disabled]}><View accessible={false} style={styles.bin}><View style={styles.lid} /></View></Pressable>
-+  </View>;
-+}
-+export function StationRemovalHint() { return <Text style={styles.hint}>Remoção indisponível: verifique entradas na Arena, encerramento e histórico da estação.</Text>; }
-+const styles = StyleSheet.create({ row: { flexDirection: 'row', gap: 6 }, button: { width: 44, height: 44, borderWidth: 1, borderColor: c.border, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }, disabled: { opacity: 0.45 }, bin: { width: 14, height: 15, borderWidth: 1.5, borderColor: c.accent, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 }, lid: { position: 'absolute', top: -4, left: -3, width: 17, borderTopWidth: 1.5, borderColor: c.accent }, hint: { color: c.muted, fontSize: 12, marginTop: 4 } });
 diff --git a/docs/REFINAMENTO_03_R2_IMPLEMENTACAO.md b/docs/REFINAMENTO_03_R2_IMPLEMENTACAO.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..ff11be98043ac692ef5362e748ec965dcf531d5b
+index 0000000000000000000000000000000000000000..dd1cbfd1c52e2c887091c7b637f1d5a2ab6d9e73
 --- /dev/null
 +++ b/docs/REFINAMENTO_03_R2_IMPLEMENTACAO.md
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,230 @@
 +# REFINAMENTO-03-R2 — Home administrativa
 +
 +Base: develop, 71251b9ff1b82551c690ff27b45fbb7fdcfc5d54.
@@ -1901,3 +2563,156 @@ index 0000000000000000000000000000000000000000..ff11be98043ac692ef5362e748ec965d
 +| Encerramento e prazo | Estados closing e closed, fechamento solicitado, fim oficial e expiração do prazo operacional durante espera pelo lock | Pendente |
 +
 +O executor `%TEMP%\arenago-ref03-r213.ps1` reaproveita o preflight e o pós-flight anteriores. O modo físico seleciona apenas os casos `R2.13 PostgreSQL` e exige 13 aprovações e preservação do estado do banco. Solicita a senha por entrada oculta, confirma o histórico 0001–0014 e usa os bytes CRLF da 0010 em cópia isolada. O modo `-UnitOnly` seleciona quatro casos relacionados à remoção com URLs sintéticas. Os dois modos registram TAP, stderr, duração e códigos de saída em diretórios exclusivos. O modo `-ValidateOnly` validou a preparação da cópia e do journal com exit code 0. A sintaxe dos três arquivos TypeScript alterados e dos dois componentes do executor foi inspecionada. Nenhuma suíte foi executada neste modelo, conforme a política de validação do AGENTS.md. O predicado final ainda requer typecheck e build para atualizar a evidência anterior.
++
++## R2.14 a R2.17 — ajustes em andamento
++
++O cabeçalho de permissões usa o retorno no topo, com logo e navegação inferior. A lista recebeu iniciais e etiquetas de estado. Os controles de edição e acesso foram ajustados. A visualização de evolução recebeu uma série baseada em `uniqueParticipants`, com valores e escala compartilhada. A apresentação responsiva do gráfico, especialmente valores próximos ou iguais, permanece pendente de validação e refinamento. Os testes dirigidos ainda não foram executados nesta rodada.
++
++## R2.17 — refinamento do gráfico
++
++As duas séries usam uma escala comum desde zero e pontos com deslocamento horizontal fixo. Os valores ficam em linhas separadas abaixo da área do gráfico, associados ao evento e identificados pela cor da legenda. Valores ausentes aparecem como traço e interrompem a linha correspondente; zero permanece representado na linha de base. A largura de cada evento acompanha o tamanho da fonte e permite rolagem horizontal. Acessibilidade anuncia cada métrica e sua eventual ausência. Inspeção estática realizada; validação automatizada e homologação visual permanecem pendentes.
++
++## Validação final dirigida do REFINAMENTO-03-R2
++
++Esta consolidação cobre a versão final dos ajustes R2.14–R2.17 e a revisão do estado da R2.13. O checkout está em `develop`, HEAD `e6fea4662b5f9edc43b300ee83b16fb090c45e61`, descendente da base `71251b9` indicada para o R2. O código backend da regra R2.13 está no commit atual e não há alterações backend pendentes no working tree.
++
++### Frontend diretamente afetado
++
++Com Luna Medium confirmado, foi executado uma vez, em `app`, com `NODE_ENV=test`, `TZ=UTC`, URL sintética em loopback e concorrência 1:
++
++`node --test --test-concurrency=1 --test-reporter=spec tests/adminUsersPermissions.test.cjs tests/adminEventSettings.test.cjs tests/adminEventStructure.test.cjs tests/adminGeneralBi.test.cjs`
++
++Resultado: 65 testes, 63 aprovados, 2 reprovados, 0 ignorados, 0 cancelados e 0 TODO; exit code 1. Duração do processo: 14.166,77 ms; duração TAP reportada pelo Node: 14.049,55 ms. Evidências completas: `%TEMP%\arenago-r2-final-frontend-2a2e4f81c9214c189a4707024e73d4aa` (`frontend.spec.log`, `frontend.stderr.log`, `result.json`). Stderr está vazio.
++
++As falhas são expectativas que antecedem os rótulos aprovados nesta versão:
++
++- `adminEventSettings.test.cjs:221`, cenário “ADMIN-03 copia e mostra QR local…”: o teste busca o botão `Copiar`, mas a interface R2.16 o apresenta como `Copiar código`. A execução não indica falha da ação de cópia; o teste não encontra o novo rótulo.
++- `adminGeneralBi.test.cjs:390`, cenário “ADMIN-11 abre evolução…”: a expectativa antiga usa `totalParticipations` (`23.456`, “Participações”), enquanto a visualização atual usa a série requerida de entradas efetivas (`arenaEntries`: `12.345`, “Entradas efetivas na Arena”) e a série real de participações únicas (`3.456`). A divergência é da expectativa legada, não dos dados recebidos.
++
++As regressões existentes de Usuários e permissões, estrutura do evento e demais casos das quatro suítes passaram. A suíte atual não contém verificações explícitas completas para valores iguais ou próximos nas séries, ambas em zero e dados ausentes; esses casos do requisito R2.17 continuam sem cobertura demonstrada nesta campanha. As duas expectativas antigas e essa lacuna precisam ser resolvidas antes de declarar a validação frontend final aprovada; nenhuma foi alterada para forçar aprovação.
++
++Os quatro arquivos de produção JavaScript modificados passaram `node --check`, cada um com exit code 0: `AdminEventSettingsScreen.js`, `AdminUsersPermissionsScreen.js`, `AdminEventAccess.js` e `AdminGeneralBiResults.js`. O app não declara script ESLint e não tem ESLint instalado localmente. O `git diff --check` dos arquivos de conteúdo, excluindo o patch unified diff, não reportou erros; avisos informativos de normalização LF/CRLF do Git não são falhas de whitespace.
++
++### Backend R2.13 e verificações estáticas
++
++O teste unitário dirigido foi iniciado uma vez com Node v24.15.0, `tsx`, configuração `tsconfig.test.json`, concorrência 1, URLs sintéticas em `127.0.0.1:1` e sem carregar dotenv. O processo falhou durante a inicialização do loader por `uv_os_get_passwd returned ENOMEM` (Node `ERR_SYSTEM_ERROR`, errno `ENOMEM`), antes de carregar os casos de `admin-configuration.test.ts`. Assim, nenhum dos quatro cenários unitários R2.13 foi executado. Log e resultado: `%TEMP%\arenago-r2-final-r213-unit-ae5e9341a91a4b03ae5d554f2b16cfc1` (`unit.spec.log`, `unit.stderr.log`, `result.json`); exit code 1, duração do processo 216,51 ms e TAP 104,89 ms. Não houve retry.
++
++A integração PostgreSQL física não foi executada: o executor existente requer entrada oculta da senha local do operador, indisponível nesta sessão. Portanto, preflight de identidade/histórico e os 13 casos físicos R2.13 — inclusive as duas ordens de concorrência e preservação do catálogo VR — permanecem pendentes. O executor `%TEMP%\arenago-ref03-r213.ps1`, sem opções, é o caminho manual preparado: em uma sessão PowerShell local do operador, executar `& "$env:TEMP\arenago-ref03-r213.ps1"`. Ele pede a senha por `Read-Host -AsSecureString`, restringe o alvo a `127.0.0.1:55432/arenago_events_test`, role `arenago`, confirma o journal 0001–0014, exige fixtures vazias, executa somente os testes `R2.13 PostgreSQL` e confere a preservação no pós-flight. Não reaplica migrations. A integração não deve ser considerada aprovada até esse comando completar com as 13 aprovações e pós-flight válido.
++
++O backend não possui alterações locais posteriores às aprovações anteriores. Foram aproveitados, sem repetição, os typechecks de produção e testes e o build oficial Nest previamente aprovados com exit code 0. O ESLint backend foi executado nesta rodada com `npm.cmd run lint`: exit code 0, duração 6.470,85 ms, sem diagnósticos; evidências em `%TEMP%\arenago-r2-final-lint-a1e83218760743108f64136b1ce6408f`.
++
++Uma chamada combinada intermediária dos typechecks e build invocou os comandos, mas o coletor PowerShell falhou ao armazenar os resultados; não se usa essa chamada como evidência nem se atribui a ela exit code. A saída registrada não contém diagnósticos, e a compilação deixou 597 arquivos em `backend/dist` (597 antes e depois). Mantém-se como evidência de aprovação somente a execução oficial anterior com código de saída registrado, adequada por não haver alteração backend posterior.
++
++### Migration e estado de conclusão
++
++A R2.13 não requer migration: sua regra utiliza `participations.arena_entered_at` e demais campos já existentes. Não houve conexão ou alteração de banco nesta rodada. A validação final permanece incompleta até a execução unitária fora do ambiente que causa ENOMEM e a integração física guardada.
++
++Resultados históricos R2 anteriormente aprovados permanecem no histórico individual acima e não são somados a esta campanha. A campanha frontend atual não está aprovada (63/65); typechecks/build são aprovações anteriores reaproveitadas por ausência de alterações backend; lint e sintaxe JS estão aprovados nesta rodada. Nenhum código ou teste foi alterado durante a validação.
++#### Exercício temporário de valores extremos do gráfico
++
++Além das suítes versionadas, foi criado somente em `%TEMP%\arenago-r2-chart-cases-18a551c19019443a8eb349efdf3de91c` um harness temporário que renderiza a tela BI real a partir de respostas sintéticas válidas, sem alterar o repositório. A execução válida avaliou fonte ampliada e séries iguais, próximas, zero e ausência de `uniqueParticipants`; antes de interromper, observou corretamente as linhas `5 / 5`, `6 / 5`, `0 / 0` e `3 / —`, e confirmou a presença de rolagem horizontal. O processo terminou 0/1, exit code 1, TAP 886,07 ms/processo 1.009,12 ms porque a assertion temporária procurou o accessibilityLabel apenas em nós `View` e não encontrou o nó correspondente. Essa execução não é aprovada: a verificação de pontos/legendas e sobreposição não foi alcançada, e não houve retry. Logs `spec.log`, `stderr.log` e `result.json` no mesmo diretório. Uma tentativa anterior do harness inválida não alcançou o gráfico porque a fixture sintética não respeitava o contrato de `totalParticipations`; também não é contabilizada como campanha funcional.
++## R2 final — revalidação das expectativas e regressão persistente do gráfico
++
++As expectativas afetadas foram atualizadas: o teste de acesso ao evento aciona `Copiar código`; o detalhe de evolução espera `arenaEntries` (“Entradas efetivas na Arena”) como primeira métrica e `uniqueParticipants` (“Participações únicas”) como segunda. O helper de dimensões passou a aceitar `width` opcional, preservando o padrão anterior de 390 pontos. A busca de acessibilidade localiza o elemento pelo conteúdo de `accessibilityLabel`, sem pressupor seu tipo.
++
++Foi acrescentada em `adminGeneralBi.test.cjs` uma regressão renderizada usando a tela e o harness reais. Com viewport de 320 pontos e escala de fonte 2, cobre séries iguais (5/5), próximas (6/5), zero (0/0) e ausência de `uniqueParticipants` (3/—). Verifica legenda e cores distintas, rótulos acessíveis, omissão do ponto ausente, zero na linha de base, pontos iguais separados horizontalmente por 18 pontos (diâmetro 10) e valores em fluxo abaixo, fora da área absoluta dos pontos. Isso comprova a geometria/layout no harness automatizado; não substitui homologação visual nativa Expo em telas e escalas reais.
++
++Campanha única após as alterações, em `app`, com Node, ambiente sintético e concorrência 1:
++
++`node --test --test-concurrency=1 --test-reporter=spec tests/adminUsersPermissions.test.cjs tests/adminEventSettings.test.cjs tests/adminEventStructure.test.cjs tests/adminGeneralBi.test.cjs`
++
++Resultado final: 66/66 aprovados, 0 falhas, 0 ignorados, 0 cancelados, 0 TODO; exit code 0. Duração do processo: 17.502,92 ms; TAP: 17.351,61 ms. Evidências: `%TEMP%\arenago-r2-final-frontend-r2-068f9a84870e4957bc3276d4e339096d` (`frontend.spec.log`, `frontend.stderr.log`, `result.json`). Stderr vazio. Este resultado substitui a campanha anterior 63/65; os resultados das duas campanhas não são somados.
++
++A tentativa temporária anterior do exercício gráfico foi inconclusiva por uma busca de accessibilityLabel excessivamente restrita no harness; a regressão persistente acima corrige essa busca e passou dentro dos 66 casos. A homologação visual nativa continua sendo uma validação separada.
++
++### Backend unitário R2.13 — execução manual se persistir ENOMEM
++
++Não houve nova tentativa automática. O último processo Codex continuou bloqueado antes da carga dos casos por `uv_os_get_passwd returned ENOMEM`; nenhum cenário unitário R2.13 foi executado. Para execução manual pelo operador, em PowerShell interativo fora desta sessão, no diretório `backend`, usar ambiente sintético sem banco real e sem dotenv:
++
++```powershell
++$env:NODE_ENV = 'test'
++$env:TZ = 'UTC'
++$env:DOTENV_CONFIG_PATH = Join-Path $env:TEMP 'arenago-dotenv-inexistente'
++$env:DATABASE_URL = 'postgresql://synthetic:synthetic@127.0.0.1:1/unused'
++$env:DATABASE_DIRECT_URL = $env:DATABASE_URL
++$env:EVENTS_TEST_DATABASE_URL = $env:DATABASE_URL
++$env:TSX_TSCONFIG_PATH = 'tsconfig.test.json'
++$env:JWT_SECRET = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
++$env:JWT_TEMP_SECRET = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
++$env:ADMIN_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:STAFF_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS = '60'
++$env:EVALUATION_IDEMPOTENCY_TTL_SECONDS = '60'
++node.exe --import tsx --test --test-concurrency=1 --test-reporter=tap '--test-name-pattern=R1[.]2 remo|E08[.]13 remove_station' test/unit/admin-configuration.test.ts
++$code = $LASTEXITCODE
++"exitCode=$code"
++```
++
++O filtro seleciona os quatro casos unitários preparados para remoção. Se a inicialização ainda retornar ENOMEM, registrar o bloqueio sem retry e executar manualmente fora do Codex. A integração física permanece para o operador; não foi repetida. Não houve alterações de migration: R2.13 continua usando `arena_entered_at` existente.
++
++Lint, typechecks e build oficial anteriormente aprovados não foram repetidos, pois não houve alteração backend desde aquelas validações. Nesta rodada só foram alterados os três arquivos de teste/helper acima, este relatório e o patch cumulativo; o código de produção permanece intocado.
++## R2.18–R2.21 — refinamentos de homologação em andamento
++
++A R2.18 teve alteração preparada: os pontos das séries usam a mesma coordenada horizontal; a segunda série usa `#9CAAF5` e um marcador menor, preservando a visualização do primeiro marcador quando os valores coincidem. Os valores permanecem em linhas separadas abaixo do gráfico. A regressão existente foi atualizada para exigir a mesma posição horizontal. Ela ainda não foi executada nesta rodada e a homologação nativa permanece pendente.
++
++Na R2.21, foi removido o botão de atualização do BI individual; o `RefreshControl` já existente continua associado à mesma função de leitura. As chamadas correspondentes no teste foram adaptadas para o controle de atualização. A regressão ainda não foi executada.
++
++R2.19 e R2.20 permanecem pendentes. A unificação de informações requer preservar o tratamento de falhas parciais entre as operações independentes de renomeação e metadata, inclusive a intenção persistida em caso de resultado incerto. Nenhuma dessas operações foi alterada nesta rodada. As dimensões e ícones dos botões de acesso ainda não foram alterados.
++
++Nenhuma campanha foi executada nesta rodada. A política do AGENTS.md atribui a execução de testes ao Luna Medium selecionado manualmente; é necessária sua seleção para validar as alterações. Não foram alterados backend, migrations ou dependências.
++## R2.19 e R2.20 — edição e acesso
++
++As informações gerais reúnem nome, ícone e localização em um formulário. O contrato existente de `update_event` aceita os três campos opcionais em um único PATCH transacional; o formulário envia somente os campos modificados, com uma chave de idempotência. Em caso de resultado incerto, a intenção e os campos ficam bloqueados para alteração e descarte; ao reconciliar, a tela primeiro consulta o evento persistido e só repete o mesmo corpo e chave se a leitura não confirmar os campos. Uma resposta de bloqueio de nome preserva o rascunho de ícone/localização. A API existente não expõe `expectedUpdatedAt` para esse PATCH; a coordenação usa a transação e os locks existentes no servidor, sem criar um contrato de controle de versão.
++
++Limitação comprovada: `admin-configuration.mutation.ts` aplica `NOT f.history` a `update_event` inteiro, inclusive PATCH apenas de ícone ou localização. Portanto, depois de uma participação registrada, o backend atual também recusa esses campos. A interface não contorna essa regra. Para permitir metadata nessa condição é necessária alteração específica da regra no backend e validação das restrições, concorrência e contrato; o comportamento pedido não pode ser garantido apenas pelo frontend.
++
++Os botões de acesso usam linhas de mesma largura com `flex: 1`, altura igual pelo esticamento dos itens, mesmo componente/tipografia e ícones de copiar e QR. O rótulo visual é `QR Code`, mantendo `Visualizar QR Code` como rótulo acessível. A verificação visual em tela estreita e fonte ampliada permanece pendente.
++
++Foram adaptadas expectativas da edição e preparada regressão para o corpo combinado, resposta incerta e consulta antes de reenvio. Nenhum teste foi executado nesta rodada; as regressões exigem execução pelo Luna Medium conforme AGENTS.md. Nenhuma alteração foi feita em banco, migrations, contratos ou backend.
++## R2.19 — respeito ao bloqueio existente
++
++O formulário unificado consulta o BI administrativo existente para verificar a contagem de participações antes de oferecer edição de nome, ícone e localização. Quando a contagem é positiva, quando não é possível confirmá-la, ou após o prazo, mantém os campos somente para leitura e apresenta orientação. Uma recusa `EVENT_CONFIGURATION_LOCKED` também bloqueia os três campos, preservando o rascunho. A contagem é uma consulta pontual: a validação transacional no servidor continua necessária caso uma participação seja registrada concorrentemente. O PATCH unificado, intenção de idempotência e reconciliação de resultado incerto foram preservados; o endpoint não oferece token de versão para esse PATCH.
++
++Foram preparadas regressões de consulta com participação e falha de leitura; fixtures da tela foram adaptadas para fornecer a resposta de BI. Não houve execução de testes nesta rodada. A validação dirigida da edição, falhas de leitura, concorrência e recuperação permanece pendente com Luna Medium. Nenhum backend, contrato ou migration foi alterado.
++## R2.18–R2.21 — validação frontend dirigida final
++
++Com a seleção manual de GPT-6 Luna Medium confirmada, foi executada uma campanha única, com Node v24.15.0, `NODE_ENV=test`, `TZ=UTC`, concorrência 1 e clientes HTTP sintéticos dos harnesses:
++
++`node.exe --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=<frontend.tap.log> tests/adminGeneralBi.test.cjs tests/adminEventSettings.test.cjs tests/adminBi.test.cjs`
++
++Resultado: 50 testes; 49 aprovados, 1 reprovado, 0 ignorados, 0 cancelados e 0 TODO; exit code 1. O TAP reporta 15.131,2956 ms; o processo PowerShell mediu 15.261,76 ms. Evidências integrais: `%TEMP%\arenago-r2-1821-directed-65e7206035f6469dacfb9aa4bc07fe93` (`frontend.spec.log`, `frontend.tap.log`, `frontend.stderr.log`, `result.json`). O stderr está vazio.
++
++| Arquivo | Aprovados | Reprovados | Total |
++| --- | ---: | ---: | ---: |
++| `adminBi.test.cjs` | 21 | 0 | 21 |
++| `adminEventSettings.test.cjs` | 9 | 1 | 10 |
++| `adminGeneralBi.test.cjs` | 19 | 0 | 19 |
++| **Total** | **49** | **1** | **50** |
++
++A única reprovação foi `ADMIN-03 salva nome uma vez e reconsulta, preservando dados oficiais em conflito`, em `app/tests/adminEventSettings.test.cjs:120`. Após o mock devolver `EVENT_CONFIGURATION_LOCKED`, a fixture antiga exige que `Localização física (opcional)` continue como `TextInput`; o resultado observado foi ausência do input. A implementação marcou a verificação como bloqueada e tornou nome, ícone e localização não editáveis, em linha com a regra atual de `update_event` e com R2.19. Assim, a falha é uma expectativa antiga do teste que contradiz o comportamento de bloqueio integral solicitado; a expectativa não foi alterada durante a validação. R2.19 não fica totalmente aprovada enquanto esse caso legado não for alinhado e revalidado.
++
++As regressões específicas de R2.19 passaram: bloqueio de edição quando há participação ou quando a consulta falha; PATCH único com somente os campos modificados, chave de idempotência e consulta ao estado persistido antes de repetir uma resposta incerta. A tela verifica também prazo oficial e prazo operacional antes de oferecer edição. Não foi encontrada nesta campanha uma asserção dedicada que exercite prazo encerrado, portanto esse ramo permanece sem confirmação automatizada específica.
++
++A regressão R2.18 passou para valores iguais, próximos, zero e ausentes em viewport estreita e escala de fonte 2. Ela confirma coordenada horizontal comum, escala/layout, valores acessíveis, omissão do ponto ausente, linha de base para zero e cores distintas. A inspeção estática confirmou `#9CAAF5` para a segunda série. Isso valida o harness e as propriedades medidas, sem substituir homologação visual nativa.
++
++R2.20: o cenário de acesso ao evento passou para cópia e exibição do QR, incluindo o rótulo acessível. A inspeção estática confirmou os dois wrappers com `flex: 1` e o uso do mesmo `AdminButton` (`minHeight: 48`, tipografia e raio compartilhados). A campanha não mede diretamente dimensões renderizadas sob fonte ampliada; a equivalência visual nessas condições ainda requer homologação.
++
++R2.21: passaram os cenários do BI individual para atualização manual, preservação/limpeza de dados em falha de rede ou negação, polling com foco e descarte de resposta obsoleta. A inspeção da tela confirmou `RefreshControl` ligado à função de atualização e ausência do botão textual `Atualizar indicadores`.
++
++Verificações estáticas: `node --check` passou nos três arquivos de teste (3/3); `git diff --check` passou para os arquivos de conteúdo, excluindo o cumulativo unified diff, cujos avisos conhecidos são espaços estruturais do próprio patch. Não foram repetidos testes backend, integração PostgreSQL, lint ou build.
++
++Evidências manuais anteriores da R2.13 foram preservadas, sem reexecução: backend unitário 4/4, exit code 0, informado pelo responsável; integração PostgreSQL local 13/13, exit code 0 e preservação confirmada, conforme evidências em `%TEMP%\arenago-ref03-r213-af24624798ef44a281eee9b7e8b19982`. Essas aprovações não alteram o resultado frontend de 49/50.
++
++Conclusão: R2.18 passou na regressão automatizada; R2.21 passou nos cenários de atualização e inspeção estática; R2.19 tem uma regressão legada incompatível e cobertura dedicada de prazo ainda ausente; R2.20 ainda requer confirmação visual de dimensões com fonte ampliada. A homologação visual Expo permanece necessária. Esta seção consolida a situação atual; as notas anteriores permanecem como histórico cronológico.
++## R2.19 — alinhamento do bloqueio e revalidação
++
++A revisão do teste ADMIN-03 confirmou que a expectation após `EVENT_CONFIGURATION_LOCKED` estava obsoleta. O cenário ainda verifica que a gravação ocorreu uma vez, que o evento foi reconsultado e que os dados oficiais permanecem visíveis; a expectativa foi corrigida para exigir todos os campos não editáveis, inclusive nome/localização e seleção/remoção do ícone desabilitadas. Nenhuma asserção de gravação única, reconsulta ou preservação dos dados oficiais foi removida.
++
++A criação dos casos de prazo revelou uma lacuna real na mensagem frontend: quando apenas `operationalDeadlineAt` havia passado, a edição já estava bloqueada, mas a orientação dizia que a tela ainda estava verificando. Foi ajustada somente a mensagem da interface para explicar que o prazo operacional terminou. A guarda de elegibilidade não foi alterada; nome, ícone e localização continuam bloqueados depois do prazo oficial ou operacional. Backend, contrato, migration e regra de negócio não foram modificados.
++
++Com Luna Medium confirmado, executou-se exclusivamente `adminEventSettings.test.cjs`, em Node v24.15.0, concorrência 1, `NODE_ENV=test` e `TZ=UTC`. Resultado: 11/11 aprovados, 0 falhas, skips, cancelamentos ou TODO; exit code 0. Duração TAP: 7.131,1224 ms; duração do processo: 7.249,23 ms; stderr vazio. Evidências: `%TEMP%\arenago-r2-219-final-7d5fb0215b4f417c84c86e72b9713509` (`settings.spec.log`, `settings.tap.log`, `settings.stderr.log`, `result.json`). `node --check` passou no teste e na tela alterados; `git diff --check` passou nos arquivos de conteúdo, excluindo os avisos estruturais do cumulativo unified diff.
++
++O resultado anterior de 49/50 permanece como histórico da primeira validação. Para o consolidado sem sobreposição, o resultado anterior de 10 casos de `adminEventSettings.test.cjs` foi substituído por esta execução integral de 11 casos. Reutilizando as aprovações ainda válidas de `adminBi.test.cjs` (21/21) e `adminGeneralBi.test.cjs` (19/19), o conjunto mais recente por arquivo é 51/51 aprovado (21 + 11 + 19); as campanhas não foram somadas entre si.
++
++As evidências manuais R2.13 permanecem sem repetição: backend unitário 4/4 e integração PostgreSQL local 13/13, exit code 0, conforme os registros anteriores, incluindo `%TEMP%\arenago-ref03-r213-af24624798ef44a281eee9b7e8b19982`. Não foram repetidos testes backend, PostgreSQL, lint ou build. A homologação visual nativa para R2.20, inclusive com fonte ampliada, continua pendente.
+\ No newline at end of file

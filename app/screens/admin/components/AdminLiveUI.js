@@ -12,6 +12,8 @@ export function AdminIcon({ name, color = c.accent, size = 24 }) {
   const part = (key, style) => <View key={key} style={[line, style]} />;
   let shapes;
   switch (name) {
+    case 'copy': shapes = [part('back', { left: 3, top: 2, width: 14, height: 16, borderRadius: 2 }),
+      part('front', { left: 7, top: 6, width: 14, height: 16, borderRadius: 2, backgroundColor: c.surface })]; break;
     case 'edit': shapes = [part('pencil', { left: 5, top: 4, width: 7, height: 17, borderRadius: 2, transform: [{ rotate: '43deg' }] }),
       part('tip', { left: 3, top: 17, width: 4, height: 4, borderTopWidth: 0, borderRightWidth: 0 })]; break;
     case 'qr': shapes = [[3, 3], [14, 3], [3, 14], [15, 15]].map(([left, top], index) =>

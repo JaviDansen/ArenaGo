@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
 import { adminColors, adminSpacing } from './AdminAccentTheme';
+import { AdminIcon } from './AdminBrandUI';
 
 const variants = {
   primary: { fill: { backgroundColor: adminColors.accent }, text: adminColors.onAccent },
@@ -29,6 +30,8 @@ export default function AdminButton({
   multiple = false,
   accessibilityLabel,
   accessibilityHint,
+  icon,
+  stretch = false,
 }) {
   const colors = variants[variant] ?? variants.primary;
   const isDisabled = disabled || loading;
@@ -38,6 +41,7 @@ export default function AdminButton({
     <Pressable
       style={({ pressed }) => [
         styles.button,
+        stretch && styles.stretch,
         compact && styles.compact,
         colors.fill,
         isOption && selected && styles.selected,
@@ -56,6 +60,7 @@ export default function AdminButton({
         : { disabled: isDisabled, busy: loading }}
     >
       {loading ? <ActivityIndicator color={colors.text} style={styles.spinner} /> : null}
+      {icon && !loading ? <AdminIcon name={icon} color={colors.text} size={18} /> : null}
       <Text style={[styles.text, compact && styles.compactText, { color: colors.text }]}>{label}</Text>
     </Pressable>
   );
@@ -73,6 +78,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   compact: { borderRadius: 8, marginTop: 8, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8 },
+  stretch: { flex: 1, gap: 6 },
   selected: { backgroundColor: adminColors.accent, borderColor: adminColors.accent },
   disabledPrimary: { backgroundColor: adminColors.accentStrong },
   disabled: { opacity: 0.45 },

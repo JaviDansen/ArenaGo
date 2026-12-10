@@ -387,7 +387,7 @@ test('ADMIN-11 abre evolução e avaliações compactas e volta ao mesmo períod
       child?.type === 'Text' && textOf(child) === name));
     assert.ok(detail);
     const texts = nodes(detail).filter(node => node.type === 'Text').map(textOf);
-    assert.deepEqual(texts, [name,'01/12/2026','23.456','Participações','3.456','Participações únicas']);
+    assert.deepEqual(texts, [name,'01/12/2026','12.345','Entradas efetivas na Arena','3.456','Participações únicas']);
     assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === '—'), 'sem dados oficiais na resposta legada');
     assert.equal(verticalScroll(h).props.contentOffset.y,0);
     press(h,'Voltar ao BI');
@@ -405,6 +405,58 @@ test('ADMIN-11 abre evolução e avaliações compactas e volta ao mesmo períod
   } finally { h.unmount(); }
 });
 
+test('ADMIN-11 gráfico separa séries iguais, próximas, zero e ausentes em tela estreita e fonte ampliada', async () => {
+  const chartEvents = [
+    { ...events[0], name:'Valores iguais', arenaEntries:5, totalParticipations:5, uniqueParticipants:5 },
+    { ...events[1], name:'Valores próximos', arenaEntries:6, totalParticipations:6, uniqueParticipants:5 },
+    { ...events[2], name:'Valores zero', arenaEntries:0, totalParticipations:0, uniqueParticipants:0 },
+    { ...events[3], name:'Série ausente', arenaEntries:3, totalParticipations:undefined, uniqueParticipants:undefined },
+  ];
+  const h = screen({ post:async (_url,input) => report(input,chartEvents) }, { width:320, fontScale:2 });
+  const flatten = style => Array.isArray(style) ? Object.assign({},...style) : style || {};
+  try {
+    await settle(h);
+    const scroll = horizontalScroll(h);
+    assert.ok(scroll, 'o gráfico mantém rolagem horizontal em viewport estreita');
+    assert.ok(visible(h,'Entradas efetivas na Arena'));
+    assert.ok(visible(h,'Participações únicas'));
+
+    const valueRows = h.nodes.filter(node => node.type==='View' && Array.isArray(node.props.children) &&
+      node.props.children.length===2 && node.props.children.every(child => child?.type==='Text'))
+      .map(node => ({
+        values:node.props.children.map(textOf),
+        colors:node.props.children.map(child => flatten(child.props.style).color),
+      })).filter(row => row.colors[0] && row.colors[1] && row.colors[0]!==row.colors[1]);
+    for (const expected of [['5','5'],['6','5'],['0','0'],['3','—']]) {
+      assert.ok(valueRows.some(row => JSON.stringify(row.values)===JSON.stringify(expected)),
+        `valores das séries ${expected.join('/')}`);
+    }
+    const equalValues = h.nodes.find(node => node.type==='View' && Array.isArray(node.props.children) &&
+      node.props.children.map(textOf).join('/')==='5/5' &&
+      flatten(node.props.children[0].props.style).color!==flatten(node.props.children[1].props.style).color);
+    const plot = h.nodes.find(node => node.type==='View' && flatten(node.props.style).width===chartEvents.length*112 &&
+      flatten(node.props.style).height===116);
+    assert.ok(equalValues && plot,'pontos e valores pertencem a áreas de layout identificáveis');
+    assert.ok(!nodes(plot).includes(equalValues),'os valores ficam fora da área absoluta dos pontos');
+    assert.ok(h.nodes.indexOf(equalValues)>h.nodes.indexOf(plot),'os valores são posicionados após a área do gráfico');
+    assert.notEqual(flatten(equalValues.props.style).position,'absolute','rótulos participam do fluxo e não se sobrepõem aos pontos');
+
+    const eventLabel = name => h.nodes.find(node =>
+      typeof node.props?.accessibilityLabel==='string' && node.props.accessibilityLabel.includes(name))?.props.accessibilityLabel;
+    assert.match(eventLabel('Valores iguais'),/5 entradas efetivas.*5 participações únicas/);
+    assert.match(eventLabel('Série ausente'),/3 entradas efetivas.*participações únicas indisponíveis/);
+
+    const pointContainers = h.nodes.filter(node => node.type==='View' && flatten(node.props.style).position==='absolute' &&
+      node.props.children?.type==='View' && [6,10].includes(flatten(node.props.children.props.style).width))
+      .map(node => ({ ...flatten(node.props.style), color:flatten(node.props.children.props.style).backgroundColor }));
+    assert.equal(pointContainers.length,7,'há pontos para valores disponíveis, sem ponto para série ausente');
+    assert.notEqual(pointContainers[0].color,pointContainers[4].color,'as séries usam cores distintas');
+    assert.equal(pointContainers[0].top,pointContainers[4].top,'valores iguais compartilham altura');
+    assert.equal(pointContainers[0].left,pointContainers[4].left,
+      'as séries compartilham a coordenada horizontal');
+    assert.equal(pointContainers[2].top+5,106,'o zero fica sobre a linha de base');
+  } finally { h.unmount(); }
+});
 test('ADMIN-11 reinicia a rolagem ao paginar e restaura a página do ranking ao voltar', async () => {
   const ranking = Array.from({length:31},(_,index)=>({
     id:'abcdef00-0000-4000-8000-'+String(index+1).padStart(12,'0'),

@@ -37,7 +37,6 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected}) 
     refreshControl={<RefreshControl refreshing={Boolean(refreshing)} onRefresh={refresh} tintColor={c.accent} />}>
     {pending&&<AdminNotice title="Carregando indicadores..." />}
     {error&&<AdminNotice tone="error" title={stale?'Dados desatualizados':'BI indisponível'} message={error} />}
-    <AdminButton label={refreshing?'Atualizando indicadores...':'Atualizar indicadores'} onPress={refresh} disabled={Boolean(refreshing)} variant="secondary" />
     {data&&<>
       <View style={[s.card,s.row]}><AdminIcon name="calendar" /><View style={s.grow}><Text style={s.title}>{data.event.name}</Text>
         <Text style={s.body}>{adminEventPhases[data.event.effectivePhase]}</Text><Text style={s.body}>

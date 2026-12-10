@@ -87,42 +87,54 @@ function RankingRows({ items, openExperience, compact = false, singleEvent = fal
 export function BiParticipationChart({ events, comparison = false, width, onWidth, onDetail, initialX, onScrollX }) {
   const { fontScale } = useWindowDimensions();
   if (!events.length) return null;
-  const max = Math.max(1,...events.map(event => event.arenaEntries));
-  const longestValue = Math.max(...events.map(event => countText(event.arenaEntries).length));
-  const step = Math.max(92, Math.ceil(8.5*(longestValue+1)*fontScale)+18,
-    Math.floor(width / Math.min(events.length, 3)));
-  const height = 76, labelHeight = Math.ceil(19*fontScale)+6, baseline = labelHeight+height;
-  const points = events.map((event,index) => ({ x: index*step+step/2, y: labelHeight+height*(1-event.arenaEntries/max) }));
+  const max = Math.max(1,...events.flatMap(event => [event.arenaEntries ?? 0, event.uniqueParticipants ?? 0]));
+  const longestValue = Math.max(...events.flatMap(event => [countText(event.arenaEntries ?? 0).length, countText(event.uniqueParticipants ?? 0).length]));
+  const step = Math.max(112, Math.ceil(9*(longestValue+2)*fontScale)+36,
+    Math.floor((width || 0) / Math.min(events.length, 3)));
+  const height = 96, inset = 10, baseline = inset+height;
+  const position = (value,index) => value == null ? null :
+    ({ x:index*step+step/2, y:inset+height*(1-value/max) });
+  const points = events.map((event,index) => position(event.arenaEntries,index));
+  const uniquePoints = events.map((event,index) => position(event.uniqueParticipants,index));
+  const series = [
+    { key:'entries', points, color:c.accent },
+    { key:'unique', points:uniquePoints, color:'#9CAAF5' },
+  ];
   return <View style={styles.card}>
     <CardHeading icon="chart" title={comparison ? 'Participações por evento' : 'Evolução dos eventos'}
       detailLabel="Ver evolução detalhada" onDetail={onDetail} />
-    <Text style={styles.copy}>Entradas efetivas na Arena</Text>
+    <Text style={[styles.copy,{ color:c.accent }]}>● Entradas efetivas na Arena</Text>
+    <Text style={[styles.copy,{ color:'#9CAAF5' }]}>● Participações únicas</Text>
     <ScrollView horizontal onLayout={event => onWidth(event.nativeEvent.layout.width)}
       contentOffset={initialX === undefined ? undefined : {x:initialX,y:0}}
       scrollEventThrottle={onScrollX ? 16 : undefined}
       onScroll={onScrollX ? event => onScrollX(event.nativeEvent.contentOffset.x) : undefined}>
       <View>
-        <View style={{ width: events.length*step, height: baseline+6, borderBottomWidth: 1, borderBottomColor: c.border }}>
-          {!comparison && points.slice(1).map((point,index) => {
-            const previous = points[index], dy = point.y-previous.y;
-            const length = Math.hypot(step,dy);
-            return <View key={events[index].id} style={[styles.line,{
-              left: (previous.x+point.x-length)/2, top: (previous.y+point.y)/2-1,
-              width: length, transform: [{ rotate: Math.atan2(dy,step)+'rad' }],
+        <View style={{ width: events.length*step, height: baseline+inset }}>
+          <View style={{position:'absolute',left:0,right:0,top:baseline,borderTopWidth:1,borderColor:c.border}} />
+          {series.map(item => item.points.slice(1).map((point,index) => {
+            const previous=item.points[index];
+            if (!point || !previous) return null;
+            const dy=point.y-previous.y, dx=point.x-previous.x, length=Math.hypot(dx,dy);
+            return <View key={item.key+'-line-'+events[index].id} style={[styles.line,{
+              backgroundColor:item.color, left:(previous.x+point.x-length)/2, top:(previous.y+point.y)/2-1,
+              width:length, transform:[{rotate:Math.atan2(dy,dx)+'rad'}],
             }]} />;
-          })}
-          {points.map((point,index) => <View key={events[index].id} accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants" style={[styles.point,{
-              left: point.x-step/2, width:step, top:point.y-labelHeight,
-            }]}>
-            <View style={[styles.valueBox,{height:labelHeight}]}><Text style={styles.plotValue}>
-              {countText(events[index].arenaEntries)}
-            </Text></View>
-            <View style={comparison ? [styles.column,{height: baseline-point.y+1, width:Math.min(60,step-26)}] : styles.dot} />
-          </View>)}
+          }))}
+          {series.map(item => item.points.map((point,index) => point && <View key={item.key+'-'+events[index].id}
+            accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+            style={{position:'absolute',left:point.x-5,top:point.y-5}}>
+            <View style={[styles.dot,{marginTop:0,backgroundColor:item.color}, item.key==='unique' && {width:6,height:6,marginLeft:2,marginTop:2,borderWidth:0}]} />
+          </View>))}
         </View>
+        <View style={styles.plotLabels}>{events.map(event => <View key={'values-'+event.id}
+          style={{width:step,alignItems:'center',paddingVertical:4}} accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants">
+          <Text style={[styles.plotValue,{color:c.accent}]}>{event.arenaEntries == null ? '—' : countText(event.arenaEntries)}</Text>
+          <Text style={[styles.plotValue,{color:'#9CAAF5'}]}>{event.uniqueParticipants == null ? '—' : countText(event.uniqueParticipants)}</Text>
+        </View>)}</View>
         <View style={styles.plotLabels}>{events.map((event,index) => <View key={event.id} style={[styles.plotLabel,{width:step}]}
-          accessible accessibilityLabel={(comparison ? 'Evento '+(index+1)+', ' : '')+biEventLabel(event)+', '+countText(event.arenaEntries)+' entradas efetivas'}>
+          accessible accessibilityLabel={(comparison ? 'Evento '+(index+1)+', ' : '')+biEventLabel(event)+', '+(event.arenaEntries == null ? 'entradas efetivas indisponíveis' : countText(event.arenaEntries)+' entradas efetivas')+', '+(event.uniqueParticipants == null ? 'participações únicas indisponíveis' : countText(event.uniqueParticipants)+' participações únicas')}>
           <Text style={styles.chartLabel} numberOfLines={2}>{comparison ? `#${index+1} · `+event.name : event.name}</Text>
           <Text style={styles.chartLabel}>{events.some(other => other.id !== event.id &&
             other.name === event.name && compactDate(other) === compactDate(event)) ? fullDate(event) : compactDate(event)}</Text>
@@ -291,7 +303,7 @@ export function BiDetailResults({ report, page, openExperience, expanded, onGrou
         <Text style={styles.label}>{event.name}</Text>
         <Text style={styles.copy}>{fullDate(event)}</Text>
         <View style={styles.evolutionMetrics}>
-          {[[event.totalParticipations, 'Participações'], [event.uniqueParticipants, 'Participações únicas']].map(([value, label]) =>
+          {[[event.arenaEntries, 'Entradas efetivas na Arena'], [event.uniqueParticipants, 'Participações únicas']].map(([value, label]) =>
             <View key={label} style={styles.evolutionMetric}>
               <Text style={styles.title}>{value === undefined ? '—' : countText(value)}</Text>
               <Text style={styles.copy}>{label}</Text>
