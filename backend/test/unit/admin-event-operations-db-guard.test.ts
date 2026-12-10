@@ -149,7 +149,7 @@ for (const [name, options, reason] of [
   ["tabela ausente", { ready: false }, /Tabelas necessárias/],
   ["migration 0009 ausente", { migrations: migrationRows.slice(0, -1) }, /Histórico ou hashes/],
   ["sufixo 0010 fora da campanha", { migrations: checkoutRows.slice(0, 10) }, /Histórico ou hashes/],
-  ["checkout completo até 0013 fora da campanha", { migrations: checkoutRows }, /Histórico ou hashes/],
+  ["checkout completo até 0014 fora da campanha", { migrations: checkoutRows }, /Histórico ou hashes/],
   ["migration divergente", { migrations: migrationRows.map(row => ({ ...row, hash: "other" })) }, /Histórico ou hashes/],
   ["dados preexistentes", { occupied: true }, /dados operacionais preexistentes/],
 ] as const) {

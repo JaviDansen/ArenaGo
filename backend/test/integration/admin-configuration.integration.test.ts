@@ -11,26 +11,32 @@ import type { AdminConfigurationService } from "../../src/events/admin-configura
 import { setup, cleanup, app, pool, database, admin, context, person, readyEntrant, admit, state, ordered, lockWait,
   close, controlled, patch, proposal, station, called, resolve, type Context } from "./event-closure-fixture";
 import { problem } from "./evaluation-read-fixture";
+import { adminEventOperationsTestHooks } from "./admin-event-operations-db-guard";
 
 type Actor={userId:string;sessionId:string;token:string};
 type Kind="list"|"create_event"|"get_event"|"update_event"|"readiness"|"list_experiences"|"create_experience"|"update_experience"|"create_station"|"update_station";
 const mutations=["create_event","update_event","create_experience","update_experience","create_station","update_station"]as const;
 const allRoutes=["list","create_event","get_event","update_event","readiness","list_experiences","create_experience","update_experience","create_station","update_station"]as const;
 const createdIds=new Set<string>(),createdCodes=new Set<string>();
+const templateId=randomUUID(), alternativeTemplateId=randomUUID();
 let writes:AdminConfigurationService,makeWrites:(db:NodePgDatabase<typeof schema>)=>AdminConfigurationService;
 let operations:typeof import("../../src/events/admin-configuration.service").CONFIGURATION_OPERATIONS;
 let fingerprint:typeof import("../../src/events/admin-configuration.service").configurationFingerprint;
-before(async()=>{
+const hooks=adminEventOperationsTestHooks(async()=>{
   process.env.EVALUATION_IDEMPOTENCY_TTL_SECONDS="60";await setup();
   const module=await import("../../src/events/admin-configuration.service");writes=app.get(module.AdminConfigurationService);makeWrites=db=>new module.AdminConfigurationService(db);operations=module.CONFIGURATION_OPERATIONS;fingerprint=module.configurationFingerprint;
-});
-after(async()=>{
+  await pool.query(`INSERT INTO experience_templates(id,name,icon_key,created_at,updated_at)
+    VALUES($1::uuid,($1::uuid)::text,'gamepad',clock_timestamp(),clock_timestamp()),
+      ($2::uuid,($2::uuid)::text,'vr',clock_timestamp(),clock_timestamp())`, [templateId,alternativeTemplateId]);
+},async()=>{
   const errors:unknown[]=[];
   try{
     const client=await pool.connect();try{
       await client.query('BEGIN');
       const found=(await client.query('SELECT id FROM events WHERE access_code_normalized=ANY($1::text[])',[Array.from(createdCodes)])).rows;
-      for(const row of found)createdIds.add(row.id);const ids=Array.from(createdIds);
+      const linked=(await client.query('SELECT event_id AS id FROM experiences WHERE experience_template_id=ANY($1::uuid[])',
+        [[templateId,alternativeTemplateId]])).rows;
+      for(const row of [...found,...linked])createdIds.add(row.id);const ids=Array.from(createdIds);
       await client.query('DELETE FROM audit_logs WHERE event_id=ANY($1::uuid[])',[ids]);
       await client.query('UPDATE participations SET current_queue_entry_id=NULL WHERE event_id=ANY($1::uuid[])',[ids]);
       await client.query('DELETE FROM service_sessions s USING queue_entries q WHERE s.queue_entry_id=q.id AND q.event_id=ANY($1::uuid[])',[ids]);
@@ -41,17 +47,24 @@ after(async()=>{
       await client.query('DELETE FROM stations s USING experiences x WHERE s.experience_id=x.id AND x.event_id=ANY($1::uuid[])',[ids]);
       await client.query('DELETE FROM experiences WHERE event_id=ANY($1::uuid[])',[ids]);
       await client.query('DELETE FROM user_roles WHERE event_id=ANY($1::uuid[])',[ids]);
-      await client.query('DELETE FROM events WHERE id=ANY($1::uuid[])',[ids]);await client.query('COMMIT');
+      // The event-closure fixture owns cleanup of its own events and their remaining records.
+      await client.query('DELETE FROM events WHERE id=ANY($1::uuid[]) AND access_code_normalized=ANY($2::text[])',
+        [ids, Array.from(createdCodes)]);
+      await client.query('DELETE FROM experience_templates WHERE id=ANY($1::uuid[])', [[templateId,alternativeTemplateId]]);
+      await client.query('COMMIT');
     }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }catch(error){errors.push(error);}
   try{await cleanup();}catch(error){errors.push(error);}if(errors.length)throw new AggregateError(errors,'Limpeza E08.13 falhou.');
-});
+}, undefined, process.env, undefined, 'current');
+before(hooks.start);
+after(hooks.finish);
 function draft(overrides:Record<string,unknown>={}){
   const code=`E813-${randomUUID()}`.toUpperCase();createdCodes.add(code);
   return {name:'Evento E08.13',accessCode:code,timezone:'America/Sao_Paulo',startsAt:new Date(Date.now()+7200000).toISOString(),
     officialEndsAt:new Date(Date.now()+10800000).toISOString(),operationalDeadlineAt:new Date(Date.now()+12600000).toISOString(),externalQueueEnabled:true,...overrides};
 }
-function body(kind:Kind){return kind==='create_event'?draft():kind==='create_station'||kind==='update_station'?{label:'Estação E08.13'}:{name:'Configuração E08.13'};}
+function body(kind:Kind){return kind==='create_event'?draft():kind==='create_experience'?{templateId}:
+  kind==='create_station'||kind==='update_station'?{label:'Estação E08.13'}:{name:'Configuração E08.13'};}
 function request(kind:Kind,c:Context,actor:Actor=c.admin,payload:object=body(kind),key:string=randomUUID()){
   const base=`/api/v1/admin/events`,event=`${base}/${c.eventId}`,experience=`${event}/experiences/${c.experienceId}`,stationRoute=`${experience}/stations/${c.stationId}`;
   const route=kind==='list'||kind==='create_event'?base:kind==='get_event'||kind==='update_event'?event:kind==='readiness'?`${event}/readiness`:
@@ -69,6 +82,78 @@ async function eventAudits(eventId:string){return (await pool.query('SELECT * FR
 async function actorIntents(actor:Actor,key?:string){return (await pool.query('SELECT * FROM idempotency_operations WHERE actor_user_id=$1 AND ($2::text IS NULL OR idempotency_key=$2::text) ORDER BY id',[actor.userId,key??null])).rows;}
 async function ready(c:Context){const r=await request('readiness',c);assert.equal(r.status,200,JSON.stringify(r.body));return r.body;}
 async function assertUnchanged(c:Context,before:unknown){assert.deepEqual(await state(c),before);}
+
+function removeStation(c: Context, key = randomUUID()) {
+  return supertest(app.getHttpServer()).post(`/api/v1/admin/events/${c.eventId}/experiences/${c.experienceId}/stations/${c.stationId}/remove`)
+    .set('Authorization', `Bearer ${c.admin.token}`).set('Idempotency-Key', key).send({});
+}
+
+async function putBeforeStart(c: Context) {
+  await pool.query("UPDATE events SET status='scheduled', starts_at=clock_timestamp()+interval '20 minutes' WHERE id=$1", [c.eventId]);
+}
+
+test('R1.2 PostgreSQL remove antes do início, preserva a experiência e reconcilia o replay', async () => {
+  const c = await context(), key = randomUUID();
+  await putBeforeStart(c);
+  const list = await request('list_experiences', c).expect(200);
+  assert.equal(list.body.items[0].stations[0].canRemove, true);
+  const first = await removeStation(c,key).expect(200);
+  assert.equal(first.body.station.id,c.stationId);
+  assert.deepEqual((await request('list_experiences',c).expect(200)).body.items[0].stations,[]);
+  assert.equal((await ready(c)).checks.hasExperienceWithAvailableStation,false);
+  const replay = await removeStation(c,key).expect(200);
+  assert.deepEqual(replay.body,first.body);
+  assert.equal((await eventAudits(c.eventId)).filter(row => row.action==='admin_remove_station').length,1);
+  await removeStation(c).expect(404);
+});
+
+test('R1.2 PostgreSQL bloqueia início oficial mesmo sem inscritos e bloqueia histórico terminal', async () => {
+  const started = await context();
+  await pool.query("UPDATE events SET status='scheduled' WHERE id=$1", [started.eventId]);
+  const beforeStarted = await state(started);
+  problem(await removeStation(started),409,'STATION_REMOVAL_BLOCKED');
+  await assertUnchanged(started,beforeStarted);
+  const startsAt = new Date(Date.now()+20*60_000).toISOString();
+  const updatedAt=(await pool.query(`SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS value FROM events WHERE id=$1`,[started.eventId])).rows[0].value;
+  problem(await patch(started,{...await proposal(started),startsAt,expectedUpdatedAt:updatedAt}),409,'EVENT_START_CHANGE_LOCKED');
+  await assertUnchanged(started,beforeStarted);
+  const history = await context();
+  await person(history,'finished');
+  await putBeforeStart(history);
+  const beforeHistory = await state(history);
+  problem(await removeStation(history),409,'STATION_REMOVAL_BLOCKED');
+  await assertUnchanged(history,beforeHistory);
+});
+
+test('R1.2 PostgreSQL ingresso real em voo serializa com remoção, renomeação conserva atendimento', async () => {
+  const c = await context(), entrant = await readyEntrant();
+  const [admission, removal] = await ordered(() => admit(c,entrant), () => removeStation(c));
+  assert.equal(admission.kind,'created');
+  problem(removal,409,'STATION_REMOVAL_BLOCKED');
+  await called(c);
+  const before = await state(c);
+  const renamed = await request('update_station',c,c.admin,{label:'Identificação nova'}).expect(200);
+  const after = await state(c);
+  assert.equal(renamed.body.station.id,c.stationId);
+  assert.deepEqual(after.people,before.people);
+  assert.deepEqual(after.queues,before.queues);
+  assert.deepEqual(after.services,before.services);
+  assert.equal(after.stations[0].availability,before.stations[0].availability);
+  assert.equal(after.stations[0].label,'Identificação nova');
+  problem(await removeStation(c),409,'STATION_REMOVAL_BLOCKED');
+  await assertUnchanged(c,after);
+});
+
+test('R1.2 PostgreSQL espera pelo lock e recusa a remoção quando a janela fecha', async () => {
+  const c = await context();
+  await putBeforeStart(c);
+  const response = await lockWait(c, () => removeStation(c), async client => {
+    await client.query("UPDATE events SET starts_at=clock_timestamp()-interval '1 second' WHERE id=$1", [c.eventId]);
+  });
+  problem(response,409,'STATION_REMOVAL_BLOCKED');
+  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].id,c.stationId);
+  assert.equal((await eventAudits(c.eventId)).some(row => row.action==='admin_remove_station'),false);
+});
 
 for(const kind of allRoutes)test(`E08.13 PostgreSQL ${kind} exige autenticação, Admin global e 2FA`,async()=>{
   const c=await context(),payload=body(kind),before=await state(c);
@@ -131,14 +216,14 @@ for(const key of ['accessCode','officialEndsAt','operationalDeadlineAt','externa
   const c=await context(),before=await state(c);problem(await request('update_event',c,c.admin,{name:'Novo nome',[key]:'forged'}),400,'VALIDATION_ERROR');await assertUnchanged(c,before);
 });
 test('E08.13 PostgreSQL experiência e estação nascem com vínculos e contadores corretos',async()=>{
-  const c=await context(),x=await request('create_experience',c,c.admin,{name:'Experiência nova'});assert.equal(x.status,201,JSON.stringify(x.body));assert.equal(x.body.experience.eventId,c.eventId);assert.equal(x.body.experience.lastQueueOrder,'0');assert.equal(x.body.experience.queueAcceptingEntries,true);
+  const c=await context(),x=await request('create_experience',c);assert.equal(x.status,201,JSON.stringify(x.body));assert.equal(x.body.experience.eventId,c.eventId);assert.equal(x.body.experience.lastQueueOrder,'0');assert.equal(x.body.experience.queueAcceptingEntries,true);assert.equal(x.body.experience.templateId,templateId);
   const s=await request('create_station',{...c,experienceId:x.body.experience.id},c.admin,{label:'Estação nova'});assert.equal(s.status,201);assert.equal(s.body.station.experienceId,x.body.experience.id);assert.equal(s.body.station.availability,'available');assert.equal(s.body.station.pendingServiceSessionId,null);
   const read=await request('list_experiences',c);assert.equal(read.status,200);const item=read.body.items.find((value:{id:string})=>value.id===x.body.experience.id);assert.equal(item.stations[0].id,s.body.station.id);
 });
 for(const kind of ['create_experience','update_experience','create_station','update_station']as const)for(const field of ['eventId','experienceId','availability','queueAcceptingEntries','lastQueueOrder']as const)test(`E08.13 PostgreSQL ${kind} não aceita campo interno ${field}`,async()=>{
   const c=await context(),before=await state(c);problem(await request(kind,c,c.admin,{...body(kind),[field]:'forged'}),400,'VALIDATION_ERROR');await assertUnchanged(c,before);
 });
-for(const status of ['waiting','active','finished','canceled']as const)for(const kind of ['update_event','create_experience','update_experience','update_station']as const)test(`E08.13 PostgreSQL histórico ${status} bloqueia ${kind}`,async()=>{
+for(const status of ['waiting','active','finished','canceled']as const)for(const kind of ['update_event','create_experience','update_experience']as const)test(`E08.13 PostgreSQL histórico ${status} bloqueia ${kind}`,async()=>{
   const c=await context();await person(c,status);const before=await state(c);problem(await request(kind,c),409,'EVENT_CONFIGURATION_LOCKED');await assertUnchanged(c,before);
 });
 for(const status of ['waiting','active','finished','canceled']as const)test(`E08.13 PostgreSQL adicionar estação após histórico ${status} preserva filas e serviços`,async()=>{
@@ -163,7 +248,7 @@ for(const defect of ['blank-name','invalid-code','invalid-timezone','unavailable
   if(defect==='blank-name')await pool.query("UPDATE events SET name=' ' WHERE id=$1",[c.eventId]);
   if(defect==='invalid-code'){
     // Legado permitido pelo CHECK antigo, mas rejeitado por C-10. Não violar o trigger de imutabilidade por UPDATE.
-    const eventId=randomUUID(),experienceId=randomUUID(),stationId=randomUUID(),code=`BAD__${randomUUID().toUpperCase()}`;createdIds.add(eventId);
+    const eventId=randomUUID(),experienceId=randomUUID(),stationId=randomUUID(),code=`BAD__${randomUUID().toUpperCase()}`;createdIds.add(eventId);createdCodes.add(code);
     await pool.query(`INSERT INTO events(id,name,access_code_normalized,timezone,starts_at,official_ends_at,operational_deadline_at,status,external_queue_enabled,created_at,updated_at)
       SELECT $1,name,$2,timezone,starts_at,official_ends_at,operational_deadline_at,status,external_queue_enabled,created_at,updated_at FROM events WHERE id=$3`,[eventId,code,c.eventId]);
     await pool.query(`INSERT INTO experiences(id,event_id,name,queue_accepting_entries,created_at,updated_at)
@@ -214,7 +299,8 @@ for(const kind of mutations)test(`E08.13 PostgreSQL ${kind} replay histórico ap
   await pool.query("UPDATE idempotency_operations SET expires_at=clock_timestamp()-interval '1 hour' WHERE actor_user_id=$1 AND idempotency_key=$2",[c.admin.userId,key]);
   const eventId=kind==='create_event'?one.body.event.id:c.eventId,beforeAudits=await eventAudits(eventId),beforeIntents=await actorIntents(c.admin,key),before=await state(c),two=await request(kind,c,c.admin,payload,key);
   assert.equal(two.status,one.status);assert.deepEqual(two.body,one.body);assert.deepEqual(await eventAudits(eventId),beforeAudits);assert.deepEqual(await actorIntents(c.admin,key),beforeIntents);await assertUnchanged(c,before);
-  const changed=kind==='create_station'||kind==='update_station'?{...payload,label:'Outra identificação'}:{...payload,name:'Outra identificação'};problem(await request(kind,c,c.admin,changed,key),409,'IDEMPOTENCY_KEY_REUSED');
+  const changed=kind==='create_experience'?{templateId:alternativeTemplateId}:
+    kind==='create_station'||kind==='update_station'?{...payload,label:'Outra identificação'}:{...payload,name:'Outra identificação'};problem(await request(kind,c,c.admin,changed,key),409,'IDEMPOTENCY_KEY_REUSED');
 });
 test('E08.13 PostgreSQL Admins diferentes não compartilham chave e mesma chave não troca de recurso',async()=>{
   const c=await context(),other=await context(),actor=await admin(),key=randomUUID();assert.equal((await request('update_event',c,c.admin,{name:'Nome A'},key)).status,200);assert.equal((await request('update_event',c,actor,{name:'Nome B'},key)).status,200);
@@ -223,7 +309,8 @@ test('E08.13 PostgreSQL Admins diferentes não compartilham chave e mesma chave 
 for(const kind of ['create_experience','update_event','update_experience','update_station']as const)for(const first of ['configuration','admission']as const)test(`E08.13 PostgreSQL ${kind} concorre com primeiro ingresso; vence ${first}`,async()=>{
   const c=await context(),entrant=await readyEntrant();
   if(first==='configuration'){const [one,two]=await ordered(()=>request(kind,c),()=>admit(c,entrant));assert.equal(one.status,kind==='create_experience'?201:200);assert.equal(two.kind,'created');}
-  else{const [one,two]=await ordered(()=>admit(c,entrant),()=>request(kind,c));assert.equal(one.kind,'created');problem(two,409,'EVENT_CONFIGURATION_LOCKED');}
+  else{const [one,two]=await ordered(()=>admit(c,entrant),()=>request(kind,c));assert.equal(one.kind,'created');
+    if(kind==='update_station')assert.equal(two.status,200);else problem(two,409,'EVENT_CONFIGURATION_LOCKED');}
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM participations WHERE event_id=$1',[c.eventId])).rows[0].n,1);
 });
 for(const first of ['station','admission']as const)test(`E08.13 PostgreSQL adição de estação versus ingresso preserva estrutura, vence ${first}`,async()=>{

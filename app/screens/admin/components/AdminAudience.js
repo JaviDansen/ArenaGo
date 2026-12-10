@@ -9,10 +9,12 @@ const previewDimensions = [['age', 'Faixa etária'], ['gender', 'Gênero']];
 const fullDimensions = [...previewDimensions, ['education', 'Escolaridade'], ['games', 'Jogos contemplados pelo questionário'],
   ['marketKnowledge', 'Conhecimento do mercado de jogos'], ['marketInterest', 'Interesse no mercado de jogos']];
 
-export default function AdminAudience({ audience, games = true, complete = false, children }) {
+export default function AdminAudience({ audience, games = true, complete = false, headerAction, children }) {
   const dimensions = complete ? fullDimensions : [...previewDimensions, ...(games ? [['games', 'Jogos selecionados']] : [])];
   return <View style={hs.panel}>
-    <HistoryHeading icon="users">Perfil do público</HistoryHeading>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+      <HistoryHeading icon="users">Perfil do público</HistoryHeading>{headerAction}
+    </View>
     {dimensions.map(([key, title]) =>
       <View key={key} style={{ marginTop: 10, gap: 5 }}>
         <Text style={hs.title}>{title}</Text>

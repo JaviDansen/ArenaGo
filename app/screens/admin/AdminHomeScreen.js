@@ -21,14 +21,13 @@ export default function AdminHomeScreen({ navigation }) {
       </View>
       <AdminIcon name="chevron" color={c.muted} size={18} />
     </Pressable>
-    <View style={[s.card, styles.notice]}><AdminIcon name="info" color={c.muted} />
-      <View style={s.grow}><Text style={[s.title, { fontSize: 17 }]}>Acesso restrito</Text>
-        <Text style={s.body}>Somente administradores autorizados podem alterar eventos, permissões e dados operacionais.</Text></View>
+    <View style={styles.notice}><AdminIcon name="info" color={c.muted} size={16} />
+      <Text style={[s.body, s.grow]}>Acesso exclusivo a administradores autorizados.</Text>
     </View>
   </AdminLiveScreen>;
 }
 const styles = StyleSheet.create({
   firstCard: { marginTop: 0 },
   mainLink: { minHeight: 64, paddingBottom: 14 }, pressed: { opacity: 0.75 },
-  notice: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderColor: '#795395' },
+  notice: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 12 },
 });

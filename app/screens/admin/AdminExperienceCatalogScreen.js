@@ -15,7 +15,7 @@ import AdminConfirmDialog from './components/AdminConfirmDialog';
 import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
 
 const emptyPage = { items: [], counts: null, nextCursor: null, status: 'loading', error: null };
-const emptyDraft = { name: '', description: '', iconKey: '' };
+const emptyDraft = { name: '', description: '', iconKey: '', defaultStations: [] };
 const titles = { list: 'Catálogo de experiências', detail: 'Detalhes do modelo', create: 'Novo modelo', edit: 'Editar modelo' };
 const confirmations = {
   archive: { title: 'Arquivar modelo?', label: 'Arquivar modelo',
@@ -157,7 +157,8 @@ function Catalog({ owner, auth, navigation }) {
     detailRequest.current++;
     setFeedback(null);
     setErrors({});
-    setDraft(template ? { name: template.name, description: template.description ?? '', iconKey: template.iconKey } : emptyDraft);
+    setDraft(template ? { name: template.name, description: template.description ?? '', iconKey: template.iconKey,
+      defaultStations: template.defaultStations ?? [] } : emptyDraft);
     setMode(template ? 'edit' : 'create');
   }
 
@@ -237,8 +238,9 @@ function Catalog({ owner, auth, navigation }) {
 
   const form = mode === 'create' || mode === 'edit';
   const working = busy || pending;
-  const refresh = mode === 'list' && !denied
-    ? <RefreshControl refreshing={page.status === 'refreshing'} onRefresh={() => void loadPage('refreshing')} tintColor={c.accent} /> : undefined;
+  const refresh = <RefreshControl refreshing={page.status === 'refreshing'}
+    enabled={mode === 'list' && !denied && !working && !pageBusy.current}
+    onRefresh={() => { if (mode === 'list' && !denied && !working && !pageBusy.current) void loadPage('refreshing'); }} tintColor={c.accent} />;
 
   return <AdminLiveScreen key={mode} title={titles[mode]} subtitle={mode === 'list' ? 'Gerencie modelos de experiências do ArenaGO.' : undefined}
     onBack={back} backDisabled={busy && !denied} bottomSafeArea refreshControl={refresh} hideAdminBadge>
@@ -261,8 +263,6 @@ function Catalog({ owner, auth, navigation }) {
                 selected={status === value} variant="secondary" onPress={() => applyFilters({ ...filters.current, status: value })} />
             </View>)}
           </View>
-          <AdminButton label="Atualizar catálogo" variant="ghost" disabled={['loading', 'more', 'refreshing'].includes(page.status)}
-            onPress={() => void loadPage('refreshing')} />
         </View>
         {['loading', 'refreshing'].includes(page.status) && <AdminNotice message={page.status === 'loading' ? 'Carregando modelos…' : 'Atualizando catálogo…'} />}
         {page.error && <AdminNotice tone="error" message={page.error} />}
@@ -274,6 +274,7 @@ function Catalog({ owner, auth, navigation }) {
           <View style={s.grow}><Text style={s.title}>{model.name}</Text>
             {Boolean(model.description) && <Text style={s.body} numberOfLines={2}>{model.description}</Text>}
             <Text style={s.body}>{model.linkedEventCount} {model.linkedEventCount === 1 ? 'evento vinculado' : 'eventos vinculados'}</Text>
+            <Text style={s.body}>Estações padrão: {model.defaultStations?.length ?? 0}</Text>
           </View>
           <AdminIcon name="chevron" size={18} />
         </Pressable>)}
@@ -293,6 +294,8 @@ function Catalog({ owner, auth, navigation }) {
           <Text style={s.body}>{item.description || 'Sem descrição.'}</Text>
           <Text style={styles.label}>Situação: {item.archivedAt ? 'Arquivado' : 'Ativo'}</Text>
           <Text style={s.body}>Eventos vinculados: {item.linkedEventCount}</Text>
+          <Text style={s.body}>Estações padrão: {item.defaultStations?.length ?? 0}</Text>
+          {item.defaultStations?.map(label => <Text key={label} style={s.body}>{label}</Text>)}
           <Text style={s.body}>Criação: {formatAdminDate(item.createdAt)}</Text>
           <Text style={s.body}>Última atualização: {formatAdminDate(item.updatedAt)}</Text>
           {item.archivedAt && <Text style={s.body}>Arquivamento: {formatAdminDate(item.archivedAt)}</Text>}
@@ -317,6 +320,20 @@ function Catalog({ owner, auth, navigation }) {
             disabled={working} onPress={() => setDraft(value => ({ ...value, iconKey: key }))} />
         </View>)}</View>
         {errors.iconKey && <AdminNotice tone="error" message={errors.iconKey} />}
+        <Text accessibilityRole="header" style={styles.label}>Estações padrão</Text>
+        {draft.defaultStations.map((label, index) => <View key={index}>
+          <TextInput accessibilityLabel={`Nome da estação padrão ${index + 1}`} value={label}
+            editable={!working} style={styles.input} onChangeText={name => setDraft(value => ({
+              ...value, defaultStations: value.defaultStations.map((current, position) => position === index ? name : current),
+            }))} />
+          <AdminButton label="Remover estação padrão" accessibilityLabel={`Remover estação padrão ${index + 1}`}
+            compact variant="ghost" disabled={working} onPress={() => setDraft(value => ({
+              ...value, defaultStations: value.defaultStations.filter((_, position) => position !== index),
+            }))} />
+        </View>)}
+        <AdminButton label="Adicionar estação padrão" variant="secondary" disabled={working || draft.defaultStations.length >= 100}
+          onPress={() => setDraft(value => ({ ...value, defaultStations: [...value.defaultStations, ''] }))} />
+        {errors.defaultStations && <AdminNotice tone="error" message={errors.defaultStations} />}
         <AdminButton label={mode === 'create' ? 'Cadastrar modelo' : 'Salvar alterações'} disabled={pending} loading={busy && !pending} onPress={save} />
       </View>}
       {dialog && <AdminConfirmDialog visible title={confirmations[dialog].title} message={confirmations[dialog].message}

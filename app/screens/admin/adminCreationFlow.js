@@ -11,6 +11,7 @@ const initialForm = () => ({ name: '', accessCode: '', iconKey: null, location: 
 const endedPhase = phase => phase === 'closing' || phase === 'closed';
 const uncertainMessage = 'Resultado não confirmado. Consulte os dados ou repita explicitamente a mesma solicitação.';
 function structureRecoveryMessage({ kind, value, templateId }) {
+  if (kind === 'removeStation') return 'A remoção da estação ficou sem confirmação. Confira a estrutura antes de repetir a mesma solicitação.';
   if (kind === 'addExperience' && !templateId) return 'Confira a estrutura: a tentativa anterior pode ter sido salva. Após encerrar a tentativa, selecione uma experiência do catálogo.';
   const resource = kind === 'addExperience' ? `experiência “${value}”` : `estação “${value}”`;
   return `O cadastro da ${resource} ficou sem confirmação. Confira os dados salvos antes de repetir a solicitação.`;
@@ -21,6 +22,8 @@ function writeMessage(error, operation) {
     ACCESS_CODE_ALREADY_USED: 'Este código já foi reservado. Escolha outro código na primeira etapa.',
     EVENT_CONFIGURATION_LOCKED: 'O evento já tem participação registrada e sua estrutura está protegida.',
     EVENT_OPERATION_ENDED: 'O evento já encerrou a janela de configuração.',
+    STATION_REMOVAL_BLOCKED: 'A estação não pode ser removida no estado atual do evento.',
+    STATION_LABEL_ALREADY_USED: 'Já existe uma estação com essa identificação nesta experiência.',
     IDEMPOTENCY_KEY_REUSED: 'Conflito de intenção. Consulte os registros antes de iniciar outra ação.',
   };
   if (messages[error?.code]) return messages[error.code];
@@ -36,12 +39,12 @@ function writeMessage(error, operation) {
 export function createEventSetup({ client, eventId = null, isCurrent, newKey, now = Date.now, structureIntents: sessionIntents, staffSession: staff }) {
   const structureIntents = sessionIntents ?? new Map();
   const pendingCreates = id => structureIntentsFor(structureIntents, id)
-    .filter(record => record.kind === 'addExperience' || record.kind === 'addStation');
+    .filter(record => ['addExperience', 'addStation', 'removeStation', 'renameStation'].includes(record.kind));
   const recovered = pendingCreates(eventId)[0];
   let state = { step: eventId ? 3 : 1, stepVersion: 0, eventId, form: initialForm(), edited: false, event: null, ended: false,
     items: [], readiness: null, grants: [], attempts: [], feedback: [], staffError: null, busy: false, loading: Boolean(eventId), blocked: false,
     readError: null, message: recovered ? structureRecoveryMessage(recovered) : null, uncertain: Boolean(recovered),
-    experience: '', station: '', parent: null, email: '' };
+    experience: '', station: '', parent: null, stationTarget: null, email: '' };
   let active = false, generation = 0, intent = recovered ? structureAction(recovered) : null, lifecycle = 0;
   let reviewed = new Map();
   const listeners = new Set();
@@ -60,7 +63,7 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
     intent = null;
     generation++;
     update({ blocked: true, busy: false, loading: false, uncertain: false, event: null, readiness: null,
-      items: [], grants: [], form: initialForm(), email: '', experience: '', station: '', parent: null, message, attempts: [], feedback: [], staffError: null });
+      items: [], grants: [], form: initialForm(), email: '', experience: '', station: '', parent: null, stationTarget: null, message, attempts: [], feedback: [], staffError: null });
   }
   async function refresh() {
     if (!current() || !state.eventId || state.busy || state.blocked) return;
@@ -92,8 +95,10 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
       if (record.result && matchesStructureIntent(items, record)) forgetStructureIntent(structureIntents, record);
     }
     if (intent?.structure && structureIntents.get(intent.structure.id) !== intent.structure) {
+      const mutation = intent.structure.kind === 'removeStation' || intent.structure.kind === 'renameStation';
+      const completed = mutation && intent.structure.result ? intent.confirmed(intent.structure.result) : {};
       intent = null;
-      update({ uncertain: false, message: null });
+      update({ message: null, ...completed, uncertain: false });
     }
     update({ event, items, readiness, loading: false,
       ended: state.ended || endedPhase(event.effectivePhase) || endedPhase(readiness.effectivePhase) });
@@ -151,7 +156,8 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
         ? (action.structure ? [error?.code === 'EVENT_OPERATION_ENDED' ? writeMessage(error, action.kind) : '',
           structureRecoveryMessage(action.structure)].filter(Boolean).join(' ') : uncertainMessage)
         : writeMessage(error, action.kind) });
-      if (action.structure && (unknown || (action.structure.templateId && eventTemplateProblem(error)))) await refresh();
+      if (action.structure && (unknown || action.structure.kind === 'removeStation' ||
+        (action.structure.templateId && eventTemplateProblem(error)))) await refresh();
     }
   }
   function write(kind, send, confirmed, details) {
@@ -166,7 +172,8 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
       confirmed: () => isExperience ? {
         ...(structure.templateId ? {} : { experience: '' }), message: 'Experiência salva.',
       } :
-        { station: '', parent: null, message: 'Estação salva.' } };
+        structure.kind === 'removeStation' ? { message: 'Estação removida.' } :
+        { station: '', parent: null, stationTarget: null, message: 'Estação salva.' } };
   }
   function writeStructure(record) {
     record.id = structureIntentId(record);
@@ -199,6 +206,16 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
       if (kind === 'experience') return;
       if (kind === 'station' && state.step === 3 && state.items.some(item => item.id === state.parent)) {
         const label = configurationName(state.station, 120);
+        if (state.stationTarget) {
+          const { id: stationId, label: original } = state.stationTarget;
+          const row = state.items.find(item => item.id === state.parent)?.stations.find(item => item.id === stationId);
+          if (row?.label !== original) {
+            update({ message: 'A identificação mudou. Reabra a edição para conferir o valor atual.' });
+            return;
+          }
+          if (structureIntentsFor(structureIntents, id).some(record => record.stationId === stationId)) return refresh();
+          return writeStructure({ kind: 'renameStation', eventId: id, experienceId: state.parent, stationId, value: label });
+        }
         return writeStructure({ kind: 'addStation', eventId: id, experienceId: state.parent, value: label });
       }
       if (state.step === 4 && (kind === 'grant' || kind === 'revoke')) {
@@ -217,6 +234,14 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
     if (done && kind === 'grant' && state.email === draft && draft.trim().toLowerCase() === target && current() && epoch === lifecycle) update({ email: '' });
   }
   return {
+    removeStation(experienceId, stationId, original, version) {
+      if (!editable() || state.loading || state.readError || state.ended || state.step !== 3 ||
+          state.stepVersion !== version || !state.event) return;
+      const station = state.items.find(item => item.id === experienceId)?.stations.find(row => row.id === stationId);
+      if (!station?.canRemove || station.label !== original) return refresh();
+      if (structureIntentsFor(structureIntents, state.eventId).some(record => record.stationId === stationId)) return refresh();
+      return writeStructure({ kind: 'removeStation', eventId: state.eventId, experienceId, stationId, value: stationId });
+    },
     addTemplate(template) {
       if (!editable() || state.loading || state.readError || state.ended || state.step !== 3 || !state.event) return;
       try {
@@ -276,7 +301,7 @@ export function createEventSetup({ client, eventId = null, isCurrent, newKey, no
       if (!current() || state.blocked || state.ended || state.busy || state.loading || state.readError ||
           !state.uncertain || record !== intent?.structure || !canReview(record) || !forgetStructureIntent(structureIntents, record)) return;
       clearIntent();
-      update({ uncertain: false, ...(record.templateId ? {} : { experience: '', station: '', parent: null }),
+      update({ uncertain: false, ...(record.templateId ? {} : { experience: '', station: '', parent: null, stationTarget: null }),
         message: 'A confirmação pendente foi descartada. O cadastro anterior ainda pode ter sido salvo. Confira a estrutura antes de cadastrar novamente.' });
     },
   };

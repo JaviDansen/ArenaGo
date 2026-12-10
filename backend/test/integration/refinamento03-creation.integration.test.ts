@@ -8,6 +8,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import * as schema from '../../src/database/schema';
 import { AdminConfigurationService, type ConfigurationInput } from '../../src/events/admin-configuration.service';
 import { AdminConfigurationQueryService } from '../../src/events/admin-configuration-query.service';
+import { AdminExperienceTemplatesService } from '../../src/events/admin-experience-templates.service';
 import { assertAdminRoleManagementTestDatabaseUrls } from './admin-role-management-db-guard';
 import { startAdminGeneralBiAfterPreflight } from './admin-general-bi-db-guard';
 
@@ -53,6 +54,8 @@ async function prepareTemporarySession(client: PoolClient) {
       ['stations', 'experience_id', 'experiences'], ['audit_logs', 'actor_user_id', 'users'],
       ['audit_logs', 'event_id', 'events'], ['idempotency_operations', 'actor_user_id', 'users'],
     ]) await client.query(`ALTER TABLE pg_temp.${table} ADD FOREIGN KEY (${column}) REFERENCES pg_temp.${parent}(id)`);
+    await client.query(`ALTER TABLE pg_temp.service_sessions ADD FOREIGN KEY (station_id,experience_id)
+      REFERENCES pg_temp.stations(id,experience_id)`);
     // Test-only faults, installed before the read-only session guard. No public DDL or triggers.
     await client.query(`ALTER TABLE pg_temp.audit_logs ADD CONSTRAINT ref03_fail_audit CHECK (reason IS DISTINCT FROM 'REF03_FAIL_AUDIT')`);
     await client.query(`ALTER TABLE pg_temp.idempotency_operations ADD CONSTRAINT ref03_fail_complete
@@ -135,6 +138,67 @@ test('REF03 T03 PostgreSQL: serviços reais, metadata, catálogo e rollback em s
         }
         return state;
       }
+
+      await t.test('R1.2 catálogo copia estações independentes, preserva legado e reverte falha após copiar', async () => {
+        const catalog = new AdminExperienceTemplatesService(database);
+        const intent = () => ({ ...actor, idempotencyKey: randomUUID(), expiresAt: new Date('2099-01-01T00:00:00Z') });
+        const modelInput = { ...intent(), action: 'create' as const,
+          body: { name: 'REF03 Estações padrão', iconKey: 'gamepad' as const, defaultStations: ['Mesa 1','Mesa 2'] } };
+        const { body: { template } } = await catalog.mutate(modelInput);
+        assert.deepEqual((await catalog.mutate(modelInput)).body.template, template);
+        assert.deepEqual((await catalog.detail(actor, template.id)).template.defaultStations, ['Mesa 1','Mesa 2']);
+        const first = await createEvent(), second = await createEvent(), key = randomUUID();
+        const linked = (await createExperience(first.id,template.id,key)).body.experience!;
+        assert.equal((await createExperience(first.id,template.id,key)).kind,'replay');
+        const original = (await reads.experiences(actor,first.id)).items[0].stations;
+        assert.deepEqual(original.map(s => s.label).sort(),['Mesa 1','Mesa 2']);
+        const edited = await catalog.mutate({ ...intent(), action:'edit', id:template.id,
+          body:{ defaultStations:['Mesa nova','Mesa 2'] } });
+        assert.deepEqual(edited.body.template.defaultStations,['Mesa nova','Mesa 2']);
+        const beforeFailure = await temporaryState();
+        await assert.rejects(writes.mutate(input('create_experience',{templateId:template.id,reason:'REF03_FAIL_AUDIT'},second.id)),
+          (error: unknown) => {
+            for (let cause = error; cause && typeof cause === 'object'; cause = Reflect.get(cause,'cause')) {
+              if (Reflect.get(cause,'constraint') === 'ref03_fail_audit') return true;
+            }
+            return false;
+          });
+        assert.deepEqual(await temporaryState(),beforeFailure);
+        await createExperience(second.id,template.id);
+        const secondStations = (await reads.experiences(actor,second.id)).items[0].stations;
+        assert.deepEqual(secondStations.map(s => s.label).sort(),['Mesa 2','Mesa nova']);
+        assert.ok(secondStations.every(s => !original.some(previous => previous.id === s.id)));
+        await writes.mutate({ ...input('remove_station',{},first.id,linked.id), stationId:original[0].id });
+        assert.deepEqual((await reads.experiences(actor,first.id)).items[0].stations,[original[1]]);
+        assert.deepEqual((await reads.experiences(actor,second.id)).items[0].stations,secondStations);
+        assert.deepEqual((await catalog.detail(actor,template.id)).template.defaultStations,['Mesa nova','Mesa 2']);
+        await catalog.mutate({ ...intent(), action:'edit', id:template.id, body:{ defaultStations:[] } });
+        const archived = await catalog.mutate({ ...intent(), action:'archive', id:template.id, body:{} });
+        assert.deepEqual(archived.body.template.defaultStations,[]);
+        assert.deepEqual((await reads.experiences(actor,second.id)).items[0].stations,secondStations);
+        const legacy = await createTemplate('REF03 Modelo sem configuração','vr');
+        assert.deepEqual((await catalog.detail(actor,legacy)).template.defaultStations,[]);
+        await createExperience(first.id,legacy);
+        assert.deepEqual((await reads.experiences(actor,first.id)).items.find(item => item.templateId===legacy)?.stations,[]);
+      });
+
+      await t.test('R1.2 dependência de atendimento bloqueia remoção mesmo sem linhas de participação', async () => {
+        const event = await createEvent();
+        const template = await createTemplate('REF03 Dependência histórica','gamepad');
+        const experience = (await createExperience(event.id,template)).body.experience!;
+        const station = await createStation(event.id,experience.id,'Estação protegida');
+        // Isolate the station FK predicate in the temp schema without fabricating evidence of ingress.
+        const sessionId = randomUUID();
+        await client.query(`INSERT INTO pg_temp.service_sessions
+          (id,queue_entry_id,experience_id,station_id,called_at,status,resolved_at)
+          VALUES($1,$2,$3,$4,$5,'completed',$5)`, [sessionId,randomUUID(),experience.id,station.id,at]);
+        assert.equal((await reads.experiences(actor,event.id)).items[0].stations[0].canRemove,false);
+        const before = await temporaryState();
+        await assert.rejects(writes.mutate({ ...input('remove_station',{},event.id,experience.id),stationId:station.id }),
+          { kind:'station_removal_blocked' });
+        assert.deepEqual(await temporaryState(),before);
+        assert.equal((await client.query('SELECT station_id FROM pg_temp.service_sessions WHERE id=$1',[sessionId])).rows[0].station_id,station.id);
+      });
 
       await t.test('identidade: serviço persiste ícone e localização normalizada e leitura administrativa confirma', async () => {
         const event = await createEvent({ iconKey: 'music', location: '  Arena A  ' });

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { check, index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 export const experienceTemplateIcons = [
   "music", "gamepad", "fighting", "computer", "vr", "racing",
@@ -20,6 +20,7 @@ export const experienceTemplates = pgTable("experience_templates", {
   name: varchar("name", { length: 160 }).notNull(),
   description: varchar("description", { length: 200 }),
   iconKey: text("icon_key", { enum: experienceTemplateIcons }).notNull(),
+  defaultStations: jsonb("default_stations").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -28,6 +29,10 @@ export const experienceTemplates = pgTable("experience_templates", {
     ${table.name} COLLATE pg_catalog."C" = btrim(${table.name}, ${trimCharacters}) AND
     ${table.name} COLLATE pg_catalog."C" !~ '[[:cntrl:]]'`),
   check("ck_experience_templates_icon", sql`${table.iconKey} IN (${sql.raw(experienceTemplateIcons.map(key => "'" + key + "'").join(", "))})`),
+  check("ck_experience_templates_default_stations", sql`CASE WHEN jsonb_typeof(${table.defaultStations}) = 'array'
+    THEN jsonb_array_length(${table.defaultStations}) <= 100
+      AND NOT jsonb_path_exists(${table.defaultStations}, '$[*] ? (@.type() != "string")')
+    ELSE false END`),
   uniqueIndex(experienceTemplateNameIndex).on(experienceTemplateNameKey(table.name)),
   index("ix_experience_templates_created").on(table.createdAt, table.id),
 ]);

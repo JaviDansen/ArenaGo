@@ -99,6 +99,36 @@ function fixture(items = [], selected = eventId) {
   return { db, client, reads, writes, intents, open };
 }
 
+test('R1.2 remoção incerta aguarda replay e reconcilia o recibo da mesma estação', async () => {
+  const row = { ...station(), canRemove:true };
+  const h = fixture([group([row])]), page = h.open();
+  h.db.phase = 'scheduled';
+  h.db.write = () => {
+    if (h.writes.length === 1) {
+      h.db.items = [group()];
+      throw { status:504 };
+    }
+    return { station:row };
+  };
+  try {
+    await page.ready();
+    await page.flow.save({ ...change('removeStation'), original:row.label });
+    assert.equal(h.writes.length,1);
+    assert.equal(page.flow.snapshot().data.items[0].stations.length,0);
+    const pending = page.flow.snapshot().pending[0];
+    assert.ok(pending);
+    assert.equal(pending.result,undefined);
+    assert.equal(page.flow.canReview(pending),true);
+    await page.flow.retry(pending);
+    assert.deepEqual(h.writes[0],{
+      method:'post', url:stationPath+'/remove', body:{}, key:h.writes[1].key,
+    });
+    assert.deepEqual(h.writes[1],h.writes[0]);
+    assert.equal(page.flow.snapshot().pending.length,0);
+    assert.equal(page.flow.snapshot().data.items[0].id,groupId);
+  } finally { page.dispose(); }
+});
+
 test('leitura confirma evento, grupos vazios, vínculos, disponibilidade e chamada pendente', async () => {
   const h = fixture(), page = h.open();
   h.db.eligibleStaff = false;

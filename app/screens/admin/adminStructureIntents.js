@@ -1,4 +1,4 @@
-import { addEventExperienceFromTemplate, addEventStation, renameExperience, renameStation,
+import { addEventExperienceFromTemplate, addEventStation, removeEventStation, renameExperience, renameStation,
   setStationAvailability } from '../../services/adminEventSetupService';
 
 export const reviewStructureLabel = 'Revisar operações pendentes de experiências e estações';
@@ -23,6 +23,7 @@ async function send(client, { eventId, kind, experienceId, stationId, value, tem
   switch (kind) {
     case 'addExperience': return addEventExperienceFromTemplate(client, eventId, templateId, key);
     case 'addStation': return addEventStation(client, eventId, experienceId, value, key);
+    case 'removeStation': return removeEventStation(client, eventId, experienceId, stationId, key);
     case 'renameExperience': return renameExperience(client, eventId, experienceId, value, key);
     case 'renameStation': return renameStation(client, eventId, experienceId, stationId, value, key);
     case 'availability': return setStationAvailability(client, eventId, stationId, value);
@@ -67,6 +68,7 @@ export function matchesStructureIntent(items, record) {
     case 'addExperience': return items.some(item => item.id === record.result?.id &&
       (record.templateId ? item.templateId === record.templateId : item.name === record.value));
     case 'addStation': return Boolean(group?.stations.some(item => item.id === record.result?.id && item.label === record.value));
+    case 'removeStation': return Boolean(record.result && group && !station);
     case 'renameExperience': return group?.name === record.value;
     case 'renameStation': return station?.label === record.value;
     default: return false;

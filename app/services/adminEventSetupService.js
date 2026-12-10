@@ -25,6 +25,7 @@ function stationOf(value, experienceId) {
   adminIdentifier(value?.id);
   confirm(value.experienceId === experienceId && typeof value.label === 'string' && value.label.trim() &&
     ['available', 'unavailable'].includes(value.availability));
+  confirm(value.canRemove === undefined || typeof value.canRemove === 'boolean');
   return value;
 }
 
@@ -60,6 +61,14 @@ export async function addEventStation(client, eventId, experienceId, label, key)
   const result = await client.post(path, { label }, mutationOptions(key));
   const station = stationOf(result?.station, experienceId);
   confirm(station.label === label);
+  return station;
+}
+
+export async function removeEventStation(client, eventId, experienceId, stationId, key) {
+  const path = `${adminEventPath(eventId)}/experiences/${adminIdentifier(experienceId)}/stations/${adminIdentifier(stationId)}/remove`;
+  const result = await client.post(path, {}, { ...mutationOptions(key), expectedStatus: 200 });
+  const station = stationOf(result?.station, experienceId);
+  confirm(station.id === stationId);
   return station;
 }
 

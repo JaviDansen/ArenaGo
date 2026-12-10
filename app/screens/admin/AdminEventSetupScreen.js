@@ -49,7 +49,7 @@ export default function AdminEventSetupScreen({ navigation, route }) {
     return () => { mountedFlow.current = null; dispose(); remove(); };
   }, [flow, navigation]);
 
-  const localSetup = Boolean(state.experience || state.station || state.email);
+  const localSetup = Boolean(state.experience || state.station || state.stationTarget || state.email);
   const picking = catalog?.flow === flow && catalog.stepVersion === state.stepVersion && !state.blocked && !state.ended;
   const dirty = !state.blocked && (state.edited || localSetup || state.uncertain);
   const locked = state.busy || state.uncertain;
@@ -86,7 +86,7 @@ export default function AdminEventSetupScreen({ navigation, route }) {
     if (!localSetup) { action(); return; }
     ask('Descartar campos não enviados?', 'Os dados já salvos permanecem no evento.', 'Descartar e continuar', () => {
       if (flow.snapshot().stepVersion !== state.stepVersion) return;
-      flow.editSetup({ experience: '', station: '', parent: null, email: '' });
+      flow.editSetup({ experience: '', station: '', parent: null, stationTarget: null, email: '' });
       action();
     });
   }
@@ -141,6 +141,9 @@ export default function AdminEventSetupScreen({ navigation, route }) {
         {state.step === 2 && <DatesStep state={state} flow={flow} locked={locked} />}
         {state.step === 3 && <EventStructureStep state={state} flow={flow}
           locked={state.busy || (state.uncertain && !structurePending)}
+          confirmRemoveStation={!locked && !picking ? (item, station) => ask('Remover estação?',
+            `Remover “${station.label}” da experiência? A prontidão do evento pode mudar.`, 'Confirmar remoção',
+            () => flow.removeStation(item.id, station.id, station.label, state.stepVersion)) : undefined}
           openCatalog={() => { if (canConfirm()) setCatalog({ flow, stepVersion: state.stepVersion }); }}
           catalog={picking ? <AdminEventTemplatePicker client={client} items={state.items} disabled={locked}
             onDenied={flow.denyCatalog} onCancel={() => setCatalog(null)} onSelect={template => {

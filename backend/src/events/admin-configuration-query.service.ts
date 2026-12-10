@@ -7,7 +7,8 @@ import { DRIZZLE_DATABASE } from "../database/database.module";
 import type { DatabaseTransactionExecutor } from "../database/database-executor";
 import type * as schema from "../database/schema";
 import { configurationEventViewSchema,parseConfigurationExperienceRow,configurationOperationViewSchema,configurationStationViewSchema,configurationStaffMember,encodeConfigurationCursor,type ConfigurationPage } from "./admin-configuration.dto";
-import { configurationEventView,configurationProjection,experienceSelection,readinessView,stationSelection,type ConfigurationRow } from "./admin-configuration.projection";
+import { configurationEventView,configurationProjection,experienceSelection,readinessView,stationProjection,type ConfigurationRow } from "./admin-configuration.projection";
+import { stationCanBeRemoved } from "./admin-station-removal";
 import { failConfiguration } from "./admin-configuration.problem";
 import { eventBiQuery, eventBiSchema } from './admin-bi';
 import { closedEventIdentificationQuery, closedEventsPageQuery, encodeHistoryCursor, historyCard, historySummary, type HistoryPage } from './admin-event-history';
@@ -99,7 +100,11 @@ export class AdminConfigurationQueryService {
   experiences(actor:ConfigurationActor,eventId:string){return this.snapshot(actor,async tx=>{
     if(!(await tx.execute(sql`SELECT id FROM events WHERE id=${eventId}::uuid`)).rows.length)failConfiguration('resource_not_found');
     const experiences=(await tx.execute(sql`${experienceSelection} WHERE event_id=${eventId}::uuid ORDER BY id`)).rows.map(parseConfigurationExperienceRow);
-    const stations=(await tx.execute(sql`${stationSelection} JOIN experiences x ON x.id=s.experience_id WHERE x.event_id=${eventId}::uuid ORDER BY s.id`)).rows.map(r=>configurationStationViewSchema.parse(r));
+    const stations=(await tx.execute(sql`${stationProjection(stationCanBeRemoved(sql`statement_timestamp()`,sql`s.id`,sql`s.experience_id`))}
+      JOIN experiences x ON x.id=s.experience_id JOIN events e ON e.id=x.event_id
+      WHERE x.event_id=${eventId}::uuid ORDER BY s.id`)).rows.map(({canRemove,...row})=>({
+        ...configurationStationViewSchema.parse(row),canRemove:canRemove===true,
+      }));
     const grouped=new Map<string,typeof stations>();for(const s of stations){const group=grouped.get(s.experienceId)??[];group.push(s);grouped.set(s.experienceId,group);}
     return {eventId,items:experiences.map(x=>({...x,stations:grouped.get(x.id)??[]}))};
   });}

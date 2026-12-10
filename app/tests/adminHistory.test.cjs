@@ -165,6 +165,13 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
     for (const label of ['Texto privado', 'Dado privado', 'Exportar', 'Abrir BI completo', closedAt]) assert.ok(!visible(h, label), label);
     assert.ok(visible(h, 'Tempo médio da entrada até a última experiência concluída'));
     assert.ok(visible(h, 'Indicador A · 0 participações elegíveis'));
+    const metricLabels = ['Participações registradas', 'Participações únicas', 'Avaliações enviadas',
+      'Nota média', 'Atendimentos concluídos', 'Tempo médio'];
+    const metricNodes = h.nodes.filter(node => node.props.accessible &&
+      metricLabels.some(label => node.props.accessibilityLabel?.startsWith(label + ':') ||
+        (label === 'Tempo médio' && node.props.accessibilityLabel?.startsWith('Tempo médio da entrada'))));
+    assert.equal(metricNodes.length, 6);
+    assert.ok(metricNodes.at(-1).props.accessibilityLabel.includes('0 participações elegíveis'));
     assert.ok(!h.nodes.some(node => node.type === 'Pressable' &&
       ['Atualizar resumo', 'Atualizando resumo...'].includes(node.props.accessibilityLabel)));
     assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));

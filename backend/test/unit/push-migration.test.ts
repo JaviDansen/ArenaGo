@@ -6,14 +6,14 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { pushInstallations } from "../../src/database/schema";
+import { experienceTemplates, pushInstallations } from "../../src/database/schema";
 import { checkoutMigrations } from "../integration/admin-event-operations-db-guard";
 
 const localRequire = createRequire(__filename);
 const fixtures = [localRequire("../../scripts/prepare-staff-homologation.cjs"),
   localRequire("../../scripts/prepare-staff-a4-homologation.cjs")];
 const suffixTags = ["0010_admin_totp_enrollment", "0011_push_installations",
-  "0012_queue_recent_results_index", "0013_event_presentation"];
+  "0012_queue_recent_results_index", "0013_event_presentation", "0014_template_default_stations"];
 
 // Copies only migration text into an isolated temporary directory; never opens a DB.
 function migrationCopy(work: (folder: string) => void) {
@@ -23,7 +23,7 @@ function migrationCopy(work: (folder: string) => void) {
     const source = resolve(__dirname, "../../drizzle");
     const journal = readFileSync(join(source, "meta/_journal.json"), "utf8");
     writeFileSync(join(folder, "meta/_journal.json"), journal);
-    for (const snapshot of ["0011_snapshot.json", "0013_snapshot.json"]) {
+    for (const snapshot of ["0011_snapshot.json", "0013_snapshot.json", "0014_snapshot.json"]) {
       writeFileSync(join(folder, "meta", snapshot), readFileSync(join(source, "meta", snapshot)));
     }
     for (const entry of JSON.parse(journal).entries) {
@@ -42,6 +42,7 @@ for (const ending of ["\n", "\r\n"]) {
       }
       const physical = readMigrationFiles({ migrationsFolder: folder }).slice(0, 9);
       assert.deepEqual(checkoutMigrations(folder), physical);
+      assert.deepEqual(checkoutMigrations(folder, "current"), readMigrationFiles({ migrationsFolder: folder }));
       for (const fixture of fixtures) assert.deepEqual(fixture.expectedMigrations(folder),
         physical.map(m => ({ when: String(m.folderMillis), hash: m.hash })));
     });
@@ -73,9 +74,9 @@ test("REF03 guardas recusam migration desconhecida mesmo com journal contínuo e
   migrationCopy(folder => {
     const file = join(folder, "meta/_journal.json");
     const journal = JSON.parse(readFileSync(file, "utf8"));
-    journal.entries.push({ ...journal.entries[12], idx: 13, when: 1796385600004, tag: "0014_unknown" });
+    journal.entries.push({ ...journal.entries[13], idx: 14, when: 1796385600005, tag: "0015_unknown" });
     writeFileSync(file, JSON.stringify(journal));
-    writeFileSync(join(folder, "0014_unknown.sql"), "SELECT 1;");
+    writeFileSync(join(folder, "0015_unknown.sql"), "SELECT 1;");
     assert.throws(() => checkoutMigrations(folder), /Journal do checkout incompatível/);
     for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder), /Journal incompatível/);
   });
@@ -90,6 +91,24 @@ test("REF03 guardas recusam quebra do encadeamento do snapshot 0013", () => {
     assert.throws(() => checkoutMigrations(folder), /Journal do checkout incompatível/);
     for (const fixture of fixtures) assert.throws(() => fixture.expectedMigrations(folder), /Snapshots.*divergentes/);
   });
+});
+
+test("R1.2 migration 0014 só acrescenta a lista de estações padrão ao catálogo", () => {
+  const folder = resolve(__dirname, "../../drizzle");
+  const previous = JSON.parse(readFileSync(join(folder, "meta/0013_snapshot.json"), "utf8"));
+  const current = JSON.parse(readFileSync(join(folder, "meta/0014_snapshot.json"), "utf8"));
+  const key = "public.experience_templates";
+  assert.equal(current.prevId, previous.id);
+  assert.notEqual(current.id, previous.id);
+  const { default_stations, ...columns } = current.tables[key].columns;
+  const { ck_experience_templates_default_stations, ...checkConstraints } = current.tables[key].checkConstraints;
+  assert.deepEqual(default_stations, { name: "default_stations", type: "jsonb", primaryKey: false, notNull: true, default: "'[]'::jsonb" });
+  assert.ok(ck_experience_templates_default_stations);
+  assert.deepEqual({ ...current.tables, [key]: { ...current.tables[key], columns, checkConstraints } }, previous.tables);
+  const config = getTableConfig(experienceTemplates);
+  const column = config.columns.find(value => value.name === "default_stations");
+  assert.ok(column?.notNull && column.hasDefault);
+  assert.ok(config.checks.some(check => check.name === "ck_experience_templates_default_stations"));
 });
 
 test("P02-C migration 0011 tem journal contínuo, snapshot encadeado e nenhuma alteração histórica",()=>{

@@ -21,9 +21,18 @@ const actor = { userId: "abcdef00-0000-4000-8000-000000000002", sessionId: "abcd
 const at = "2026-12-02T15:00:00.123456Z";
 const root = "/api/v1/admin/experience-templates";
 const template = { id, name: "Dança  Arcade", description: null, iconKey: "music",
-  createdAt: at, updatedAt: at, archivedAt: null, linkedEventCount: 0 };
+  createdAt: at, updatedAt: at, archivedAt: null, linkedEventCount: 0, defaultStations: [] };
 const body = { name: template.name, iconKey: "music" };
 let catalog: typeof import("../../src/events/admin-experience-templates.service");
+
+test("R1.2 normaliza estações padrão e distingue omissão de remoção integral", () => {
+  assert.deepEqual(createTemplateBody.parse({ ...body, defaultStations: ["  Mesa 1 ", "Mesa 2"] }).defaultStations, ["Mesa 1", "Mesa 2"]);
+  assert.deepEqual(editTemplateBody.parse({ defaultStations: [] }), { defaultStations: [] });
+  assert.equal(createTemplateBody.parse(body).defaultStations, undefined);
+  for (const labels of [["Mesa", " Mesa "], [""], ["x".repeat(121)], Array.from({length: 101}, (_, i) => String(i))]) {
+    assert.equal(editTemplateBody.safeParse({ defaultStations: labels }).success, false);
+  }
+});
 
 test("ADMIN-08 textos contam pontos de código e conservam acentos e espaços internos", () => {
   assert.deepEqual(createTemplateBody.parse({ ...body, name: "\u00a0Dança  Arcade\u3000" }), body);

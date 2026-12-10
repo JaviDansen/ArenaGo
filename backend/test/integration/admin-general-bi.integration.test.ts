@@ -72,6 +72,8 @@ test('ADMIN-11 PostgreSQL: fase civil, volume, catálogo e perfil através de v�
         [7,b,randomUUID(),'2026-12-02T12:00Z','finished','voluntary','2026-12-02T11:00Z'],
       ] as const) await client.query(`INSERT INTO pg_temp.participations(id,event_id,user_id,arena_entered_at,status,finish_reason,finished_at)
         VALUES($1,$2,$3,$4,$5,$6,$7)`,[p[index],event,user,entry,status,finishReason,end]);
+      await client.query(`INSERT INTO pg_temp.participations(id,event_id,user_id,status)
+        VALUES($1,$2,$3,'waiting')`,[randomUUID(),a,first]);
       for (const [index,experience,status,end] of [
         [0,localA,'completed','2026-12-01T10:05Z'], [0,localA,'completed','2026-12-01T10:10Z'],
         [0,customA,'completed','2026-12-01T10:15Z'], [1,localB,'completed','2026-12-02T10:05Z'],
@@ -113,6 +115,10 @@ test('ADMIN-11 PostgreSQL: fase civil, volume, catálogo e perfil através de v�
         return [value.id,value];
       }));
       const stays = overviewEvents(data.events);
+      assert.deepEqual([a,b,empty].map(id => {
+        const row = stays.get(id)!;
+        return [row.totalParticipations,row.uniqueParticipants,row.arenaEntries];
+      }),[[4,3,2],[4,4,4],[0,0,0]]);
       assert.deepEqual(stays.get(a)?.durationA,{population:1,meanSeconds:900});
       assert.deepEqual(stays.get(a)?.durationB,{population:1,meanSeconds:1800});
       assert.deepEqual(stays.get(b)?.durationA,{population:1,meanSeconds:480});
@@ -129,7 +135,8 @@ test('ADMIN-11 PostgreSQL: fase civil, volume, catálogo e perfil através de v�
       assert.deepEqual(metrics.ranking.find(row=>row.id===customB)?.byEvent,[{eventId:b,completed:1}]);
 
       const [comparison] = await query<{events:Record<string,unknown>[]}>(generalBiMetrics([a,b,empty],false));
-      assert.ok(comparison.events.every(row=>!('durationA' in row) && !('durationB' in row)));
+      assert.ok(comparison.events.every(row=>!('durationA' in row) && !('durationB' in row) &&
+        !('totalParticipations' in row) && !('uniqueParticipants' in row)));
       const events = new Map(comparison.events.map(row=> {
         const value=generalBiEventMetrics.parse({...row,name:'Evento',timezone:'UTC',startDate:'2026-12-02'});
         return [value.id,value];

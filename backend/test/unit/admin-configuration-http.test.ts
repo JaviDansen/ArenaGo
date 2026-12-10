@@ -58,6 +58,7 @@ const routes: Route[] = [
   { name: "update experience", method: "patch", path: `/admin/events/${eventId}/experiences/${experienceId}`, body: { name: "Experiência" }, operation: "update_experience", response: { experience }, status: 200 },
   { name: "create station", method: "post", path: `/admin/events/${eventId}/experiences/${experienceId}/stations`, body: { label: "Estação" }, operation: "create_station", response: { station }, status: 201 },
   { name: "update station", method: "patch", path: `/admin/events/${eventId}/experiences/${experienceId}/stations/${stationId}`, body: { label: "Estação" }, operation: "update_station", response: { station }, status: 200 },
+  { name: "remove station", method: "post", path: `/admin/events/${eventId}/experiences/${experienceId}/stations/${stationId}/remove`, body: {}, operation: "remove_station", response: { station }, status: 200 },
   { name: "event BI", method: "get", path: `/admin/events/${eventId}/bi`, response: { eventId, aggregate: true }, status: 200 },
 ];
 function record(method: string, actor: Actor, input?: unknown) {
@@ -308,7 +309,8 @@ for (const route of routes) {
 for (const route of routes.filter(route => route.operation)) {
   test(`E08.13 HTTP ${route.name} exige corpo estrito e Idempotency-Key única`, async () => {
     reset(route);
-    for (const body of [undefined, null, {}, [], { ...route.body, userId }, { ...route.body, sessionId }, { ...route.body, expiresAt: at }, { ...route.body, id: id(99) }, { ...route.body, createdAt: at }]) {
+    for (const body of [undefined, null, ...(route.operation === 'remove_station' ? [{ label: 'Outra estação' }] : [{}]),
+      [], { ...route.body, userId }, { ...route.body, sessionId }, { ...route.body, expiresAt: at }, { ...route.body, id: id(99) }, { ...route.body, createdAt: at }]) {
       const invalid = request(route);
       if (body === null) invalid.type("json").send("null"); else invalid.send(body);
       problem(await invalid, 400, body === null ? "BAD_REQUEST" : "VALIDATION_ERROR");

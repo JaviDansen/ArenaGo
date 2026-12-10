@@ -66,7 +66,9 @@ const durations = {
   durationA: eventBiSchema.shape.durationA,
   durationB: eventBiSchema.shape.durationB,
 };
-export const generalBiOverviewEventMetrics = generalBiEventMetrics.extend(durations);
+export const generalBiOverviewEventMetrics = generalBiEventMetrics.extend({
+  ...durations, totalParticipations: count.optional(), uniqueParticipants: count.optional(),
+});
 
 export const generalBiOverviewMetrics = z.object({
   arenaEntries: count, completed: count, uniquePeople: count,

@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AdminIcon, liveColors as c } from './AdminLiveUI';
 
 export function HistoryBadge() {
@@ -10,6 +10,12 @@ export function HistoryHeading({ icon, children }) {
     <AdminIcon name={icon} size={22} />
     <Text accessibilityRole="header" style={historyStyles.title}>{children}</Text>
   </View>;
+}
+
+export function HistoryDetailLink({ label, onPress }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.detailLink}>
+    <Text style={styles.detailLinkText}>Ver mais</Text><AdminIcon name="chevron" size={17} />
+  </Pressable>;
 }
 
 export function HistoryMetric({ icon, label, value, detail, centered = false, accessibilityLabel, style }) {
@@ -40,4 +46,6 @@ const styles = StyleSheet.create({
   centeredText: { textAlign: 'center' },
   inlineText: { flex: 1 },
   value: { color: c.text, fontSize: 20, lineHeight: 25, fontWeight: '700' },
+  detailLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  detailLinkText: { color: c.accent, fontSize: 15, fontWeight: '700' },
 });

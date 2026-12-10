@@ -6,6 +6,8 @@ import { attemptStructureIntent, forgetStructureIntent, matchesStructureIntent, 
   structureIntentsFor } from './adminStructureIntents';
 
 const messages = {
+  STATION_REMOVAL_BLOCKED: 'A estação não pode ser removida no estado atual do evento.',
+  STATION_LABEL_ALREADY_USED: 'Já existe uma estação com essa identificação nesta experiência.',
   EVENT_CONFIGURATION_LOCKED: 'Já existe histórico de participação. Esta alteração da estrutura está bloqueada.',
   EVENT_OPERATION_ENDED: 'A operação do evento já terminou.',
   STATION_HAS_PENDING_CALL: 'Há uma chamada pendente. Aguarde sua resolução pela equipe Staff.',
@@ -138,14 +140,14 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
       const { group, station } = target(state.data.items, command);
       const { kind } = command;
       if ((kind !== 'addExperience' && !group) ||
-          (['renameStation', 'availability'].includes(kind) && !station)) {
+          (['removeStation', 'renameStation', 'availability'].includes(kind) && !station)) {
         await refresh('Recurso não encontrado ou indisponível.');
         return;
       }
       let value, templateId;
       try {
         if (command.original !== undefined && command.original !==
-            (kind === 'renameStation' ? station.label : kind === 'availability' ? station.availability : group.name)) {
+            (['renameStation', 'removeStation'].includes(kind) ? station.label : kind === 'availability' ? station.availability : group.name)) {
           update({ message: 'A identificação ou disponibilidade mudou. Confira o valor atual antes de editar novamente.' });
           return;
         }
@@ -156,6 +158,12 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
             await refresh(messages.STATION_HAS_PENDING_CALL);
             return;
           }
+        } else if (kind === 'removeStation') {
+          if (station.canRemove !== true) {
+            await refresh(messages.STATION_REMOVAL_BLOCKED);
+            return;
+          }
+          value = station.id;
         } else if (kind === 'addExperience' && command.template) {
           ({ templateId, value } = prepareEventTemplate(command.template, state.data.items));
         } else if (kind === 'addExperience') {
@@ -163,10 +171,11 @@ export function createStructureFlow({ client, eventId, intents, newKey, isCurren
         } else value = configurationName(command.value, kind.endsWith('Station') ? 120 : 160);
       } catch (error) { update({ message: error.message }); return; }
       const action = { eventId, kind, experienceId: kind === 'addExperience' ? undefined : command.experienceId,
-        stationId: ['availability', 'renameStation'].includes(kind) ? command.stationId : undefined, value, templateId };
+        stationId: ['availability', 'removeStation', 'renameStation'].includes(kind) ? command.stationId : undefined, value, templateId };
       action.id = structureIntentId(action);
-      const conflicts = kind.startsWith('rename') && pending().some(record =>
-        record.kind === kind && record.experienceId === action.experienceId && record.stationId === action.stationId);
+      const conflicts = pending().some(record => record.experienceId === action.experienceId &&
+        record.stationId === action.stationId && ((action.stationId &&
+          (record.kind === 'removeStation' || kind === 'removeStation')) || (kind.startsWith('rename') && record.kind === kind)));
       if (intents.has(action.id) || conflicts) {
         update({ message: 'Já existe uma solicitação pendente para esta operação. Confira a tentativa antes de repetir.',
           pending: pending() });

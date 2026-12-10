@@ -97,8 +97,11 @@ export class AdminConfigurationController {
   @Patch(':eventId/experiences/:experienceId/stations/:stationId')
   @HttpCode(200)
   updateStation(@CurrentUserId() userId:string,@CurrentUser('sessionId') sessionId:string,@Param() params:unknown,@Body() body:unknown,@Req() request:AuthenticatedRequest){return this.mutate('update_station',userId,sessionId,params,body,request);}
+  @Post(':eventId/experiences/:experienceId/stations/:stationId/remove')
+  @HttpCode(200)
+  removeStation(@CurrentUserId() userId:string,@CurrentUser('sessionId') sessionId:string,@Param() params:unknown,@Body() body:unknown,@Req() request:AuthenticatedRequest){return this.mutate('remove_station',userId,sessionId,params,body,request);}
   private mutate(operation:ConfigOperation,userId:string,sessionId:string,params:unknown,body:unknown,request:AuthenticatedRequest){
-    const ids=operation==='create_event'?{}:validateOperationParams(operation==='update_station'?configurationStationParams:
+    const ids=operation==='create_event'?{}:validateOperationParams(operation==='update_station'||operation==='remove_station'?configurationStationParams:
       operation==='create_station'||operation==='update_experience'?configurationExperienceParams:configurationEventParams,params);
     const payload=validateOperationBody<unknown>(configurationBodies[operation],body,request),idempotencyKey=validateOperationIdempotencyKey(request);
     return executeConfiguration(async()=>{const result=await this.writes.mutate({operation,userId,sessionId,...ids,payload,idempotencyKey,expiresAt:this.policy.expiresAt()});return result.body;});

@@ -357,13 +357,12 @@ function Permissions({ navigation, owner, auth, session }) {
         {!roster.pending && !roster.error && roster.items.length === 0
           ? <AdminNotice tone="neutral" message="Nenhum administrador encontrado." /> : null}
         {roster.items.map(row => <View key={row.grantId} style={styles.accountCard}>
-          <Account account={row} />
           <Pressable accessibilityRole="button" accessibilityLabel={'Gerenciar ' + row.email}
             accessibilityState={{ disabled: saving || !!retry || roster.pending }}
             style={({ pressed }) => [styles.manage, (saving || !!retry || roster.pending) && styles.manageDisabled,
               pressed && styles.managePressed]}
             disabled={saving || !!retry || roster.pending} onPress={() => { setSearch(null); searchTicket.current = null; setSelected(row.grantId); }}>
-            <Text style={styles.manageLabel}>Gerenciar</Text><AdminIcon name="chevron" size={16} />
+            <View style={s.grow}><Account account={row} /></View><AdminIcon name="chevron" size={16} />
           </Pressable>
           {selected === row.grantId ? <View>
             {row.active && row.emailVerified && !row.totpActive ? <AdminButton
@@ -437,12 +436,11 @@ const styles = StyleSheet.create({
   self: { color: c.accent, fontSize: 12, lineHeight: 18, fontWeight: '600' },
   email: { color: c.muted, fontSize: 14, lineHeight: 20 },
   adminRole: { color: c.accent, fontSize: 13, lineHeight: 18, fontWeight: '600' },
-  statuses: { gap: 4, marginTop: 4 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statusLabel: { fontSize: 13, lineHeight: 18, flex: 1, minWidth: 0 },
-  manage: { minHeight: 44, marginTop: 8, borderTopWidth: 1, borderTopColor: c.surfaceRaised,
+  statuses: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 4 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  statusLabel: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  manage: { minHeight: 44,
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  manageLabel: { color: c.accent, fontSize: 14, lineHeight: 20, fontWeight: '600', flexShrink: 1 },
   manageDisabled: { opacity: 0.45 },
   managePressed: { opacity: 0.75 },
   info: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 12 },

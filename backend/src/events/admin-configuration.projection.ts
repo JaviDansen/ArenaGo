@@ -58,6 +58,10 @@ export function configurationEventView(row:ConfigurationRow){
 }
 export const experienceSelection=sql`SELECT id,event_id AS "eventId",name,(SELECT t.icon_key FROM experience_templates t WHERE t.id=experience_template_id) AS "iconKey",experience_template_id AS "templateId",queue_accepting_entries AS "queueAcceptingEntries",last_queue_order::text AS "lastQueueOrder",
   to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt" FROM experiences`;
-export const stationSelection=sql`SELECT s.id,s.experience_id AS "experienceId",s.label,s.availability,
+export const stationSelection=stationProjection();
+export function stationProjection(removal?:SQL){
+  return sql`SELECT s.id,s.experience_id AS "experienceId",s.label,s.availability,
   (SELECT p.id FROM service_sessions p WHERE p.station_id=s.id AND p.status='pending') AS "pendingServiceSessionId",
-  to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",to_char(s.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt" FROM stations s`;
+  to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",to_char(s.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
+  ${removal?sql`,(${removal}) AS "canRemove"`:sql.empty()} FROM stations s`;
+}

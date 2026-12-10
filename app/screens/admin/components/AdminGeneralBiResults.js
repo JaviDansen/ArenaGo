@@ -286,10 +286,17 @@ function StayCard({ icon, title, metric }) {
 export function BiDetailResults({ report, page, openExperience, expanded, onGroup, offset, onOffset }) {
   switch (page.kind) {
     case 'evolution': return <View style={styles.card}>
-      <Text style={styles.copy}>Entradas efetivas na Arena por evento, incluindo reentradas.</Text>
+      <Text style={styles.copy}>As contagens incluem participações sem entrada na Arena.</Text>
       {report.events.map(event => <View key={event.id} style={styles.rankRow}>
-        <Text style={styles.label}>{distinguishBiEvent(event,report.events)}</Text>
-        <Text style={styles.copy}>{countText(event.arenaEntries)} participações</Text>
+        <Text style={styles.label}>{event.name}</Text>
+        <Text style={styles.copy}>{fullDate(event)}</Text>
+        <View style={styles.evolutionMetrics}>
+          {[[event.totalParticipations, 'Participações'], [event.uniqueParticipants, 'Participações únicas']].map(([value, label]) =>
+            <View key={label} style={styles.evolutionMetric}>
+              <Text style={styles.title}>{value === undefined ? '—' : countText(value)}</Text>
+              <Text style={styles.copy}>{label}</Text>
+            </View>)}
+        </View>
       </View>)}
     </View>;
     case 'ranking': return <FullRanking report={report} openExperience={openExperience} offset={offset} onOffset={onOffset} />;
@@ -357,6 +364,8 @@ export function BiComparisonResults({ report, chartWidth, onChartWidth }) {
 }
 
 const styles = StyleSheet.create({
+  evolutionMetrics: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  evolutionMetric: { flex: 1, minWidth: 0, padding: 8, borderWidth: 1, borderColor: c.border, borderRadius: 10 },
   card:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:14,padding:12,marginTop:10,gap:5},
   heading:{flexDirection:'row',alignItems:'center',gap:7},
   cardHeading:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',columnGap:8},

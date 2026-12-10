@@ -43,7 +43,8 @@ export default function AdminRealEventScreen({ navigation, route }) {
     {event && <>
       {pendingStructure.length > 0 && <AdminButton label={reviewStructureLabel} variant="secondary"
         onPress={() => openArea('experiences')} />}
-      {((readiness && !readiness.ready) || staff?.attempts.length > 0 || staff?.grants.length > 0 || pendingStructure.some(record => ['addExperience', 'addStation'].includes(record.kind))) &&
+      {((readiness && !readiness.ready) || staff?.attempts.length > 0 || staff?.grants.length > 0 ||
+        pendingStructure.some(record => ['addExperience', 'addStation', 'removeStation', 'renameStation'].includes(record.kind))) &&
         !['closed', 'closing'].includes(readiness?.effectivePhase ?? event.effectivePhase) &&
         <AdminButton label="Continuar configuração" variant="secondary"
           onPress={() => navigation.navigate('AdminEventSetup', { eventId: event.id })} />}

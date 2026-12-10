@@ -8,6 +8,7 @@ import { AdminBiRanking, AdminBiRatings } from './components/AdminBiResults';
 import { adminEventPhases, formatAdminDate } from '../../services/adminEventsService';
 import useAdminBi from './useAdminBi';
 import { formatAdminDuration } from './formatAdminDuration';
+import { HistoryDetailLink } from './components/AdminHistoryUI';
 
 const overviewMetrics = [
   ['Participações registradas', 'participations'], ['Participações únicas', 'uniqueParticipants'],
@@ -57,10 +58,8 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected}) 
           <Text style={s.body}>{indicator} · {data[key].population} participações elegíveis</Text>
         </View>)}
       </View></View>
-      <AdminAudience audience={data.audience} games={false}>
-        <AdminButton label="Ver mais" accessibilityLabel="Ver mais sobre o perfil do público"
-          variant="secondary" onPress={openAudience} />
-      </AdminAudience>
+      <AdminAudience audience={data.audience} games={false}
+        headerAction={<HistoryDetailLink label="Ver mais sobre o perfil do público" onPress={openAudience} />} />
       <Text style={s.body}>Última consulta: {formatAdminDate(data.observedAt,data.event.timezone)}</Text>
     </>}
   </AdminLiveScreen>;

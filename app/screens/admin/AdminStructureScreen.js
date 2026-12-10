@@ -19,7 +19,7 @@ import { SettingsField } from './components/AdminScheduleFields';
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 const status = station => station.availability === 'available' ? 'Disponível' : 'Indisponível';
 const titles = { addExperience: 'Adicionar experiência', renameExperience: 'Editar experiência',
-  addStation: 'Adicionar estação', renameStation: 'Editar identificação', availability: 'Alterar disponibilidade' };
+  addStation: 'Adicionar estação', removeStation: 'Remover estação', renameStation: 'Editar identificação', availability: 'Alterar disponibilidade' };
 
 export default function AdminStructureScreen({ eventId, navigation, returnToSetup }) {
   const auth = useAuth(), owner = adminReadOwner(auth), client = auth.httpClient;
@@ -70,6 +70,9 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
     confirmation.current = request;
     setDialog(request);
   }
+  function askRemoval(experience, row) {
+    ask({ flow, kind: 'removeStation', experienceId: experience.id, stationId: row.id, original: row.label });
+  }
   function resolveDialog(request, confirm) {
     if (confirmation.current !== request) return;
     confirmation.current = null;
@@ -79,7 +82,15 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
       setEditor(current => current === request.draft ? null : current);
       navigation.dispatch(request.leave);
     } else if (request.abandon) flow.discard(request.abandon);
-    else void save(request);
+    else if (request.kind === 'removeStation') {
+      void save(request).then(() => {
+        const currentData = flow.snapshot().data;
+        const currentGroup = currentData?.items.find(item => item.id === request.experienceId);
+        if (canAct() && currentGroup && !currentGroup.stations.some(item => item.id === request.stationId)) {
+          setSelection(current => current?.flow === flow && current.stationId === request.stationId ? null : current);
+        }
+      });
+    } else void save(request);
   }
   usePreventRemove(dirty || state.busy || (picking && !state.denied), ({ data: action }) => {
     if (!canAct() || flow.snapshot().busy) return;
@@ -97,7 +108,9 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
     if (!canAct()) return;
     if (action === draft) submitted.current = draft;
     try {
-      if (await flow.save(action, data)) setEditor(current => current === action ? null : current);
+      const dismiss = await flow.save(action, data);
+      if (dismiss) setEditor(current => current === action ? null : current);
+      return dismiss;
     } finally {
       if (submitted.current === action) submitted.current = null;
     }
@@ -129,8 +142,8 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
         const context = [parent?.name, row?.label].filter(Boolean).join(' · ');
         const suffix = state.pending.length > 1 ? ' · ' + [titles[record.kind], context, record.value].filter(Boolean).join(' · ') : '';
         return <View key={record.id} style={s.card}>
-          <Text style={s.title}>{titles[record.kind]} · {record.kind === 'availability' ?
-            status({ availability: record.value }) : record.value}</Text>
+          <Text style={s.title}>{titles[record.kind]}{record.kind === 'removeStation' ? '' : ' · ' + (record.kind === 'availability' ?
+            status({ availability: record.value }) : record.value)}</Text>
           {context ? <Text style={s.body}>{context}</Text> : null}
           <Text style={s.body}>{flow.recoveryMessage(record)}</Text>
           {parent && <AdminButton label="Consultar recurso" accessibilityLabel={'Consultar recurso' + suffix} variant="ghost"
@@ -159,6 +172,8 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
         <Text style={station.availability === 'available' ? styles.available : s.body}>{status(station)}</Text>
         <Text style={s.body}>{station.pendingServiceSessionId ? 'Chamada pendente' : 'Sem chamada pendente'}</Text>
         <AdminButton label="Editar identificação" variant="secondary" disabled={locked} onPress={() => begin('renameStation', group, station)} />
+        {station.canRemove === true && <AdminButton label="Remover estação" variant="ghost" compact disabled={locked}
+          onPress={() => askRemoval(group, station)} />}
         <AdminButton label={station.availability === 'available' ? 'Tornar indisponível' : 'Tornar disponível'} disabled={locked}
           onPress={() => ask({ flow, kind: 'availability', experienceId: group.id, stationId: station.id,
             original: station.availability, value: station.availability === 'available' ? 'unavailable' : 'available' })} />
@@ -174,7 +189,7 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
             <Text style={s.body}>{count(item.stations.length, 'estação', 'estações')}</Text></View></View>
           <AdminButton label="Editar nome" accessibilityLabel={'Editar experiência ' + item.name} variant="ghost" compact disabled={locked}
             onPress={() => begin('renameExperience', item)} />
-          {item.stations.map(row => <Pressable key={row.id} accessibilityRole="button"
+          {item.stations.map(row => <View key={row.id}><Pressable accessibilityRole="button"
             accessibilityLabel={row.label + ', ' + item.name + ', ' + status(row) + (row.pendingServiceSessionId ? ', chamada pendente' : '')}
             onPress={() => setSelection({ flow, experienceId: item.id, stationId: row.id })}
             style={({ pressed }) => [styles.station, s.row, pressed && styles.pressed]}>
@@ -182,16 +197,21 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
               {row.pendingServiceSessionId && <Text style={s.body}>Chamada pendente</Text>}</View>
             <Text style={row.availability === 'available' ? styles.available : styles.offline}>{status(row)}</Text>
             <AdminIcon name="chevron" size={18} />
-          </Pressable>)}
+          </Pressable>
+          {row.canRemove === true && <AdminButton label="Remover estação"
+            accessibilityLabel={`Remover estação ${row.label} de ${item.name}`} variant="ghost" compact disabled={locked}
+            onPress={() => askRemoval(item, row)} />}
+          </View>)}
           <AdminButton label="Adicionar estação" accessibilityLabel={'Adicionar estação em ' + item.name} disabled={locked}
             variant="secondary" onPress={() => begin('addStation', item)} />
         </View>)}
       </>}
     </>}
     {dialog?.flow === flow && !state.denied && <AdminConfirmDialog visible title={dialog.leave ? 'Alterações não salvas' :
-      dialog.abandon ? 'Encerrar tentativa?' : 'Alterar disponibilidade?'}
+      dialog.abandon ? 'Encerrar tentativa?' : dialog.kind === 'removeStation' ? 'Remover estação?' : 'Alterar disponibilidade?'}
         message={dialog.leave ? 'Os campos não enviados serão descartados. Os dados já salvos permanecem no evento.' :
-          dialog.abandon ? 'O envio anterior pode ter sido salvo. Esta ação encerra apenas o acompanhamento neste aparelho.' : dialog.value === 'unavailable' ?
+          dialog.abandon ? 'O envio anterior pode ter sido salvo. Esta ação encerra apenas o acompanhamento neste aparelho.' :
+          dialog.kind === 'removeStation' ? `Remover “${dialog.original}” da experiência? A prontidão do evento pode mudar.` : dialog.value === 'unavailable' ?
           'Esta estação ficará indisponível e poderá reduzir a capacidade de atendimento do evento.' : 'Esta estação ficará disponível para atendimento.'}
         confirmLabel={dialog.leave ? 'Descartar alterações' : 'Confirmar'} cancelLabel={dialog.leave ? 'Continuar editando' : 'Cancelar'}
         onCancel={() => resolveDialog(dialog, false)} onConfirm={() => resolveDialog(dialog, true)} />}

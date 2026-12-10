@@ -92,7 +92,8 @@ test("E08.13 experiências e estações não aceitam reparent, FIFO ou alteraç�
 });
 test("E08.13 justificativa opcional é validada uniformemente em todas as operações",()=>{
   for(const [operation,schema]of Object.entries(configurationBodies)){
-    const body=operation==="create_event"?eventPayload:operation==="create_experience"?{templateId:id(88)}:operation.includes("station")?{label:"Estação"}:{name:"Nome"};
+    const body=operation==="create_event"?eventPayload:operation==="create_experience"?{templateId:id(88)}:
+      operation==="remove_station"?{}:operation.includes("station")?{label:"Estação"}:{name:"Nome"};
     assert.equal(schema.safeParse(body).success,true);
     assert.equal(schema.safeParse({...body,reason:"  Configuração autorizada  "}).success,true);
     for(const reason of [null," ","x".repeat(501),"secret\0value",false])assert.equal(schema.safeParse({...body,reason}).success,false);
@@ -384,7 +385,7 @@ test("E08.13 experiências e estações são agrupadas em consultas constantes p
   const second={...experience,id:id(20),name:'Outra'},otherStation={...station,id:id(21),experienceId:second.id};
   const f=readFixture({experiences:[experience,second],stations:[otherStation,station]}),r=await f.service.experiences(actor,eventId);
   assert.equal(r.eventId,eventId);assert.equal(r.items.length,2);assert.equal(r.items[0].lastQueueOrder,'9007199254740993');
-  assert.deepEqual(r.items[0].stations,[station]);assert.deepEqual(r.items[1].stations,[otherStation]);assert.equal(f.queries.length,6);
+  assert.deepEqual(r.items[0].stations,[{...station,canRemove:false}]);assert.deepEqual(r.items[1].stations,[{...otherStation,canRemove:false}]);assert.equal(f.queries.length,6);
   assert.equal(f.queries.filter(q=>q.text.includes('FROM stations')).length,1);assert.equal(f.queries.at(-1)?.text,'commit');
 });
 test("E08.13 fingerprint normaliza intenção e distingue operação, recursos e justificativa",()=>{
@@ -395,19 +396,21 @@ test("E08.13 fingerprint normaliza intenção e distingue operação, recursos e
   const edit={operation:'update_event' as const,eventId,payload:{name:'Nome'}};
   assert.notEqual(configurationFingerprint(edit),configurationFingerprint({...edit,eventId:id(30)}));
   assert.notEqual(configurationFingerprint(edit),configurationFingerprint({operation:'update_experience',eventId,experienceId,payload:{name:'Nome'}}));
-  assert.equal(new Set(Object.values(CONFIGURATION_OPERATIONS)).size,6);
+  assert.equal(new Set(Object.values(CONFIGURATION_OPERATIONS)).size,7);
 });
 
 const operations=Object.keys(configurationBodies) as Array<keyof typeof configurationBodies>;
 function writeInput(operation:keyof typeof configurationBodies):ConfigurationInput{
   return {operation,userId,sessionId,...(operation==='create_event'?{}:{eventId}),
-    ...(operation==='update_experience'||operation.includes('station')?{experienceId}:{}),...(operation==='update_station'?{stationId}:{}),
-    payload:operation==='create_event'?eventPayload:operation==='create_experience'?{templateId:id(88)}:operation.includes('station')?{label:'Estação nova'}:{name:'Nome novo'},idempotencyKey:'intent',expiresAt:new Date('2099-01-01')};
+    ...(operation==='update_experience'||operation.includes('station')?{experienceId}:{}),...(['update_station','remove_station'].includes(operation)?{stationId}:{}),
+    payload:operation==='create_event'?eventPayload:operation==='create_experience'?{templateId:id(88)}:operation==='remove_station'?{}:
+      operation.includes('station')?{label:'Estação nova'}:{name:'Nome novo'},idempotencyKey:'intent',expiresAt:new Date('2099-01-01')};
 }
 type WriteOptions={absent?:boolean;experienceAbsent?:boolean;stationAbsent?:boolean;active?:boolean;admin?:boolean;session?:boolean;
   revoked?:boolean;secondFactor?:boolean;expiredAt?:number;same?:boolean;ended?:boolean;history?:boolean;codeUsed?:boolean;
   reservation?:'replay'|'request_conflict'|'in_progress';badReplay?:boolean;replayStatus?:number;wrongReference?:boolean;
   template?:'active'|'archived'|'absent';templateDuplicate?:boolean;badTemplateReplay?:boolean;
+  defaultStations?:string[];canRemove?:boolean;labelConflict?:boolean;
   fail?:'reserve'|'object'|'response'|'audit'|'complete';auditCount?:number;badWrittenId?:boolean};
 function writeFixture(operation:keyof typeof configurationBodies='update_event',options:WriteOptions={}){
   const input=writeInput(operation),queries:Array<{text:string;params:unknown[]}>=[];
@@ -435,15 +438,18 @@ function writeFixture(operation:keyof typeof configurationBodies='update_event',
     if(text.includes('from "idempotency_operations"'))return {rows:[['reservation',options.reservation==='request_conflict'?'other':configurationFingerprint(input),
       options.reservation==='in_progress'?'in_progress':'completed',options.replayStatus??httpStatus,options.wrongReference?id(99):currentId,options.badReplay?{}:resultBody()]]};
     if(text.startsWith('SELECT name AS value')||text.startsWith('SELECT label AS value'))return {rows:[{value:options.same?(entity==='station'?'Estação nova':'Nome novo'):'Nome anterior',iconKey:'music',location:'Arena A'}]};
-    if(text.startsWith('SELECT name,archived_at IS NULL AS active')&&text.includes('FROM experience_templates'))return {rows:options.template==='absent'?[]:[{name:'Nome do modelo',active:options.template!=='archived'}]};
+    if(text.startsWith('SELECT name,archived_at IS NULL AS active')&&text.includes('FROM experience_templates'))return {rows:options.template==='absent'?[]:[{name:'Nome do modelo',active:options.template!=='archived',defaultStations:options.defaultStations}]};
+    if(text.startsWith('INSERT INTO stations'))return {rows:options.defaultStations?.map((_,i)=>({id:id(100+i)}))??[]};
     if(text.startsWith('WITH decision AS MATERIALIZED')){
       if(options.fail==='object')throw Error('PRIVATE_CONFIGURATION_SQL');
       if(operation==='create_event'){
         if(options.codeUsed)return {rows:[]};currentId=params[0] as string;return {rows:[{id:currentId,at}]};
       }
       if(creating)currentId=params.find(value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)&&![eventId,experienceId,stationId,templateId].includes(value)) as string;
-      return {rows:[{ended:options.ended??false,history:options.history??false,at,
-        writtenId:options.templateDuplicate||options.ended||(options.history&&operation!=='create_station')?null:options.badWrittenId?id(99):currentId}]};
+      const canRemove=options.canRemove??(!options.ended&&!options.history);
+      return {rows:[{ended:options.ended??false,history:options.history??false,at,canRemove,labelConflict:options.labelConflict??false,
+        writtenId:options.templateDuplicate||options.ended||options.labelConflict||(operation==='remove_station'&&!canRemove)||
+          (options.history&&!operation.includes('station'))?null:options.badWrittenId?id(99):currentId}]};
     }
     if(text.startsWith('WITH observation')){if(options.fail==='response')throw Error('PRIVATE_CONFIGURATION_SQL');return {rows:[eventRow({id:currentId,name:operation==='create_event'?eventPayload.name:'Nome novo',
       ...(operation==='create_event'?{statusStored:'scheduled',effectivePhase:'scheduled',ready:false,acceptingNewParticipations:false,hasExperienceWithAvailableStation:false,hasVerifiedActiveStaff:false}:{})})]};}
@@ -496,15 +502,56 @@ for(const operation of ['update_event','update_experience','update_station']as c
   assert.equal(f.queries.some(q=>q.text.startsWith('WITH decision')||q.text.startsWith('INSERT INTO audit_logs')),false);
   assert.ok(f.queries.some(q=>q.text.includes('update "idempotency_operations"')));
 });
-for(const operation of ['update_event','create_experience','update_experience','update_station']as const)test(`E08.13 ${operation} bloqueia qualquer histórico sem alterar objeto ou auditoria`,async()=>{
+for(const operation of ['update_event','create_experience','update_experience']as const)test(`E08.13 ${operation} bloqueia qualquer histórico sem alterar objeto ou auditoria`,async()=>{
   const f=writeFixture(operation,{history:true});await assert.rejects(f.service.mutate(f.input),{kind:'configuration_locked'});
   assert.equal(f.queries.some(q=>q.text.startsWith('INSERT INTO audit_logs')||q.text.includes('update "idempotency_operations"')),false);assert.equal(f.queries.at(-1)?.text,'rollback');
 });
 test("E08.13 estação adicional continua permitida em experiência existente com histórico",async()=>{
   const f=writeFixture('create_station',{history:true});assert.equal((await f.service.mutate(f.input)).kind,'created');
 });
+test('R1.2 permite renomear com histórico e recusa identificação duplicada', async () => {
+  const allowed = writeFixture('update_station', { history: true });
+  const result = await allowed.service.mutate(allowed.input);
+  assert.equal(result.kind, 'changed');
+  assert.equal(result.body.station?.id, stationId);
+  assert.equal(result.body.station?.availability, station.availability);
+  const duplicate = writeFixture('update_station', { history: true, labelConflict: true });
+  await assert.rejects(duplicate.service.mutate(duplicate.input), {kind: 'station_label_taken'});
+  assert.equal(duplicate.queries.at(-1)?.text, 'rollback');
+});
+test('R1.2 remoção reavalia elegibilidade e permite replay após a estação desaparecer', async () => {
+  const replay = writeFixture('remove_station', { stationAbsent: true, reservation: 'replay' });
+  assert.equal((await replay.service.mutate(replay.input)).kind, 'replay');
+  for (const options of [{ canRemove: false }, { history: true }]) {
+    const refused = writeFixture('remove_station', options);
+    await assert.rejects(refused.service.mutate(refused.input), {kind: 'station_removal_blocked'});
+    assert.equal(refused.queries.at(-1)?.text, 'rollback');
+  }
+  const missing = writeFixture('remove_station', { stationAbsent: true });
+  await assert.rejects(missing.service.mutate(missing.input), {kind: 'resource_not_found'});
+  const { sql: statement } = new PgDialect().sqlToQuery(configurationMutation('remove_station',eventId,stationId,experienceId,{}));
+  assert.match(statement, /d.at<e.starts_at/);
+  assert.match(statement, /NOT EXISTS\(SELECT 1 FROM participations p WHERE p.event_id=e.id\)/);
+  assert.match(statement, /NOT EXISTS\(SELECT 1 FROM service_sessions ss WHERE ss.station_id=/);
+  assert.match(statement, /DELETE FROM stations s USING facts f/);
+});
+test('R1.2 copia estações com UUIDs novos antes de auditar e confirmar o recibo', async () => {
+  const defaultStations = ['Mesa 1', 'Mesa 2'];
+  const f = writeFixture('create_experience', { defaultStations });
+  const result = await f.service.mutate(f.input);
+  const copy = f.queries.findIndex(query => query.text.startsWith('INSERT INTO stations'));
+  assert.ok(copy > f.queries.findIndex(query => query.text.startsWith('WITH decision')));
+  assert.ok(copy < f.queries.findIndex(query => query.text.startsWith('INSERT INTO audit_logs')));
+  const params = f.queries[copy].params;
+  assert.deepEqual([params[1], params[6]], [result.body.experience?.id, result.body.experience?.id]);
+  assert.deepEqual([params[2], params[7]], defaultStations);
+  assert.notEqual(params[0], params[5]);
+  const rollback = writeFixture('create_experience', { defaultStations, fail: 'audit' });
+  await assert.rejects(rollback.service.mutate(rollback.input));
+  assert.equal(rollback.queries.at(-1)?.text, 'rollback');
+});
 for(const operation of operations.filter(op=>op!=='create_event'))test(`E08.13 ${operation} não produz efeito depois do corte definitivo`,async()=>{
-  const f=writeFixture(operation,{ended:true});await assert.rejects(f.service.mutate(f.input),{kind:'event_ended'});assert.equal(f.queries.at(-1)?.text,'rollback');
+  const f=writeFixture(operation,{ended:true});await assert.rejects(f.service.mutate(f.input),{kind:operation==='remove_station'?'station_removal_blocked':'event_ended'});assert.equal(f.queries.at(-1)?.text,'rollback');
 });
 test("E08.13 código já reservado conflita sem duplicar objeto, auditoria ou intenção concluída",async()=>{
   const f=writeFixture('create_event',{codeUsed:true});await assert.rejects(f.service.mutate(f.input),{kind:'access_code_used'});

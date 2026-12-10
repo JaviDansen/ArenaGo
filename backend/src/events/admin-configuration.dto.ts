@@ -41,7 +41,7 @@ export const createExperienceBody=z.union([
 ]);
 export const stationBody=z.object({label:configurationName(120),reason}).strict();
 export const configurationBodies={create_event:createEventBody,update_event:updateEventBody,create_experience:createExperienceBody,
-  update_experience:experienceBody,create_station:stationBody,update_station:stationBody};
+  update_experience:experienceBody,create_station:stationBody,update_station:stationBody,remove_station:z.object({reason}).strict()};
 export type ConfigOperation=keyof typeof configurationBodies;
 export const configurationEventParams=z.object({eventId:operationUuid}).strict();
 export const configurationStaffMember = z.object({

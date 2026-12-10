@@ -14,18 +14,21 @@ const description = z.string().refine(value =>
 const iconKey = z.enum(experienceTemplateIcons);
 const instant = z.custom<string>(isPreciseInstant);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const defaultStations = z.array(configurationName(120)).max(100)
+  .refine(labels => new Set(labels).size === labels.length, "Use identificações distintas para as estações.");
 
 export const templateView = z.object({
   id: operationUuid, name, description: description.nullable(), iconKey,
   createdAt: instant, updatedAt: instant, archivedAt: instant.nullable(), linkedEventCount: count,
+  defaultStations: defaultStations.default(() => []),
 }).strict();
 export const templateResponse = z.object({ template: templateView }).strict();
 export const templateCounts = z.object({ active: count, archived: count }).strict();
 export const templateParams = z.object({ id: operationUuid }).strict();
-export const createTemplateBody = z.object({ name, description: description.optional(), iconKey }).strict();
+export const createTemplateBody = z.object({ name, description: description.optional(), iconKey, defaultStations: defaultStations.optional() }).strict();
 export const editTemplateBody = z.object({
-  name: name.optional(), description: description.nullable().optional(), iconKey: iconKey.optional(),
-}).strict().refine(body => body.name !== undefined || body.description !== undefined || body.iconKey !== undefined,
+  name: name.optional(), description: description.nullable().optional(), iconKey: iconKey.optional(), defaultStations: defaultStations.optional(),
+}).strict().refine(body => body.name !== undefined || body.description !== undefined || body.iconKey !== undefined || body.defaultStations !== undefined,
   "Informe pelo menos um campo editável.");
 export const transitionTemplateBody = z.object({
   reason: configurationUnicodeReason,

@@ -7,13 +7,19 @@ export { catalogIcons } from '../components/ui/catalogIcons';
 const safeCount = value => Number.isSafeInteger(value) && value >= 0;
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const hasIcon = value => typeof value === 'string' && Object.hasOwn(catalogIcons, value);
+const validStationLabels = labels => Array.isArray(labels) && labels.length <= 100 &&
+  new Set(labels).size === labels.length && labels.every(label => typeof label === 'string' &&
+    label.length > 0 && label === label.trim() && [...label].length <= 120 && !/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(label));
 
 function templateOf(value) {
   adminIdentifier(value?.id);
   if (typeof value.name !== 'string' || !value.name.trim() || !hasIcon(value.iconKey) ||
       !(value.description === null || typeof value.description === 'string') ||
       !date(value.createdAt) || !date(value.updatedAt) || !(value.archivedAt === null || date(value.archivedAt)) ||
-      !safeCount(value.linkedEventCount)) throw new Error('Modelo retornado pela API é inválido.');
+      !safeCount(value.linkedEventCount) ||
+      (value.defaultStations !== undefined && !validStationLabels(value.defaultStations))) {
+    throw new Error('Modelo retornado pela API é inválido.');
+  }
   return value;
 }
 
@@ -57,12 +63,15 @@ export function catalogForm(draft, original) {
     errors.description = 'Informe uma descrição válida com até 200 caracteres.';
   }
   if (!hasIcon(draft.iconKey)) errors.iconKey = 'Selecione um dos ícones.';
+  const defaultStations = (draft.defaultStations ?? []).map(label => label.trim());
+  if (!validStationLabels(defaultStations)) errors.defaultStations = 'Informe até 100 estações com nomes distintos de até 120 caracteres.';
   const body = {};
   if (!original || name !== original.name) body.name = name;
   if (!original || draft.iconKey !== original.iconKey) body.iconKey = draft.iconKey;
   if (original) {
     if (draft.description !== (original.description ?? '')) body.description = draft.description || null;
   } else if (draft.description !== '') body.description = draft.description;
+  if (JSON.stringify(defaultStations) !== JSON.stringify(original?.defaultStations ?? [])) body.defaultStations = defaultStations;
   return { errors, body };
 }
 
@@ -79,7 +88,8 @@ export async function mutateCatalog(client, { action, id, body }, key) {
   const item = templateOf(result?.template);
   const expectedFields = action === 'create' ? { ...body, description: body.description ?? null } : body;
   if ((action !== 'create' && item.id !== id) || (item.archivedAt !== null) !== (action === 'archive') ||
-      (['create', 'edit'].includes(action) && Object.entries(expectedFields).some(([field, value]) => item[field] !== value))) {
+      (['create', 'edit'].includes(action) && Object.entries(expectedFields).some(([field, value]) =>
+        field === 'defaultStations' ? JSON.stringify(item[field]) !== JSON.stringify(value) : item[field] !== value))) {
     throw new Error('A alteração não pôde ser confirmada.');
   }
   return item;

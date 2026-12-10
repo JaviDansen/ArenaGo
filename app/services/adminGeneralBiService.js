@@ -7,6 +7,9 @@ const date = /^\d{4}-\d{2}-\d{2}$/u;
 const event = value => value && typeof value.id === 'string' && typeof value.name === 'string' &&
   typeof value.timezone === 'string' && date.test(value.startDate);
 const eventMetrics = value => event(value) && count(value.arenaEntries) && count(value.completed) &&
+  ((value.totalParticipations === undefined && value.uniqueParticipants === undefined) ||
+    (count(value.totalParticipations) && count(value.uniqueParticipants) &&
+      value.totalParticipations >= value.arenaEntries && value.uniqueParticipants <= value.totalParticipations)) &&
   validBiRatings(value.ratings) && validBiRanking(value.ranking) && value.ranking.length <= 3;
 const eventDurations = event => (event.durationA === undefined && event.durationB === undefined) ||
   (validBiDuration(event.durationA) && validBiDuration(event.durationB));

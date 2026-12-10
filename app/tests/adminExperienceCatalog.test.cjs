@@ -34,6 +34,17 @@ function valueOf(h, label) {
   return h.nodes.find(node => node.type === 'TextInput' && node.props.accessibilityLabel === label)?.props.value;
 }
 
+test('CatalogIcon preserva o glifo de gamepad e VR e mantém fallback para identificadores desconhecidos', () => {
+  for (const [iconKey, glyph] of [['gamepad', '🎮'], ['vr', '🥽']]) {
+    const h = createHarness('components/ui/CatalogIcon.js', { props: { iconKey } });
+    assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === glyph), iconKey);
+    h.unmount();
+  }
+  const unknown = createHarness('components/ui/CatalogIcon.js', { props: { iconKey: 'unknown-icon' } });
+  assert.ok(unknown.nodes.some(node => typeof node.type === 'function' && node.type.name === 'LineIcon' && node.props.name === 'gamepad'));
+  unknown.unmount();
+});
+
 test('consulta serializa busca literal, situação e cursor e preserva totais do servidor', async () => {
   let url, options;
   const result = await api.listCatalog({ get: async (route, opts) => {
@@ -188,6 +199,50 @@ test('detalhe arquiva e reativa só após confirmação, e edição volta para a
   } finally { h.unmount(); }
 });
 
+test('R1.2 cria, renomeia e remove estações padrão no formulário renderizado', async () => {
+  let model;
+  const writes = [];
+  const h = screen({
+    get: async path => path.includes('?') ? page(model ? [model] : []) : { template: model },
+    post: async (_path, body) => {
+      writes.push(plain(body));
+      model = row(1, body);
+      return { template: model };
+    },
+    patch: async (_path, body) => {
+      writes.push(plain(body));
+      model = { ...model, ...body };
+      return { template: model };
+    },
+  });
+  try {
+    await pump(h);
+    press(h, 'Novo modelo');
+    input(h, 'Nome do modelo', 'Modelo 1');
+    press(h, 'Arcade');
+    press(h, 'Adicionar estação padrão');
+    input(h, 'Nome da estação padrão 1', ' Mesa 1 ');
+    press(h, 'Adicionar estação padrão');
+    input(h, 'Nome da estação padrão 2', 'Mesa 1');
+    press(h, 'Cadastrar modelo');
+    assert.equal(writes.length, 0);
+    assert.ok(hasText(h, 'nomes distintos'));
+    input(h, 'Nome da estação padrão 2', 'Mesa 2');
+    press(h, 'Cadastrar modelo');
+    await pump(h);
+    assert.deepEqual(writes[0], { name:'Modelo 1', iconKey:'arcade', defaultStations:['Mesa 1','Mesa 2'] });
+    assert.ok(hasText(h, 'Estações padrão: 2'));
+    assert.ok(hasText(h, 'Mesa 1') && hasText(h, 'Mesa 2'));
+    press(h, 'Editar modelo');
+    input(h, 'Nome da estação padrão 1', 'Mesa nova');
+    press(h, 'Remover estação padrão 2');
+    press(h, 'Salvar alterações');
+    await pump(h);
+    assert.deepEqual(writes[1], { defaultStations:['Mesa nova'] });
+    assert.ok(hasText(h, 'Estações padrão: 1'));
+  } finally { h.unmount(); }
+});
+
 test('dois Admins salvam campos distintos e retry preserva o PATCH parcial e a chave', async () => {
   const calls = [];
   let model = row(1), secondResponse;
@@ -287,7 +342,10 @@ test('erro de rede permite atualizar e lista vazia distingue busca sem resultado
   try {
     await pump(h);
     assert.ok(hasText(h, 'Não foi possível consultar o catálogo.'));
-    press(h, 'Atualizar catálogo'); await pump(h);
+    assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === 'Atualizar catálogo'));
+    const scroll = h.nodes.find(node => node.type === 'ScrollView' && node.props.refreshControl);
+    assert.ok(scroll);
+    h.act(() => scroll.props.refreshControl.props.onRefresh()); await pump(h);
     assert.ok(hasText(h, 'Não há modelos nesta situação.'));
     input(h, 'Buscar modelos', 'inexistente'); await pump(h);
     assert.ok(hasText(h, 'Nenhum modelo encontrado para esta busca.'));

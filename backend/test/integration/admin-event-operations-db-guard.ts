@@ -80,18 +80,18 @@ async function query(client: PreflightClient, statement: string, phase: string) 
   }
 }
 
-export function checkoutMigrations(migrationsFolder = resolve(__dirname, "../../drizzle")) {
+export function checkoutMigrations(migrationsFolder = resolve(__dirname, "../../drizzle"), scope: "historical" | "current" = "historical") {
   try {
     const expected = verifyHistoricalMigrationCheckout(migrationsFolder, expectedTags);
-    const migrations = readMigrationFiles({ migrationsFolder }).slice(0, expectedTags.length);
+    const checkout = readMigrationFiles({ migrationsFolder });
+    const migrations = checkout.slice(0, expectedTags.length);
     if (migrations.length !== expected.length || migrations.some((migration, index) =>
       String(migration.folderMillis) !== expected[index].when || migration.hash !== expected[index].hash)) {
       throw new Error();
     }
-    // The physical campaign still requires exactly 0001–0009.
-    return migrations;
+    return scope === "current" ? checkout : migrations;
   } catch {
-    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e os sufixos aprovados 0010–0013.");
+    throw blocked("Journal do checkout incompatível com o prefixo 0001–0009 e os sufixos aprovados 0010–0014.");
   }
 }
 
@@ -127,7 +127,8 @@ async function verify(client: PreflightClient, role: string, expected: ReturnTyp
     throw blocked("Histórico ou hashes de migrations diferentes do checkout.");
   }
 
-  const [initial] = await query(client, `SELECT (${fixtureTables.map(table =>
+  const emptyTables = expected.length > expectedTags.length ? [...fixtureTables, "experience_templates"] : fixtureTables;
+  const [initial] = await query(client, `SELECT (${emptyTables.map(table =>
     `EXISTS (SELECT 1 FROM public.${table})`).join(" OR ")}) AS occupied`, "estado inicial");
   if (initial?.occupied !== false) throw blocked("Há dados operacionais preexistentes nas tabelas de fixtures.");
 }
@@ -185,12 +186,13 @@ export function adminEventOperationsTestHooks(
   }),
   env: NodeJS.ProcessEnv = process.env,
   inspect?: InspectBaseline,
+  migrationScope: "historical" | "current" = "historical",
 ) {
   let authorized = false;
   return {
     async start() {
       const { connectionString, role } = declaredTarget(env);
-      const migrations = checkoutMigrations();
+      const migrations = checkoutMigrations(undefined, migrationScope);
       let pool: PreflightPool;
       try {
         pool = createPreflightPool(connectionString);

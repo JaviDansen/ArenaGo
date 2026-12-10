@@ -69,9 +69,12 @@ export function generalBiMetrics(ids: readonly string[], overview: boolean) {
     SELECT event_id,avg(seconds) AS mean,count(*) AS n FROM duration_b GROUP BY event_id
   ), global_notes AS (SELECT stars,sum(n)::bigint AS n FROM notes GROUP BY stars)` : sql``;
   const eventDurations = overview ? sql`,
+    'totalParticipations',coalesce(pc.total,0),'uniqueParticipants',coalesce(pc.unique_people,0),
     'durationA',jsonb_build_object('meanSeconds',da.mean,'population',coalesce(da.n,0)),
     'durationB',jsonb_build_object('meanSeconds',db.mean,'population',coalesce(db.n,0))` : sql``;
   const durationJoins = overview ? sql`
+    LEFT JOIN (SELECT event_id,count(*) AS total,count(DISTINCT user_id) AS unique_people
+      FROM people GROUP BY event_id) pc ON pc.event_id=e.id
     LEFT JOIN duration_a_by_event da ON da.event_id=e.id
     LEFT JOIN duration_b_by_event db ON db.event_id=e.id` : sql``;
   return sql`WITH selected AS MATERIALIZED (

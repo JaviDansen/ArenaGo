@@ -1,6 +1,6 @@
 import CatalogIcon from '../../../components/ui/CatalogIcon';
 import { catalogIcons } from '../../../components/ui/catalogIcons';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { adminEventPhases, formatAdminDate } from '../../../services/adminEventsService';
 import { adminReadinessRequirements } from '../adminEventManagement';
@@ -23,9 +23,13 @@ export function IdentityStep({ state, flow, locked }) {
       onPress={() => flow.editForm({ accessCode: 'ARENA-' + randomUUID().slice(0, 8).toUpperCase() })} />}
     <SettingsField label="Localização física (opcional)" value={event?.location ?? form.location ?? ''} onChangeText={change('location')} />
     <View style={s.row}><CatalogIcon iconKey={event?.iconKey ?? form.iconKey} /><Text style={s.body}>Ícone do evento (opcional)</Text></View>
-    {!event && <><View style={s.row}>{Object.entries(catalogIcons).map(([key, [label]]) =>
-      <AdminButton key={key} label={label} selected={form.iconKey === key} variant="secondary" disabled={locked}
-        onPress={() => flow.editForm({ iconKey: key })} />)}</View>
+    {!event && <><View style={styles.iconGrid}>{Object.entries(catalogIcons).map(([key, [label]]) =>
+      <Pressable key={key} accessibilityRole="button" accessibilityLabel={label}
+        accessibilityState={{ selected: form.iconKey === key, disabled: locked }} disabled={locked}
+        style={[styles.iconChoice, form.iconKey === key && styles.iconSelected]}
+        onPress={() => flow.editForm({ iconKey: key })}>
+        <CatalogIcon iconKey={key} size={20} /><Text style={styles.iconLabel}>{label}</Text>
+      </Pressable>)}</View>
       <AdminButton label="Usar ícone padrão" variant="ghost" disabled={locked} onPress={() => flow.editForm({ iconKey: null })} /></>}
     <Text style={s.body}>{event ? 'Código definitivo deste evento.' : 'A disponibilidade do código é confirmada ao criar o evento. Depois disso, o código é definitivo.'}</Text>
   </SettingsSection>;
@@ -60,7 +64,7 @@ export function DatesStep({ state, flow, locked }) {
   </SettingsSection>;
 }
 
-export function EventStructureStep({ state, flow, locked, catalog, openCatalog }) {
+export function EventStructureStep({ state, flow, locked, catalog, openCatalog, confirmRemoveStation }) {
   return <>
     <SettingsSection title={stepTitles[2]} icon="folder">
       <Text style={s.title}>{state.event.name}</Text>
@@ -70,20 +74,27 @@ export function EventStructureStep({ state, flow, locked, catalog, openCatalog }
     {catalog}
     <Text style={s.body}>Se um cadastro anterior ficou sem confirmação, confira a estrutura salva antes de cadastrar novamente.</Text>
     {!state.items.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
-    {state.items.map(item => <SettingsSection key={item.id} title={item.name} icon="folder">
-      <CatalogIcon iconKey={item.iconKey} /><Text style={s.body}>{item.stations.length} {item.stations.length === 1 ? 'estação' : 'estações'}</Text>
-      {item.stations.map(station => <View key={station.id} style={styles.summaryRow}>
+    {state.items.map(item => <SettingsSection key={item.id} title={item.name} headerIcon={<View style={s.iconTile}><CatalogIcon iconKey={item.iconKey} /></View>}>
+      <Text style={s.body}>{item.stations.length} {item.stations.length === 1 ? 'estação' : 'estações'}</Text>
+      {item.stations.map(station => <View key={station.id}><View style={styles.summaryRow}>
         <CatalogIcon iconKey={item.iconKey} size={20} />
         <Text style={[styles.rowText, s.grow]}>{station.label}</Text>
         <Text style={styles.detail}>{station.availability === 'available' ? 'Disponível' : 'Indisponível'}</Text>
+      </View>
+      <AdminButton label="Editar identificação" accessibilityLabel={`Editar estação ${station.label} de ${item.name}`}
+        variant="ghost" compact disabled={locked || Boolean(state.parent)}
+        onPress={() => flow.editSetup({ parent: item.id, station: station.label, stationTarget: { id: station.id, label: station.label } })} />
+      {station.canRemove === true && confirmRemoveStation && <AdminButton label="Remover estação"
+        accessibilityLabel={`Remover estação ${station.label} de ${item.name}`} variant="ghost" compact disabled={locked || Boolean(state.parent)}
+        onPress={() => confirmRemoveStation(item, station)} />}
       </View>)}
       {state.parent === item.id ? <>
         <SettingsField label="Identificação da estação" value={state.station}
           onChangeText={locked ? undefined : station => flow.editSetup({ station })} />
         <AdminButton label="Salvar estação" disabled={locked} onPress={() => flow.run('station')} />
-        <AdminButton label="Cancelar estação" variant="ghost" disabled={locked} onPress={() => flow.editSetup({ parent: null, station: '' })} />
+        <AdminButton label="Cancelar estação" variant="ghost" disabled={locked} onPress={() => flow.editSetup({ parent: null, station: '', stationTarget: null })} />
       </> : <AdminButton label={`Adicionar estação a ${item.name}`} disabled={locked || Boolean(state.station)}
-        variant="secondary" onPress={() => flow.editSetup({ parent: item.id, station: '' })} />}
+        variant="secondary" onPress={() => flow.editSetup({ parent: item.id, station: '', stationTarget: null })} />}
     </SettingsSection>)}
   </>;
 }
@@ -181,6 +192,10 @@ export function EventReview({ state, goTo, finished }) {
 }
 
 const styles = StyleSheet.create({
+  iconGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  iconChoice: { flexBasis: '46%', flexGrow: 1, minWidth: 100, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, borderWidth: 1, borderColor: c.border, borderRadius: 10 },
+  iconSelected: { borderColor: c.accent, backgroundColor: c.iconFill },
+  iconLabel: { color: c.text, flexShrink: 1 },
   summaryRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, minHeight: 44,
     backgroundColor: '#251a33', borderWidth: 1, borderColor: '#614475', borderRadius: 10, padding: 10 },
   rowText: { color: c.text, fontSize: 15, fontWeight: '600' }, detail: { color: c.muted, fontSize: 13 },

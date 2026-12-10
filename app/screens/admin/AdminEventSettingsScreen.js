@@ -143,8 +143,11 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
           onChangeText={metadataEdit && !lockForm && !current?.intent ? location => change({ location }) : undefined} />
         {canEditName && !draft && <AdminButton label="Editar ícone e localização" disabled={busy} onPress={() => edit('metadata')} />}
         {metadataEdit && <>
-          <View style={s.row}>{Object.entries(catalogIcons).map(([key, [label]]) => <AdminButton key={key} label={label}
-            selected={draft.iconKey === key} disabled={busy || Boolean(current?.intent)} variant="secondary" onPress={() => change({ iconKey: key })} />)}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{Object.entries(catalogIcons).map(([key, [label, glyph]]) =>
+            <View key={key} style={{ flexBasis: '46%', flexGrow: 1, minWidth: 100 }}>
+              <AdminButton label={glyph + ' ' + label} accessibilityLabel={label} selected={draft.iconKey === key}
+                disabled={busy || Boolean(current?.intent)} variant="secondary" onPress={() => change({ iconKey: key })} />
+            </View>)}</View>
           <AdminButton label="Usar ícone padrão" disabled={busy || Boolean(current?.intent)} variant="ghost" onPress={() => change({ iconKey: null })} />
           <EditActions label={current?.intent ? 'Repetir a mesma solicitação' : 'Salvar ícone e localização'} dirty={dirty || Boolean(current?.intent)} busy={busy}
             save={save} discardDisabled={Boolean(current?.intent)} discard={() => { if (!current?.intent) update({ draft: null, notice: null }); }} />

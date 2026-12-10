@@ -1149,15 +1149,15 @@ test('ADMIN-05: Home e listagem abrem o fluxo, cinco etapas preservam UUID e ret
     assert.ok(app.hasText('20% do fluxo'));
     await app.input('Nome do evento', 'Encontro de novembro');
     assert.equal(app.activeRoute(), 'AdminEventSetup');
-    assert.equal(app.wizardIcons().length, 1);
-    assert.equal(app.wizardIcons()[0].props.iconKey, null);
-    assert.equal(app.wizardIcons()[0].findAllByType('LineIcon')[0].props.name, 'gamepad');
+    assert.ok(app.wizardIcons().length > 1, 'o ícone padrão e as opções do seletor devem estar renderizados');
+    const defaultEventIcon = () => app.wizardIcons()[0];
+    assert.equal(defaultEventIcon().props.iconKey, null);
+    assert.ok(app.wizardIcons().some(icon => icon.props.iconKey === 'gamepad'), 'opção Controle deve estar disponível');
     assert.equal(app.wizardHasControl('Pressable', 'Usar ícone padrão'), true);
     await app.press('Música');
     await app.press('Arcade');
     await app.press('Usar ícone padrão');
-    assert.equal(app.wizardIcons()[0].props.iconKey, null);
-    assert.equal(app.wizardIcons()[0].findAllByType('LineIcon')[0].props.name, 'gamepad');
+    assert.equal(defaultEventIcon().props.iconKey, null);
     await app.press('Música');
     await app.input('Localização física (opcional)', '  Arena A  ');
     await app.press('Gerar código');
@@ -1442,7 +1442,7 @@ test('Admin: senha e desafio não abrem painel; TOTP e identidade confirmada abr
     assert.deepEqual(app.routes(), ['AdminArea']);
     assert.equal(app.activeRoute(), 'Home');
     assert.ok(app.hasText('Painel Administrativo'));
-    assert.ok(app.hasText('Somente administradores autorizados podem alterar eventos, permissões e dados operacionais.'));
+    assert.ok(app.hasText('Acesso exclusivo a administradores autorizados.'));
     for (const name of ['MainTabs', 'StaffPending', 'StaffDemo', 'ProfileQuestionnaire', 'AdminDemo', 'AdminPending']) {
       app.navigate(name);
       assert.equal(app.activeRoute(), 'Home');
@@ -1817,6 +1817,12 @@ function structureIntegration({ initialStation = false, write, read, me, platfor
       requests.push({ route, method: options.method, key: options.headers['Idempotency-Key'], body: options.body });
       if (options.method === 'POST' && ['/admin/roles/grant', '/admin/roles/revoke'].includes(route)) return write({ db, route, options });
       if (options.method === 'POST' && route === path + '/experiences') return write?.({ db, group, station, route, options });
+      if (options.method === 'POST' && route === stationPath + '/' + station.id + '/remove') {
+        return write({ db, group, station, route, options });
+      }
+      if (options.method === 'PATCH' && route === stationPath + '/' + station.id) {
+        return write({ db, group, station, route, options });
+      }
       if (options.method === 'POST' && route === stationPath) {
         return write ? write({ db, group, station, route, options }) : { statusCode: 201, body: { station } };
       }
@@ -1851,6 +1857,72 @@ function structureIntegration({ initialStation = false, write, read, me, platfor
   }
   return { app, db, path, stationPath, availabilityPath, requests, openPanel, fillStation };
 }
+
+for (const area of ['wizard','gestão']) test(`R1.2 remoção renderizada em ${area} exige confirmação e mantém a experiência`, async () => {
+  const h = structureIntegration({
+    initialStation: true,
+    read({ route,path,group,eventId,db }) {
+      if (route === path + '/experiences') return { eventId,items:[{
+        ...group,stations:group.stations.map(row => ({ ...row,canRemove:db.phase==='scheduled' })),
+      }] };
+    },
+    write({ group,station,options }) {
+      assert.deepEqual(JSON.parse(options.body), {});
+      assert.ok(options.headers['Idempotency-Key']);
+      group.stations = [];
+      return { station };
+    },
+  });
+  const { app } = h;
+  const removals = () => h.requests.filter(r => r.method === 'POST' && r.route.endsWith('/remove'));
+  try {
+    h.db.eligibleStaff = false;
+    await app.mount();
+    await h.openPanel();
+    if (area === 'wizard') {
+      await app.press('Continuar configuração');
+      assert.equal(app.activeRoute(),'AdminEventSetup');
+      await app.press('Remover estação Mesa de Oficina');
+    } else {
+      await app.press('Experiências e estações');
+      await app.press('Mesa, Oficina, Disponível');
+      await app.press('Remover estação');
+    }
+    assert.ok(app.hasText('Remover estação?'));
+    assert.equal(removals().length,0);
+    if (area === 'wizard') await app.press('Confirmar remoção');
+    else await app.press('Confirmar');
+    assert.equal(removals().length,1);
+    assert.ok(app.hasText('Oficina'));
+    assert.ok(app.hasText('0 estações'));
+    assert.equal(app.hasButton('Mesa, Oficina, Disponível'),false);
+  } finally { app.dispose(); }
+});
+
+test('R1.2 wizard renomeia a mesma estação em operação e oculta remoção indisponível', async () => {
+  const h = structureIntegration({ initialStation: true, write({ station, route, options }) {
+    assert.equal(route,h.stationPath + '/' + station.id);
+    assert.deepEqual(JSON.parse(options.body),{label:'Mesa atualizada'});
+    assert.ok(options.headers['Idempotency-Key']);
+    station.label = 'Mesa atualizada';
+    return { station };
+  } });
+  h.db.phase = 'open';
+  h.db.eligibleStaff = false;
+  const { app } = h;
+  try {
+    await app.mount();
+    await h.openPanel();
+    await app.press('Continuar configuração');
+    assert.equal(app.activeRoute(),'AdminEventSetup');
+    assert.equal(app.hasButton('Remover estação Mesa de Oficina'),false);
+    await app.press('Editar estação Mesa de Oficina');
+    await app.wizardInput('Identificação da estação','Mesa atualizada');
+    await app.press('Salvar estação');
+    assert.ok(app.hasText('Mesa atualizada'));
+    assert.equal(h.requests.filter(r => r.method === 'PATCH').length,1);
+  } finally { app.dispose(); }
+});
 
 test('ADMIN-06: equipe persistida reaparece, mostra erro de consulta separado de vazio e permite revogar conta inelegível', async () => {
   const eventId = 'abcdef00-0000-4000-8000-000000000001';

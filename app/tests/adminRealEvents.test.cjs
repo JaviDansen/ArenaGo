@@ -119,7 +119,7 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
     assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === label));
   }
   assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'Em breve'));
-  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso restrito'));
+  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso exclusivo a administradores autorizados.'));
   assert.ok(scroll);
   assert.notEqual(scroll.props.scrollEnabled, false);
   h.press('Sair da conta');

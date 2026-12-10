@@ -5,9 +5,9 @@ import AdminButton from './AdminButton';
 import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
 import { resolveEventTime, scheduleFields } from '../adminScheduleForm';
 
-export function SettingsSection({ title, icon, iconColor, children }) {
+export function SettingsSection({ title, icon, iconColor, headerIcon, children }) {
   return <View style={s.card}>
-    <View style={s.row}><AdminIconTile name={icon} color={iconColor} /><Text accessibilityRole="header" style={[s.grow, s.title]}>{title}</Text></View>
+    <View style={s.row}>{headerIcon ?? <AdminIconTile name={icon} color={iconColor} />}<Text accessibilityRole="header" style={[s.grow, s.title]}>{title}</Text></View>
     <View style={styles.fields}>{children}</View>
   </View>;
 }

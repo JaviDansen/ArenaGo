@@ -27,6 +27,7 @@ function utc(value: SQL) {
 }
 
 const projection = sql`t.id, t.name, t.description, t.icon_key AS "iconKey",
+  coalesce(to_jsonb(t)->'default_stations', '[]'::jsonb) AS "defaultStations",
   ${utc(sql`t.created_at`)} AS "createdAt", ${utc(sql`t.updated_at`)} AS "updatedAt",
   ${utc(sql`t.archived_at`)} AS "archivedAt"`;
 
@@ -78,8 +79,8 @@ export function isTemplateNameConflict(error: unknown): boolean {
 }
 
 function auditFields(template: TemplateView) {
-  const { name, description, iconKey, archivedAt } = template;
-  return { name, description, iconKey, archivedAt };
+  const { name, description, iconKey, archivedAt, defaultStations } = template;
+  return { name, description, iconKey, archivedAt, ...(defaultStations.length ? { defaultStations } : {}) };
 }
 
 type WriteInput = ConfigurationActor & TemplateMutation & { idempotencyKey: string; expiresAt: Date };
@@ -171,10 +172,12 @@ export class AdminExperienceTemplatesService {
   private async write(tx: DatabaseTransactionExecutor, input: WriteInput, id: string, before: TemplateView | null) {
     let command: SQL;
     if (input.action === "create") {
-      const { name, description, iconKey } = input.body;
+      const { name, description, iconKey, defaultStations } = input.body;
       command = sql`WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS at)
-        INSERT INTO experience_templates (id, name, description, icon_key, created_at, updated_at, archived_at)
-        SELECT ${id}::uuid, ${name}, ${description ?? null}, ${iconKey}, at, at, NULL FROM decision RETURNING id`;
+        INSERT INTO experience_templates (id, name, description, icon_key, created_at, updated_at, archived_at
+          ${defaultStations?.length ? sql`, default_stations` : sql.empty()})
+        SELECT ${id}::uuid, ${name}, ${description ?? null}, ${iconKey}, at, at, NULL
+          ${defaultStations?.length ? sql`, ${JSON.stringify(defaultStations)}::jsonb` : sql.empty()} FROM decision RETURNING id`;
     } else {
       if (!before) throw new Error("Template lock missing.");
       if (input.action === "edit") {
@@ -182,8 +185,11 @@ export class AdminExperienceTemplatesService {
         const name = input.body.name ?? before.name;
         const description = input.body.description === undefined ? before.description : input.body.description;
         const iconKey = input.body.iconKey ?? before.iconKey;
-        if (name === before.name && description === before.description && iconKey === before.iconKey) return false;
+        const labels = input.body.defaultStations;
+        const stationsChanged = labels !== undefined && JSON.stringify(labels) !== JSON.stringify(before.defaultStations);
+        if (name === before.name && description === before.description && iconKey === before.iconKey && !stationsChanged) return false;
         command = sql`UPDATE experience_templates SET name = ${name}, description = ${description}, icon_key = ${iconKey},
+          ${stationsChanged ? sql`default_stations = ${JSON.stringify(labels)}::jsonb,` : sql.empty()}
           updated_at = clock_timestamp() WHERE id = ${id}::uuid RETURNING id`;
       } else {
         const archive = input.action === "archive";

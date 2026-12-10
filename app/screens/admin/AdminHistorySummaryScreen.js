@@ -8,7 +8,7 @@ import { AdminBiRanking, AdminBiRatings, formatBiRating } from './components/Adm
 import AdminButton from './components/AdminButton';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminNotice from './components/AdminNotice';
-import { HistoryBadge, HistoryHeading, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
+import { HistoryBadge, HistoryDetailLink, HistoryHeading, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
 import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
 import useAdminHistory from './useAdminHistory';
 import { formatAdminDuration } from './formatAdminDuration';
@@ -39,6 +39,7 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
     ['star', 'Avaliações enviadas', number.format(data.ratings.count)],
     ['star', 'Nota média', formatBiRating(data.ratings.mean)],
     ['layers', 'Atendimentos concluídos', number.format(data.overview.completed)],
+    ['history', 'Tempo médio', formatAdminDuration(data.durationA.meanSeconds)],
   ];
   return <AdminLiveScreen title={event?.name ?? 'Resumo do evento'} eyebrow={event ? 'EVENTO ENCERRADO' : 'HISTÓRICO'}
     subtitle={event ? 'Resumo do evento' : undefined} titleAccessory={event ? <HistoryBadge /> : undefined}
@@ -67,26 +68,19 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
       <View style={hs.panel}>
         <HistoryHeading icon="chart">Resumo geral</HistoryHeading>
         <View style={styles.grid}>{metrics.map(([icon, label, value, detail]) =>
-          <HistoryMetric key={label} icon={icon} label={label} value={value} detail={detail} centered style={styles.summaryMetric} />)}
+          <HistoryMetric key={label} icon={icon} label={label} value={value} detail={detail} centered
+            accessibilityLabel={label === 'Tempo médio' ? `${durationLabel}: ${value}. Indicador A, ${number.format(data.durationA.population)} participações elegíveis` : undefined}
+            style={styles.summaryMetric} />)}
         </View>
-        <View style={[hs.tile, styles.indicator]} accessible
-          accessibilityLabel={`${durationLabel}: ${formatAdminDuration(data.durationA.meanSeconds)}. Indicador A, ${number.format(data.durationA.population)} participações elegíveis`}>
-          <HistoryHeading icon="history">{durationLabel}</HistoryHeading>
-          <Text style={styles.indicatorValue}>{formatAdminDuration(data.durationA.meanSeconds)}</Text>
-          <Text style={hs.copy}>Indicador A · {number.format(data.durationA.population)} participações elegíveis</Text>
-        </View>
+        <Text style={[hs.copy, styles.empty]}>{durationLabel} · Indicador A · {number.format(data.durationA.population)} participações elegíveis</Text>
         {data.overview.participations === 0 && <Text style={[hs.copy, styles.empty]}>Evento sem participações</Text>}
       </View>
       <AdminBiRanking ranking={data.ranking} title="Experiências concluídas" compact />
       <AdminBiRatings ratings={data.ratings} compact />
-      <AdminHistoryComments items={data.comments.slice(0, 2)} timezone={event.timezone}>
-        {data.comments.length > 2 && <AdminButton label="Ver mais" accessibilityLabel="Ver mais comentários"
-          variant="secondary" onPress={() => openDetails('comments')} />}
-      </AdminHistoryComments>
-      <AdminAudience audience={data.audience} games={false}>
-        <AdminButton label="Ver mais" accessibilityLabel="Ver mais sobre o perfil do público"
-          variant="secondary" onPress={() => openDetails('audience')} />
-      </AdminAudience>
+      <AdminHistoryComments items={data.comments.slice(0, 2)} timezone={event.timezone}
+        headerAction={data.comments.length > 2 && <HistoryDetailLink label="Ver mais comentários" onPress={() => openDetails('comments')} />} />
+      <AdminAudience audience={data.audience} games={false}
+        headerAction={<HistoryDetailLink label="Ver mais sobre o perfil do público" onPress={() => openDetails('audience')} />} />
     </>}
   </AdminLiveScreen>;
 }
@@ -97,7 +91,5 @@ const styles = StyleSheet.create({
   scheduled: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderTopWidth: 1, borderTopColor: '#503463', paddingTop: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   summaryMetric: { flexBasis: '46%', minWidth: 130 },
-  indicator: { marginTop: 8, padding: 12, gap: 6 },
-  indicatorValue: { color: c.text, fontSize: 26, fontWeight: '700' },
   empty: { marginTop: 8 },
 });

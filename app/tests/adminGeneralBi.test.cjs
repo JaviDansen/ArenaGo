@@ -369,7 +369,7 @@ test('ADMIN-11 abre evolução e avaliações compactas e volta ao mesmo períod
   const requests = [];
   const h = screen({post:async(_url,input)=>{
     requests.push(input.period);
-    return {...report(input,[{...events[0],name,arenaEntries:12345},...events.slice(1)]),ratings};
+    return {...report(input,[{...events[0],name,arenaEntries:12345,totalParticipations:23456,uniqueParticipants:3456},...events.slice(1)]),ratings};
   }},{fontScale:2});
   try {
     await settle(h);
@@ -383,8 +383,12 @@ test('ADMIN-11 abre evolução e avaliações compactas e volta ao mesmo períod
     scrollTo(h,280);
     h.act(()=>horizontalScroll(h).props.onScroll({nativeEvent:{contentOffset:{x:120,y:0}}}));
     press(h,'Ver evolução detalhada');
-    assert.ok(visible(h,name+' · 01/12/2026'));
-    assert.ok(visible(h,'12.345 participações'));
+    const detail = h.nodes.find(node => node.type === 'View' && [node.props.children].flat().some(child =>
+      child?.type === 'Text' && textOf(child) === name));
+    assert.ok(detail);
+    const texts = nodes(detail).filter(node => node.type === 'Text').map(textOf);
+    assert.deepEqual(texts, [name,'01/12/2026','23.456','Participações','3.456','Participações únicas']);
+    assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === '—'), 'sem dados oficiais na resposta legada');
     assert.equal(verticalScroll(h).props.contentOffset.y,0);
     press(h,'Voltar ao BI');
     assert.equal(verticalScroll(h).props.contentOffset.y,280);

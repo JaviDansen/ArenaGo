@@ -9,6 +9,7 @@ const suffixes = [
   ['0011_push_installations', 1796385600001, 'a20bb7716ffd27d96cd12078350adc219a0b1b0c5273763490c7da1046397790'],
   ['0012_queue_recent_results_index', 1796385600002, 'ba756acc766973c514e5aea61294f1a22cdd0db8c7c7aaea9ded8ab0a796fd60'],
   ['0013_event_presentation', 1796385600003, 'e23e226f7b113a4309f7ebea1bd5eb144d797d15086a9a164b34f0d1d7dd50c2'],
+  ['0014_template_default_stations', 1796385600004, '6b1446abc4dffe339fc324186d38d44890d3894de0a91d17e9b3ea7c32aa9739'],
 ];
 const sha = value => createHash('sha256').update(value).digest('hex');
 const canonicalSha = bytes => sha(bytes.toString('utf8').replace(/\r\n/g, '\n'));
@@ -41,10 +42,13 @@ function verifyHistoricalMigrationCheckout(folder, historicalTags) {
 
   const previous = readFileSync(join(folder, 'meta', '0011_snapshot.json'));
   const current = readFileSync(join(folder, 'meta', '0013_snapshot.json'));
+  const next = readFileSync(join(folder, 'meta', '0014_snapshot.json'));
   if (canonicalSha(previous) !== 'df322a49913d017b016ad70064e58f5bf972d7bf0731afe1e0c23914dbf36325'
       || canonicalSha(current) !== 'e9462220d4b8cbc2b95fddcc75958b83139f012b8fb495eb4ecdfdc27691d540'
-      || JSON.parse(current.toString('utf8')).prevId !== JSON.parse(previous.toString('utf8')).id) {
-    throw new Error('Snapshots de 0012–0013 divergentes.');
+      || canonicalSha(next) !== 'e0273c8075942fe2c5f75cc817647cc1dcec35686bec8d0d2a7383a6083e52c8'
+      || JSON.parse(current.toString('utf8')).prevId !== JSON.parse(previous.toString('utf8')).id
+      || JSON.parse(next.toString('utf8')).prevId !== JSON.parse(current.toString('utf8')).id) {
+    throw new Error('Snapshots de 0012–0014 divergentes.');
   }
 
   return journal.entries.slice(0, historicalTags.length).map((entry, idx) =>
