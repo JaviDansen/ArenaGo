@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Clipboard, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import AdminButton from './AdminButton';
 import { SettingsField, SettingsSection } from './AdminScheduleFields';
-import { liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { liveColors as c, liveStyles as s } from './AdminBrandUI';
 
 export function eventQrPayload(code) {
   if (typeof code !== 'string' || code.length < 4 || code.length > 64 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code)) {

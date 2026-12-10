@@ -7,7 +7,7 @@ import { getGeneralBi, getGeneralBiFile, listGeneralBiEvents, validBiDate } from
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
-import { liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 import { BiComparisonResults, BiDetailResults, BiOverviewResults, distinguishBiEvent } from './components/AdminGeneralBiResults';
 import { useBiVisibility, useGeneralBiRead } from './useGeneralBiRead';
 

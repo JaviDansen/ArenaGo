@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { ADMIN_MIN_GROUP_SIZE } from '../../../data/adminDemoData';
 import { formatAverage } from '../adminInsights';
-import { adminColors } from './adminTheme';
+import { adminColors } from './AdminAccentTheme';
 
 // Avaliações enviadas (D08: uma por participação, nota vigente). Abaixo do
 // mínimo do grupo mostra "Dados insuficientes", sem média nem distribuição.

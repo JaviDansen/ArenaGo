@@ -52,7 +52,7 @@ test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
       assert.ok(safe);
       const title = h.nodes.find(node => node.type === 'Text' && node.props.accessibilityRole === 'header');
       const subtitles = {
-        AdminHomeScreen: 'Gerencie eventos, equipe e indicadores da plataforma.',
+        AdminHomeScreen: 'Gerencie sua plataforma em um só lugar.',
         AdminRealHistoryScreen: 'Consulte eventos encerrados e seus resultados agregados.',
         AdminGeneralBiScreen: 'Resultados consolidados de eventos encerrados.',
       };
@@ -62,10 +62,7 @@ test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
       assert.equal(subtitleStyle.marginTop, 4);
       assert.equal(subtitleStyle.marginBottom, 8);
       if (tab === 'AdminHomeScreen') {
-        const firstCard = h.nodes.find(node => node.type === 'View' && Array.isArray(node.props.children) &&
-          node.props.children.some(child => child?.props?.accessibilityLabel === 'Gerenciar eventos'));
-        assert.ok(firstCard);
-        assert.equal(Object.assign({}, ...firstCard.props.style).marginTop, 0);
+        assert.ok(h.nodes.some(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Gerenciar eventos'));
       }
       signatures.push(JSON.parse(JSON.stringify({
         edges: safe.props.edges, row: toolbar.props.style, asset: logo.props.source,
@@ -78,8 +75,10 @@ test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
   assert.deepEqual(signatures[0].edges, ['top', 'left', 'right']);
   assert.equal(signatures[0].row.flexDirection, 'row');
   assert.equal(signatures[0].row.justifyContent, 'space-between');
+  assert.equal(signatures[0].logout[0].width, 44);
+  assert.equal(signatures[0].logout[0].height, 44);
   assert.deepEqual(signatures[1], signatures[0]);
-  assert.deepEqual(signatures[2], signatures[0]);
+  assert.deepEqual(signatures[2], signatures[1]);
   assert.deepEqual(exits, tabs);
 });
 

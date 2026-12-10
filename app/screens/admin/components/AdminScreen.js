@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ADMIN_DEMO_LABEL } from '../../../data/adminDemoData';
 import AdminButton from './AdminButton';
-import { adminColors, adminSpacing } from './adminTheme';
+import { adminColors, adminSpacing } from './AdminAccentTheme';
 
 // Estrutura comum das telas Admin: área segura, botão de voltar, título,
 // faixa fixa de MODO DEMONSTRAÇÃO (nunca omitida), teclado e rolagem.

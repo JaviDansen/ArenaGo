@@ -1,7 +1,7 @@
 import { Modal, StyleSheet, Text, View } from 'react-native';
 
 import AdminButton from './AdminButton';
-import { adminColors, adminSpacing } from './adminTheme';
+import { adminColors, adminSpacing } from './AdminAccentTheme';
 
 // Confirmação antes de qualquer ação simulada relevante.
 export default function AdminConfirmDialog({

@@ -1,8 +1,9 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatAdminDate } from '../../../services/adminEventsService';
 import AdminButton from './AdminButton';
 import { AdminEventPhaseBadge } from './AdminEventSummary';
-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminBrandUI';
 
 export function OperationEventCard({ view, onRefresh }) {
   const ready = view.effectivePhase === 'open';
@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
   badge: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 3, fontSize: 11, lineHeight: 16,
     fontWeight: '700', flexShrink: 1 },
   queueAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, marginTop: 12,
-    paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: '#7124b0' },
+    paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: adminBrand.accent },
   queueLabel: { color: c.onAccent, flexShrink: 1, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   closureActions: { marginTop: 12, gap: 8 },
   closureAction: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, padding: 10,

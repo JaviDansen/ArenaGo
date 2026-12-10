@@ -1,6 +1,6 @@
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { adminColors, adminSpacing } from './adminTheme';
+import { adminColors, adminSpacing } from './AdminAccentTheme';
 
 // Campo de formulário com rótulo, dica e erro associados (acessíveis).
 export default function AdminField({

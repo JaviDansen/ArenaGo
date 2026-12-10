@@ -1,8 +1,9 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import AdminButton from './AdminButton';
-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminBrandUI';
 import { resolveEventTime, scheduleFields } from '../adminScheduleForm';
 
 export function SettingsSection({ title, icon, iconColor, headerIcon, children }) {
@@ -76,7 +77,7 @@ const styles = StyleSheet.create({
   label: { color: c.text, fontSize: 15 },
   wrapLabel: { flexShrink: 1 },
   input: { minHeight: 44, justifyContent: 'center', color: c.text, fontSize: 16, backgroundColor: c.background,
-    borderRadius: 9, borderWidth: 1, borderColor: '#a189ba', paddingHorizontal: 12, paddingVertical: 8 },
+    borderRadius: 9, borderWidth: 1, borderColor: adminBrand.border, paddingHorizontal: 12, paddingVertical: 8 },
   readOnly: { backgroundColor: '#252033', borderColor: '#54465f' },
   pickerButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
 });

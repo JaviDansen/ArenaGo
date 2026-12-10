@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { formatBiRating } from './AdminBiResults';
-import { AdminIcon, liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { AdminIcon, liveColors as c, liveStyles as s } from './AdminBrandUI';
 import { formatBiDuration } from '../AdminRealEventBiScreen';
 
 const heading = (icon, label, style) => <View style={[styles.heading,style]}><AdminIcon name={icon} size={20} />

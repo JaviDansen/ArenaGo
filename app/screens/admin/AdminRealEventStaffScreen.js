@@ -13,7 +13,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
 import AdminConfirmDialog from './components/AdminConfirmDialog';
-import { liveStyles as s } from './components/AdminLiveUI';
+import { liveStyles as s } from './components/AdminBrandUI';
 
 export default function AdminRealEventStaffScreen({ navigation, eventId }) {
   const auth = useAuth();

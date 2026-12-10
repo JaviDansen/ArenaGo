@@ -1,0 +1,1903 @@
+diff --git a/app/screens/admin/AdminCreateEventScreen.js b/app/screens/admin/AdminCreateEventScreen.js
+index bec8c2b5dcb7610f6d8aec3457e519d2eda7d764..94640d078c4230b9e05b3a34f092b3417423b4ea 100644
+--- a/app/screens/admin/AdminCreateEventScreen.js
++++ b/app/screens/admin/AdminCreateEventScreen.js
+@@ -11,7 +11,7 @@ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminOptions from './components/AdminOptions';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+ import { createEvent, validateEventDraft } from './adminDemoState';
+diff --git a/app/screens/admin/AdminEventBiScreen.js b/app/screens/admin/AdminEventBiScreen.js
+index a19017eeda5c51434a465924c8b8ad039698cc81..99bf56aae3cd6c8f8edb20cfcb597438eee957b7 100644
+--- a/app/screens/admin/AdminEventBiScreen.js
++++ b/app/screens/admin/AdminEventBiScreen.js
+@@ -8,7 +8,7 @@ import AdminNotice from './components/AdminNotice';
+ import AdminPhaseBadge from './components/AdminPhaseBadge';
+ import AdminRatings, { AdminDuration } from './components/AdminRatings';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { ADMIN_BI_STAGE_LABELS, ADMIN_CLOSURE_LABELS, getClosureReason, getEventBi } from './adminInsights';
+ import { formatInstantWithZone } from './adminTime';
+diff --git a/app/screens/admin/AdminEventCloseScreen.js b/app/screens/admin/AdminEventCloseScreen.js
+index 85d150e00429e429c138439b28fadebedefa2978..2b416fd05d089aa7e8582ba00faee0e25b225ba4 100644
+--- a/app/screens/admin/AdminEventCloseScreen.js
++++ b/app/screens/admin/AdminEventCloseScreen.js
+@@ -9,7 +9,7 @@ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminOptions from './components/AdminOptions';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+ import { closeEvent, findEvent, getCloseAvailability } from './adminDemoState';
+diff --git a/app/screens/admin/AdminEventDetailScreen.js b/app/screens/admin/AdminEventDetailScreen.js
+index ca82d70e454922c1f307441feadbfbecad15c116..aa6d0bdb67b00169a86e000bac715a08d619c416 100644
+--- a/app/screens/admin/AdminEventDetailScreen.js
++++ b/app/screens/admin/AdminEventDetailScreen.js
+@@ -8,7 +8,7 @@ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminPhaseBadge from './components/AdminPhaseBadge';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import {
+   describeEvent,
+diff --git a/app/screens/admin/AdminEventExperiencesScreen.js b/app/screens/admin/AdminEventExperiencesScreen.js
+index 18c6006a8516930b3dca39f37b1064faee8a976d..6e21cd6d855f65675c5d18d80571f6b5d588c526 100644
+--- a/app/screens/admin/AdminEventExperiencesScreen.js
++++ b/app/screens/admin/AdminEventExperiencesScreen.js
+@@ -11,7 +11,7 @@ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminScreen from './components/AdminScreen';
+ import AdminSuggestions from './components/AdminSuggestions';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import {
+   createExperience,
+diff --git a/app/screens/admin/AdminEventManagementInfoScreen.js b/app/screens/admin/AdminEventManagementInfoScreen.js
+index 4c80c48d84f28786b182208a35f2ef55bb257f8d..3d5d30433c09c300dd4bfb1c876b00d79c539f95 100644
+--- a/app/screens/admin/AdminEventManagementInfoScreen.js
++++ b/app/screens/admin/AdminEventManagementInfoScreen.js
+@@ -4,7 +4,7 @@ import useAdminEventPanel from './useAdminEventPanel';
+ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminNotice from './components/AdminNotice';
+ import AdminButton from './components/AdminButton';
+-import { liveStyles as s } from './components/AdminLiveUI';
++import { liveStyles as s } from './components/AdminBrandUI';
+ import AdminEventSettingsScreen from './AdminEventSettingsScreen';
+ import AdminRealEventStaffScreen from './AdminRealEventStaffScreen';
+ import AdminEventOperationScreen from './AdminEventOperationScreen';
+diff --git a/app/screens/admin/AdminEventOperationScreen.js b/app/screens/admin/AdminEventOperationScreen.js
+index bb5d6f19ba7e039540ca26cdefd93d8574e34072..e8ee3f2aef565da8928bd3c5e78d70b8ece3417d 100644
+--- a/app/screens/admin/AdminEventOperationScreen.js
++++ b/app/screens/admin/AdminEventOperationScreen.js
+@@ -13,7 +13,7 @@ import AdminButton from './components/AdminButton';
+ import AdminConfirmDialog from './components/AdminConfirmDialog';
+ import { OperationCloseCard, OperationEventCard, OperationMetrics, OperationQueueCard } from './components/AdminOperationCards';
+ import { ScheduleDateTime, SettingsField, SettingsSection } from './components/AdminScheduleFields';
+-import { liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ 
+ function useOperationSnapshot(navigation, eventId, owner, session) {
+   const auth = useAuth(), client = auth.httpClient;
+diff --git a/app/screens/admin/AdminEventQueueScreen.js b/app/screens/admin/AdminEventQueueScreen.js
+index 92f6dc9f63366a80441e5b72ebacf679324a814a..6358fe804d4396ec1e1a5f9e46aeaa2e887306ef 100644
+--- a/app/screens/admin/AdminEventQueueScreen.js
++++ b/app/screens/admin/AdminEventQueueScreen.js
+@@ -8,7 +8,7 @@ import AdminField from './components/AdminField';
+ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+ import { findEvent, getExternalQueueAvailability, setExternalQueue } from './adminDemoState';
+diff --git a/app/screens/admin/AdminEventScheduleScreen.js b/app/screens/admin/AdminEventScheduleScreen.js
+index c550edce604995c41f673636b3a5ae66c0333288..c18f42d16a920be9d308abf861514da9d11f4bcb 100644
+--- a/app/screens/admin/AdminEventScheduleScreen.js
++++ b/app/screens/admin/AdminEventScheduleScreen.js
+@@ -9,7 +9,7 @@ import AdminField from './components/AdminField';
+ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import MarginShortcuts from './components/MarginShortcuts';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+diff --git a/app/screens/admin/AdminEventSettingsScreen.js b/app/screens/admin/AdminEventSettingsScreen.js
+index 0a2ab956f8640149df0f4c98eef14aa36530726d..64375f6b82b14f7e3f8be088e964a0448d37cf79 100644
+--- a/app/screens/admin/AdminEventSettingsScreen.js
++++ b/app/screens/admin/AdminEventSettingsScreen.js
+@@ -16,7 +16,7 @@ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+ import AdminEventAccess from './components/AdminEventAccess';
+ import { ScheduleDateTime, SettingsField, SettingsSection } from './components/AdminScheduleFields';
+-import { liveStyles as s } from './components/AdminLiveUI';
++import { liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ 
+ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+   const auth = useAuth();
+@@ -138,7 +138,7 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
+         {nameEdit && <EditActions label="Salvar nome" dirty={dirty} busy={busy} save={save} discard={() => update({ draft: null, notice: null })} />}
+       </SettingsSection>
+       <SettingsSection title="Ícone e localização" icon="edit">
+-        <CatalogIcon iconKey={metadataEdit ? draft.iconKey : event.iconKey} />
++        <CatalogIcon color={c.onAccent} iconKey={metadataEdit ? draft.iconKey : event.iconKey} />
+         <SettingsField label="Localização física (opcional)" value={metadataEdit ? draft.location : (event.location ?? '')}
+           onChangeText={metadataEdit && !lockForm && !current?.intent ? location => change({ location }) : undefined} />
+         {canEditName && !draft && <AdminButton label="Editar ícone e localização" disabled={busy} onPress={() => edit('metadata')} />}
+diff --git a/app/screens/admin/AdminEventSetupScreen.js b/app/screens/admin/AdminEventSetupScreen.js
+index 26194605f2268474299a8c57b77e0f5099a18502..2d2831cd715b7170ca5c51e6408fb578984f46cd 100644
+--- a/app/screens/admin/AdminEventSetupScreen.js
++++ b/app/screens/admin/AdminEventSetupScreen.js
+@@ -13,7 +13,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+ import AdminConfirmDialog from './components/AdminConfirmDialog';
+-import { liveStyles as s } from './components/AdminLiveUI';
++import { liveStyles as s } from './components/AdminBrandUI';
+ import { DatesStep, EventReview, EventStaffStep, EventStructureStep, IdentityStep, stepTitles } from './components/AdminSetupSteps';
+ 
+ function Progress({ step }) {
+diff --git a/app/screens/admin/AdminEventStaffScreen.js b/app/screens/admin/AdminEventStaffScreen.js
+index 4ec1d968887dc096805cca60adfedd8de5948db9..3dc31198bcc4144384675521dd04e5f16325d024 100644
+--- a/app/screens/admin/AdminEventStaffScreen.js
++++ b/app/screens/admin/AdminEventStaffScreen.js
+@@ -9,7 +9,7 @@ import AdminField from './components/AdminField';
+ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import {
+   describeEvent,
+diff --git a/app/screens/admin/AdminEventsScreen.js b/app/screens/admin/AdminEventsScreen.js
+index 0897c30a8b9d8eabdfc96484e3f730183d8bd056..e5d27e0f395253a265c000e05d92834e47ccfcd2 100644
+--- a/app/screens/admin/AdminEventsScreen.js
++++ b/app/screens/admin/AdminEventsScreen.js
+@@ -11,7 +11,7 @@ import AdminNotice from './components/AdminNotice';
+ import AdminOptions from './components/AdminOptions';
+ import AdminPhaseBadge from './components/AdminPhaseBadge';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+ import { getCapacityGaps, listEvents, phaseText } from './adminDemoState';
+diff --git a/app/screens/admin/AdminExperienceCatalogScreen.js b/app/screens/admin/AdminExperienceCatalogScreen.js
+index 56bf14c1b1fd4be1b6f75697010b98b516a1272e..7678fd02245b1bd8b85e7c499a88a1f0fd5ff919 100644
+--- a/app/screens/admin/AdminExperienceCatalogScreen.js
++++ b/app/screens/admin/AdminExperienceCatalogScreen.js
+@@ -1,6 +1,7 @@
++import { liveColors as adminBrand } from './components/AdminLiveUI';
+ import CatalogIcon from '../../components/ui/CatalogIcon';
+ import { useEffect, useMemo, useRef, useState } from 'react';
+-import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
++import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+ import { usePreventRemove } from '@react-navigation/native';
+ import { randomUUID } from 'expo-crypto';
+ import { useAuth } from '../../context/AuthContext';
+@@ -12,7 +13,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+ import AdminConfirmDialog from './components/AdminConfirmDialog';
+-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ 
+ const emptyPage = { items: [], counts: null, nextCursor: null, status: 'loading', error: null };
+ const emptyDraft = { name: '', description: '', iconKey: '', defaultStations: [] };
+@@ -29,7 +30,7 @@ const success = { create: 'Modelo cadastrado.', edit: 'Modelo atualizado.', arch
+ 
+ function TemplateIcon({ iconKey }) {
+   return <View style={s.iconTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+-    <CatalogIcon iconKey={iconKey} style={styles.icon} />
++    <CatalogIcon color={c.onAccent} iconKey={iconKey} style={styles.icon} />
+   </View>;
+ }
+ 
+@@ -252,29 +253,30 @@ function Catalog({ owner, auth, navigation }) {
+       </AdminNotice>}
+ 
+       {mode === 'list' && <>
+-        <AdminButton label="Novo modelo" onPress={() => openForm()} />
+-        <View style={s.card}>
+-          <Text style={styles.label}>Buscar modelos</Text>
++        <View style={styles.searchRow}>
+           <TextInput accessibilityLabel="Buscar modelos" value={search} onChangeText={value => applyFilters({ ...filters.current, search: value })}
+-            placeholder="Nome do modelo" placeholderTextColor={c.muted} autoCorrect={false} returnKeyType="search" style={styles.input} />
+-          <View style={styles.options}>
+-            {['active', 'archived'].map((value, index) => <View key={value} style={styles.option}>
+-              <AdminButton label={(index ? 'Arquivados' : 'Ativos') + (page.counts ? ' (' + page.counts[value] + ')' : '')}
+-                selected={status === value} variant="secondary" onPress={() => applyFilters({ ...filters.current, status: value })} />
+-            </View>)}
+-          </View>
++            placeholder="Nome do modelo" placeholderTextColor={c.muted} autoCorrect={false} returnKeyType="search" style={[styles.input, styles.searchInput]} />
++          <Pressable accessibilityRole="button" accessibilityLabel="Novo modelo" onPress={() => openForm()}
++            style={({ pressed }) => [styles.newButton, pressed && styles.pressed]}><Text style={styles.newButtonText}>+ Novo</Text></Pressable>
++        </View>
++        <View style={styles.filters}>
++          {['active', 'archived'].map((value, index) => <View key={value} style={styles.filter}>
++            <AdminButton label={(index ? 'Arquivados' : 'Ativos') + (page.counts ? ' (' + page.counts[value] + ')' : '')}
++              selected={status === value} variant="secondary" onPress={() => applyFilters({ ...filters.current, status: value })} />
++          </View>)}
+         </View>
+         {['loading', 'refreshing'].includes(page.status) && <AdminNotice message={page.status === 'loading' ? 'Carregando modelos…' : 'Atualizando catálogo…'} />}
+         {page.error && <AdminNotice tone="error" message={page.error} />}
+         {page.status === 'ready' && !page.items.length && <AdminNotice tone="neutral"
+           message={search.trim() ? 'Nenhum modelo encontrado para esta busca.' : 'Não há modelos nesta situação.'} />}
+         {page.items.map(model => <Pressable key={model.id} accessibilityRole="button" accessibilityLabel={'Ver detalhes de ' + model.name}
+-          style={({ pressed }) => [s.card, s.row, styles.link, pressed && styles.pressed]} onPress={() => void openDetail(model.id)}>
++          style={({ pressed }) => [s.row, styles.modelCard, pressed && styles.pressed]} onPress={() => void openDetail(model.id)}>
+           <TemplateIcon iconKey={model.iconKey} />
+-          <View style={s.grow}><Text style={s.title}>{model.name}</Text>
+-            {Boolean(model.description) && <Text style={s.body} numberOfLines={2}>{model.description}</Text>}
+-            <Text style={s.body}>{model.linkedEventCount} {model.linkedEventCount === 1 ? 'evento vinculado' : 'eventos vinculados'}</Text>
+-            <Text style={s.body}>Estações padrão: {model.defaultStations?.length ?? 0}</Text>
++          <View style={s.grow}><Text style={styles.modelTitle}>{model.name}</Text>
++            <View>
++              <Text style={styles.secondary}>{model.linkedEventCount} {model.linkedEventCount === 1 ? 'evento vinculado' : 'eventos vinculados'}</Text>
++              <Text style={styles.secondary}>Estações padrão: {model.defaultStations?.length ?? 0}</Text>
++            </View>
+           </View>
+           <AdminIcon name="chevron" size={18} />
+         </Pressable>)}
+@@ -287,25 +289,37 @@ function Catalog({ owner, auth, navigation }) {
+         {detailError && <AdminNotice tone="error" message={detailError}>
+           <AdminButton label="Tentar novamente" onPress={() => void openDetail(selection.current)} />
+         </AdminNotice>}
+-        {item && <View style={s.card}>
+-          <View style={s.row}><TemplateIcon iconKey={item.iconKey} /><View style={s.grow}>
+-            <Text style={s.title}>{item.name}</Text><Text style={s.body}>{catalogIcons[item.iconKey][0]}</Text>
++        {item && <>
++          <View style={[s.row, styles.detailHeader]}><TemplateIcon iconKey={item.iconKey} /><View style={s.grow}>
++            <Text style={s.title}>{item.name}</Text><Text style={styles.secondary}>{catalogIcons[item.iconKey][0]}</Text>
++            <Text accessibilityLabel={'Situação: ' + (item.archivedAt ? 'Arquivado' : 'Ativo')} style={styles.status}>
++              {item.archivedAt ? 'Arquivado' : 'Ativo'}
++            </Text>
+           </View></View>
+-          <Text style={s.body}>{item.description || 'Sem descrição.'}</Text>
+-          <Text style={styles.label}>Situação: {item.archivedAt ? 'Arquivado' : 'Ativo'}</Text>
+-          <Text style={s.body}>Eventos vinculados: {item.linkedEventCount}</Text>
+-          <Text style={s.body}>Estações padrão: {item.defaultStations?.length ?? 0}</Text>
+-          {item.defaultStations?.map(label => <Text key={label} style={s.body}>{label}</Text>)}
+-          <Text style={s.body}>Criação: {formatAdminDate(item.createdAt)}</Text>
+-          <Text style={s.body}>Última atualização: {formatAdminDate(item.updatedAt)}</Text>
+-          {item.archivedAt && <Text style={s.body}>Arquivamento: {formatAdminDate(item.archivedAt)}</Text>}
++          <View style={styles.metricsRow}>
++            <View style={styles.metric}><Text style={styles.metricValue}>{item.linkedEventCount}</Text><Text style={styles.secondary}>Eventos vinculados</Text></View>
++            <View style={styles.metric}><Text style={styles.metricValue}>{item.defaultStations?.length ?? 0}</Text><Text style={styles.secondary}>Estações padrão</Text></View>
++          </View>
++          {Boolean(item.defaultStations?.length) && <View style={styles.stationList}>
++            <Text accessibilityRole="header" style={styles.label}>Estações padrão: {item.defaultStations.length}</Text>
++            {item.defaultStations.map(label => <Text key={label} style={styles.stationLabel}>{label}</Text>)}
++          </View>}
++          {Boolean(item.description) && <Text style={s.body}>{item.description}</Text>}
++          <Text style={styles.secondary}>Criação: {formatAdminDate(item.createdAt)}</Text>
++          <Text style={styles.secondary}>Última atualização: {formatAdminDate(item.updatedAt)}</Text>
++          {item.archivedAt && <Text style={styles.secondary}>Arquivamento: {formatAdminDate(item.archivedAt)}</Text>}
+           {!item.archivedAt && <AdminButton label="Editar modelo" disabled={working} onPress={() => openForm(item)} />}
+-          <AdminButton label={item.archivedAt ? 'Reativar modelo' : 'Arquivar modelo'} variant="secondary" disabled={working}
+-            loading={busy && !pending} onPress={() => setDialog(item.archivedAt ? 'reactivate' : 'archive')} />
+-        </View>}
++          <Pressable accessibilityRole="button" accessibilityLabel={item.archivedAt ? 'Reativar modelo' : 'Arquivar modelo'}
++            accessibilityState={{ disabled: working, busy }} disabled={working}
++            style={({ pressed }) => [styles.secondaryAction, working && styles.disabled, pressed && styles.pressed]}
++            onPress={() => setDialog(item.archivedAt ? 'reactivate' : 'archive')}>
++            {busy && !pending ? <ActivityIndicator color={c.accent} /> : <AdminIcon name={item.archivedAt ? 'power' : 'folder'} size={18} />}
++            <Text style={styles.secondaryActionText}>{item.archivedAt ? 'Reativar modelo' : 'Arquivar modelo'}</Text>
++          </Pressable>
++        </>}
+       </>}
+ 
+-      {form && <View style={s.card}>
++      {form && <View>
+         <Text style={styles.label}>Nome obrigatório · até 160 caracteres</Text>
+         <TextInput accessibilityLabel="Nome do modelo" value={draft.name} editable={!working} style={styles.input}
+           onChangeText={name => setDraft(value => ({ ...value, name }))} />
+@@ -314,24 +328,28 @@ function Catalog({ owner, auth, navigation }) {
+         <TextInput accessibilityLabel="Descrição do modelo" value={draft.description} editable={!working} style={[styles.input, styles.multiline]}
+           multiline onChangeText={description => setDraft(value => ({ ...value, description }))} />
+         {errors.description && <AdminNotice tone="error" message={errors.description} />}
+-        <Text style={styles.label}>Ícone</Text>
+-        <View style={styles.options}>{Object.entries(catalogIcons).map(([key, [label, glyph]]) => <View key={key} style={styles.option}>
+-          <AdminButton label={glyph + ' ' + label} accessibilityLabel={label} selected={draft.iconKey === key} variant="secondary"
+-            disabled={working} onPress={() => setDraft(value => ({ ...value, iconKey: key }))} />
+-        </View>)}</View>
++        <Text style={styles.label}>Ícone obrigatório</Text>
++        <View style={styles.iconGrid}>{Object.entries(catalogIcons).map(([key, [label]]) => <Pressable key={key}
++          accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ selected: draft.iconKey === key, checked: draft.iconKey === key, disabled: working }}
++          disabled={working} onPress={() => setDraft(value => ({ ...value, iconKey: key }))}
++          style={({ pressed }) => [styles.iconOption, draft.iconKey === key && styles.iconSelected, working && styles.disabled, pressed && styles.pressed]}>
++          <CatalogIcon color={c.onAccent} iconKey={key} style={styles.optionIcon} /><Text style={styles.iconLabel}>{label}</Text>
++        </Pressable>)}</View>
+         {errors.iconKey && <AdminNotice tone="error" message={errors.iconKey} />}
+-        <Text accessibilityRole="header" style={styles.label}>Estações padrão</Text>
+-        {draft.defaultStations.map((label, index) => <View key={index}>
++        <Text accessibilityRole="header" style={styles.label}>Estações padrão ({draft.defaultStations.length})</Text>
++        <Text style={styles.secondary}>Adicionadas automaticamente às novas experiências deste modelo.</Text>
++        {draft.defaultStations.map((label, index) => <View key={index} style={styles.stationRow}>
+           <TextInput accessibilityLabel={`Nome da estação padrão ${index + 1}`} value={label}
+-            editable={!working} style={styles.input} onChangeText={name => setDraft(value => ({
++            editable={!working} style={[styles.input, styles.stationInput]} onChangeText={name => setDraft(value => ({
+               ...value, defaultStations: value.defaultStations.map((current, position) => position === index ? name : current),
+             }))} />
+-          <AdminButton label="Remover estação padrão" accessibilityLabel={`Remover estação padrão ${index + 1}`}
+-            compact variant="ghost" disabled={working} onPress={() => setDraft(value => ({
+-              ...value, defaultStations: value.defaultStations.filter((_, position) => position !== index),
+-            }))} />
++          <Pressable accessibilityRole="button" accessibilityLabel={`Remover estação padrão ${index + 1}`}
++            accessibilityState={{ disabled: working }} disabled={working} style={({ pressed }) => [styles.deleteButton, working && styles.disabled, pressed && styles.pressed]}
++            onPress={() => setDraft(value => ({ ...value, defaultStations: value.defaultStations.filter((_, position) => position !== index) }))}>
++            <View accessible={false} style={styles.bin}><View style={styles.binLid} /></View>
++          </Pressable>
+         </View>)}
+-        <AdminButton label="Adicionar estação padrão" variant="secondary" disabled={working || draft.defaultStations.length >= 100}
++        <AdminButton label="+ Adicionar estação" accessibilityLabel="Adicionar estação padrão" variant="ghost" disabled={working || draft.defaultStations.length >= 100}
+           onPress={() => setDraft(value => ({ ...value, defaultStations: [...value.defaultStations, ''] }))} />
+         {errors.defaultStations && <AdminNotice tone="error" message={errors.defaultStations} />}
+         <AdminButton label={mode === 'create' ? 'Cadastrar modelo' : 'Salvar alterações'} disabled={pending} loading={busy && !pending} onPress={save} />
+@@ -344,11 +362,37 @@ function Catalog({ owner, auth, navigation }) {
+ 
+ const styles = StyleSheet.create({
+   icon: { color: c.accent, fontSize: 24 },
+-  label: { color: c.text, fontSize: 15, fontWeight: '600', marginTop: 12 },
+-  input: { borderWidth: 1, borderColor: c.border, borderRadius: 10, color: c.text, minHeight: 48, marginTop: 8, padding: 10 },
+-  multiline: { minHeight: 96, textAlignVertical: 'top' },
+-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+-  option: { flexBasis: '46%', flexGrow: 1, minWidth: 110 },
+-  link: { minHeight: 60 },
++  label: { color: c.text, fontSize: 15, fontWeight: '600', marginTop: 12, marginBottom: 4 },
++  input: { borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, color: c.text, minHeight: 48, marginTop: 4, padding: 10 },
++  multiline: { minHeight: 80, textAlignVertical: 'top' },
++  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
++  searchInput: { flex: 1, minWidth: 0, marginTop: 0 },
++  newButton: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 10, paddingHorizontal: 14, backgroundColor: c.accent },
++  newButtonText: { color: c.text, fontWeight: '700', fontSize: 15 },
++  filters: { flexDirection: 'row', gap: 8 },
++  filter: { flex: 1, minWidth: 0 },
++  modelCard: { minHeight: 64, padding: 10, marginTop: 8, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 14, backgroundColor: c.surface },
++  modelTitle: { color: c.text, fontWeight: '700', fontSize: 17, lineHeight: 23 },
++  secondary: { color: c.muted, fontSize: 13, lineHeight: 19, marginTop: 3 },
++  detailHeader: { alignItems: 'flex-start', marginTop: 4 },
++  status: { alignSelf: 'flex-start', color: c.text, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginTop: 4, overflow: 'hidden' },
++  metricsRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 12 },
++  metric: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 12, backgroundColor: c.surface, padding: 10 },
++  metricValue: { color: c.text, fontWeight: '700', fontSize: 20 },
++  stationList: { marginTop: 4 },
++  stationLabel: { color: c.text, borderBottomWidth: 1, borderColor: adminBrand.border, paddingVertical: 7 },
++  secondaryAction: { minHeight: 48, marginTop: 8, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 10 },
++  secondaryActionText: { color: c.text, fontWeight: '700', fontSize: 15, flexShrink: 1 },
++  iconGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginTop: 4 },
++  iconOption: { width: '32%', minHeight: 88, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 12, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center', padding: 6 },
++  iconSelected: { backgroundColor: c.accent, borderColor: c.accent },
++  optionIcon: { color: c.accent, fontSize: 24 },
++  iconLabel: { color: c.text, fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 3 },
++  stationRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
++  stationInput: { flex: 1, minWidth: 0 },
++  deleteButton: { width: 44, height: 44, marginTop: 4, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
++  bin: { width: 14, height: 15, borderWidth: 1.6, borderColor: c.accent, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
++  binLid: { position: 'absolute', top: -4, left: -3, width: 17, borderTopWidth: 1.6, borderColor: c.accent },
++  disabled: { opacity: 0.45 },
+   pressed: { opacity: 0.75 },
+ });
+diff --git a/app/screens/admin/AdminExperienceDetailScreen.js b/app/screens/admin/AdminExperienceDetailScreen.js
+index 0a46a57f1c6af389affe2a383ecb5a99af2ed44f..4858c8f3412e979ebec1c4e825d3beefbb174e86 100644
+--- a/app/screens/admin/AdminExperienceDetailScreen.js
++++ b/app/screens/admin/AdminExperienceDetailScreen.js
+@@ -11,7 +11,7 @@ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminScreen from './components/AdminScreen';
+ import AdminSuggestions from './components/AdminSuggestions';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import {
+   addStation,
+diff --git a/app/screens/admin/AdminGeneralBiScreen.js b/app/screens/admin/AdminGeneralBiScreen.js
+index 09701777681d1c74667d3e993f6e6f0844950ded..d03d9f4400c5dedef0d0c527858a03a1710aca0f 100644
+--- a/app/screens/admin/AdminGeneralBiScreen.js
++++ b/app/screens/admin/AdminGeneralBiScreen.js
+@@ -7,7 +7,7 @@ import { getGeneralBi, getGeneralBiFile, listGeneralBiEvents, validBiDate } from
+ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+-import { liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ import { BiComparisonResults, BiDetailResults, BiOverviewResults, distinguishBiEvent } from './components/AdminGeneralBiResults';
+ import { useBiVisibility, useGeneralBiRead } from './useGeneralBiRead';
+ 
+diff --git a/app/screens/admin/AdminHistoryScreen.js b/app/screens/admin/AdminHistoryScreen.js
+index f1011d8cac479da89f5ee26dd09da4894b73ad30..07ac0b1ff8ae51b0f62e03e93dfc0b0ae277c3a8 100644
+--- a/app/screens/admin/AdminHistoryScreen.js
++++ b/app/screens/admin/AdminHistoryScreen.js
+@@ -10,7 +10,7 @@ import AdminNotice from './components/AdminNotice';
+ import AdminOptions from './components/AdminOptions';
+ import AdminPhaseBadge from './components/AdminPhaseBadge';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+ import { ADMIN_CLOSURE_LABELS, listHistory } from './adminInsights';
+diff --git a/app/screens/admin/AdminHistorySummaryScreen.js b/app/screens/admin/AdminHistorySummaryScreen.js
+index 071a958b0568949653633e95e212ea38ff543831..1a2804d98d3aac62700d603aa41cdbfad24b8164 100644
+--- a/app/screens/admin/AdminHistorySummaryScreen.js
++++ b/app/screens/admin/AdminHistorySummaryScreen.js
+@@ -1,7 +1,8 @@
++import { liveColors as adminBrand } from './components/AdminLiveUI';
+ import AdminAudience from './components/AdminAudience';
+ import AdminHistoryComments from './components/AdminHistoryComments';
+-import { useMemo } from 'react';
+-import { RefreshControl, StyleSheet, Text, View } from 'react-native';
++import { useEffect, useMemo, useState } from 'react';
++import { RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+ import { formatAdminDate } from '../../services/adminEventsService';
+ import { getAdminHistorySummary } from '../../services/adminHistoryService';
+ import { AdminBiRanking, AdminBiRatings, formatBiRating } from './components/AdminBiResults';
+@@ -9,12 +10,12 @@ import AdminButton from './components/AdminButton';
+ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminNotice from './components/AdminNotice';
+ import { HistoryBadge, HistoryDetailLink, HistoryHeading, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
+-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ import useAdminHistory from './useAdminHistory';
+ import { formatAdminDuration } from './formatAdminDuration';
+ 
+ const number = new Intl.NumberFormat('pt-BR');
+-const durationLabel = 'Tempo médio da entrada até a última experiência concluída';
++const durationLabel = 'Tempo médio entre a entrada na arena e a última experiência concluída';
+ 
+ export function scheduledDuration(seconds) {
+   const days = Math.floor(seconds / 86400);
+@@ -30,8 +31,15 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
+   const eventId = route?.params?.eventId;
+   const read = useMemo(() => client => getAdminHistorySummary(client, eventId), [eventId]);
+   const state = useAdminHistory(navigation, read);
++  const { width, fontScale } = useWindowDimensions();
++  const [metricHeight, setMetricHeight] = useState(0);
++  useEffect(() => { setMetricHeight(0); }, [width, fontScale, eventId]);
+   const data = state.data;
+   const event = data?.event;
++  const population = data?.durationA.population;
++  const durationDescription = population == null
++    ? `${durationLabel}, sem dados de participação.`
++    : `${durationLabel}, considerando ${number.format(population)} ${population === 1 ? 'participação' : 'participações'}.`;
+   const openDetails = section => navigation.navigate('AdminHistoryDetails', { eventId, section, timezone: event.timezone });
+   const metrics = data && [
+     ['users', 'Participações registradas', number.format(data.overview.participations)],
+@@ -69,10 +77,11 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
+         <HistoryHeading icon="chart">Resumo geral</HistoryHeading>
+         <View style={styles.grid}>{metrics.map(([icon, label, value, detail]) =>
+           <HistoryMetric key={label} icon={icon} label={label} value={value} detail={detail} centered
+-            accessibilityLabel={label === 'Tempo médio' ? `${durationLabel}: ${value}. Indicador A, ${number.format(data.durationA.population)} participações elegíveis` : undefined}
+-            style={styles.summaryMetric} />)}
++            accessibilityLabel={label === 'Tempo médio' ? `${value}. ${durationDescription}` : undefined}
++            onLayout={event => setMetricHeight(height => Math.max(height, event.nativeEvent.layout.height))}
++            style={[styles.summaryMetric, metricHeight > 0 && { minHeight: metricHeight }]} />)}
+         </View>
+-        <Text style={[hs.copy, styles.empty]}>{durationLabel} · Indicador A · {number.format(data.durationA.population)} participações elegíveis</Text>
++        <Text style={[hs.copy, styles.empty]}>{durationDescription}</Text>
+         {data.overview.participations === 0 && <Text style={[hs.copy, styles.empty]}>Evento sem participações</Text>}
+       </View>
+       <AdminBiRanking ranking={data.ranking} title="Experiências concluídas" compact />
+@@ -88,8 +97,8 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
+ const styles = StyleSheet.create({
+   timing: { gap: 12, marginTop: 0 },
+   timeItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+-  scheduled: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderTopWidth: 1, borderTopColor: '#503463', paddingTop: 10 },
++  scheduled: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderTopWidth: 1, borderTopColor: adminBrand.border, paddingTop: 10 },
+   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+-  summaryMetric: { flexBasis: '46%', minWidth: 130 },
++  summaryMetric: { flexGrow: 0, flexBasis: '48%', minWidth: 0 },
+   empty: { marginTop: 8 },
+ });
+diff --git a/app/screens/admin/AdminHomeScreen.js b/app/screens/admin/AdminHomeScreen.js
+index 3714c059be4ab1f73071818c5ae2044230aeff3b..4860bb7ceb36dc569c802bdc45ec5069a6dd25a5 100644
+--- a/app/screens/admin/AdminHomeScreen.js
++++ b/app/screens/admin/AdminHomeScreen.js
+@@ -1,33 +1,84 @@
++import { liveColors as adminBrand } from './components/AdminLiveUI';
+ import { Pressable, StyleSheet, Text, View } from 'react-native';
+ import AdminLiveScreen from './components/AdminLiveScreen';
+-import { AdminIcon, AdminIconTile, AdminEventActions, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
++
++function HomeIcon({ name }) {
++  return <View style={styles.iconTile}><AdminIcon name={name} size={22} /></View>;
++}
+ 
+ export default function AdminHomeScreen({ navigation }) {
+-  return <AdminLiveScreen mode="tab" title="Painel Administrativo" subtitle="Gerencie eventos, equipe e indicadores da plataforma.">
+-    <View style={[s.card, styles.firstCard]}>
+-      <Pressable accessibilityRole="button" accessibilityLabel="Gerenciar eventos"
+-        onPress={() => navigation.navigate('AdminEvents')} style={({ pressed }) => [s.row, styles.mainLink, pressed && styles.pressed]}>
+-        <AdminIconTile name="calendar" />
+-        <View style={s.grow}><Text style={s.title}>Gerenciar eventos</Text><Text style={s.body}>Consulte e acompanhe os eventos ativos.</Text></View>
+-        <AdminIcon name="chevron" color={c.muted} size={18} />
++  const openEvents = () => navigation.navigate('AdminEvents');
++  return <AdminLiveScreen mode="tab" title="Painel Administrativo" subtitle="Gerencie sua plataforma em um só lugar.">
++    <Pressable accessibilityRole="button" accessibilityLabel="Gerenciar eventos"
++      onPress={openEvents} style={({ pressed }) => [s.card, styles.featured, pressed && styles.pressed]}>
++      <View style={styles.featuredHeader}>
++        <HomeIcon name="calendar" />
++        <Text style={[s.title, s.grow]}>Gerenciar eventos</Text>
++      </View>
++      <Text style={s.body}>Acompanhe e gerencie seus eventos ativos.</Text>
++      <View style={styles.featuredButton}>
++        <Text style={styles.featuredButtonText}>Acessar eventos</Text>
++        <AdminIcon name="chevron" color={c.text} size={16} />
++      </View>
++    </Pressable>
++
++    <Text accessibilityRole="header" style={styles.sectionTitle}>Ações rápidas</Text>
++    <View style={styles.quickRow}>
++      <Pressable accessibilityRole="button" accessibilityLabel="Criar evento"
++        onPress={() => navigation.navigate('AdminEventSetup', { origin: 'home' })}
++        style={({ pressed }) => [styles.quickCard, pressed && styles.pressed]}>
++        <View style={styles.calendarIcon}>
++          <HomeIcon name="calendar" />
++          <View style={styles.addBadge}><AdminIcon name="plus" color={c.text} size={12} /></View>
++        </View>
++        <Text style={styles.quickTitle}>Criar evento</Text>
++        <Text style={s.body}>Novo evento</Text>
++      </Pressable>
++      <Pressable accessibilityRole="button" accessibilityLabel="Catálogo de experiências"
++        onPress={() => navigation.navigate('AdminExperienceCatalog')}
++        style={({ pressed }) => [styles.quickCard, pressed && styles.pressed]}>
++        <HomeIcon name="folder" />
++        <Text style={styles.quickTitle}>Catálogo</Text>
++        <Text style={s.body}>Experiências</Text>
+       </Pressable>
+-      <AdminEventActions onCatalog={() => navigation.navigate('AdminExperienceCatalog')} onCreate={() => navigation.navigate('AdminEventSetup', { origin: 'home' })} />
+     </View>
+-    <Pressable style={({ pressed }) => [s.card, s.row, pressed && styles.pressed]}
++
++    <Text accessibilityRole="header" style={styles.sectionTitle}>Configurações</Text>
++    <Pressable style={({ pressed }) => [s.row, styles.settingsCard, pressed && styles.pressed]}
+       accessibilityRole="button" accessibilityLabel="Usuários e permissões"
+       onPress={() => navigation.navigate('AdminUsersPermissions')}>
+-      <AdminIconTile name="users" /><View style={s.grow}>
+-        <Text style={s.title}>Usuários e permissões</Text><Text style={s.body}>Administre acessos e papéis de administradores globais.</Text>
++      <HomeIcon name="users" />
++      <View style={s.grow}>
++        <Text style={styles.settingsTitle}>Usuários e permissões</Text>
++        <Text style={s.body}>Gerencie acessos administrativos.</Text>
+       </View>
+       <AdminIcon name="chevron" color={c.muted} size={18} />
+     </Pressable>
+-    <View style={styles.notice}><AdminIcon name="info" color={c.muted} size={16} />
+-      <Text style={[s.body, s.grow]}>Acesso exclusivo a administradores autorizados.</Text>
++    <View style={styles.notice}>
++      <AdminIcon name="shield" color={c.muted} size={16} />
++      <Text style={styles.noticeText}>Acesso exclusivo a administradores.</Text>
+     </View>
+   </AdminLiveScreen>;
+ }
+ const styles = StyleSheet.create({
+-  firstCard: { marginTop: 0 },
+-  mainLink: { minHeight: 64, paddingBottom: 14 }, pressed: { opacity: 0.75 },
+-  notice: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 12 },
++  featured: { marginTop: 8, backgroundColor: c.iconFill, borderColor: adminBrand.border, padding: 12 },
++  featuredHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
++  featuredButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch',
++    flexWrap: 'wrap', gap: 8, marginTop: 10, backgroundColor: c.accent, borderRadius: 12, minHeight: 44,
++    maxWidth: '100%', paddingHorizontal: 16, paddingVertical: 10 },
++  featuredButtonText: { color: c.text, fontSize: 15, lineHeight: 21, fontWeight: '700', flexShrink: 1 },
++  iconTile: { width: 36, height: 36, borderRadius: 10, backgroundColor: c.iconFill, alignItems: 'center', justifyContent: 'center' },
++  sectionTitle: { color: c.text, fontSize: 19, lineHeight: 26, fontWeight: '700', marginTop: 12, marginBottom: 8 },
++  quickRow: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
++  quickCard: { flex: 1, minWidth: 0, minHeight: 44, backgroundColor: c.surface, borderColor: adminBrand.border, borderWidth: 1, borderRadius: 16, padding: 10 },
++  calendarIcon: { alignSelf: 'flex-start' },
++  addBadge: { position: 'absolute', bottom: -2, right: -3, width: 18, height: 18, borderRadius: 9,
++    backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
++  quickTitle: { color: c.text, fontSize: 17, lineHeight: 23, fontWeight: '700', marginTop: 6 },
++  settingsCard: { backgroundColor: c.surface, borderColor: adminBrand.border, borderWidth: 1, borderRadius: 16, padding: 10, minHeight: 44 },
++  settingsTitle: { color: c.text, fontSize: 17, lineHeight: 23, fontWeight: '700' },
++  notice: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 14 },
++  noticeText: { color: c.muted, fontSize: 13, lineHeight: 19, flexShrink: 1, textAlign: 'center' },
++  pressed: { opacity: 0.75 },
+ });
+diff --git a/app/screens/admin/AdminOverviewScreen.js b/app/screens/admin/AdminOverviewScreen.js
+index c0312b462db32c6bca44c89c8ce9d5282b50170d..ca274bf8b522d0a13f8f7fb476877f18b99a23b9 100644
+--- a/app/screens/admin/AdminOverviewScreen.js
++++ b/app/screens/admin/AdminOverviewScreen.js
+@@ -10,7 +10,7 @@ import AdminNotice from './components/AdminNotice';
+ import AdminOptions from './components/AdminOptions';
+ import AdminRatings, { AdminDuration } from './components/AdminRatings';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { waitAdminDemoLatency } from './adminDemoLatency';
+ import { getOverview, listPeriodEvents } from './adminInsights';
+diff --git a/app/screens/admin/AdminPanelScreen.js b/app/screens/admin/AdminPanelScreen.js
+index 1ebf65e9f3d4f100af095a4e86e60d1afe03f365..82ea10dc307ecfbd881c6ebb881b4382ec96387c 100644
+--- a/app/screens/admin/AdminPanelScreen.js
++++ b/app/screens/admin/AdminPanelScreen.js
+@@ -5,7 +5,7 @@ import AdminCard from './components/AdminCard';
+ import AdminDemoTools from './components/AdminDemoTools';
+ import AdminMissing from './components/AdminMissing';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import { getPanelSummary } from './adminDemoState';
+ 
+diff --git a/app/screens/admin/AdminRealEventBiScreen.js b/app/screens/admin/AdminRealEventBiScreen.js
+index f3f45f218c555b89f61f032d648fb1891be9503a..a44b280a69fefcca0a809461a39d37aa3fb27032 100644
+--- a/app/screens/admin/AdminRealEventBiScreen.js
++++ b/app/screens/admin/AdminRealEventBiScreen.js
+@@ -3,7 +3,7 @@ import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminNotice from './components/AdminNotice';
+ import AdminButton from './components/AdminButton';
+-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ import { AdminBiRanking, AdminBiRatings } from './components/AdminBiResults';
+ import { adminEventPhases, formatAdminDate } from '../../services/adminEventsService';
+ import useAdminBi from './useAdminBi';
+diff --git a/app/screens/admin/AdminRealEventScreen.js b/app/screens/admin/AdminRealEventScreen.js
+index 802386b816d9b172a58629785113d750473beaeb..634682cc85b4619a7c11e55b0db1aa4a59da10b3 100644
+--- a/app/screens/admin/AdminRealEventScreen.js
++++ b/app/screens/admin/AdminRealEventScreen.js
+@@ -11,7 +11,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminSelectedEvent from './components/AdminSelectedEvent';
+ import AdminNotice from './components/AdminNotice';
+ import AdminButton from './components/AdminButton';
+-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ 
+ export default function AdminRealEventScreen({ navigation, route }) {
+   const eventId = route.params?.eventId;
+diff --git a/app/screens/admin/AdminRealEventStaffScreen.js b/app/screens/admin/AdminRealEventStaffScreen.js
+index 7da28c5e1918525d9740db2f65d48e907b94f614..348088126a58d0d88f2801affbd90a53520fd37d 100644
+--- a/app/screens/admin/AdminRealEventStaffScreen.js
++++ b/app/screens/admin/AdminRealEventStaffScreen.js
+@@ -13,7 +13,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+ import AdminConfirmDialog from './components/AdminConfirmDialog';
+-import { liveStyles as s } from './components/AdminLiveUI';
++import { liveStyles as s } from './components/AdminBrandUI';
+ 
+ export default function AdminRealEventStaffScreen({ navigation, eventId }) {
+   const auth = useAuth();
+diff --git a/app/screens/admin/AdminRealEventsScreen.js b/app/screens/admin/AdminRealEventsScreen.js
+index 8c2033056b5dbec2d80f7bbd9b9a319952764064..ea6e2c9f914b32e856988701b4f585120aff67e6 100644
+--- a/app/screens/admin/AdminRealEventsScreen.js
++++ b/app/screens/admin/AdminRealEventsScreen.js
+@@ -5,7 +5,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+ import AdminEventSummary from './components/AdminEventSummary';
+-import { AdminIcon, AdminEventActions, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, AdminEventActions, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ const filters = [{ value: 'all', label: 'Todos' }, { value: 'scheduled', label: 'Agendados' }, { value: 'open', label: 'Abertos' }, { value: 'closing', label: 'Encerrando' }];
+ 
+ export default function AdminRealEventsScreen({ navigation }) {
+@@ -48,6 +48,6 @@ const styles = StyleSheet.create({
+   input: { flex: 1, minWidth: 0, minHeight: 52, paddingVertical: 12, color: c.text, fontSize: 15 },
+   filters: { flexDirection: 'row', gap: 8, paddingBottom: 8 },
+   chip: { borderRadius: 24, borderWidth: 1, borderColor: c.border, paddingHorizontal: 18, paddingVertical: 12, minHeight: 44, justifyContent: 'center' },
+-  selected: { backgroundColor: c.accentStrong }, chipText: { color: c.text, fontSize: 14, fontWeight: '600' },
++  selected: { backgroundColor: c.accent }, chipText: { color: c.text, fontSize: 14, fontWeight: '600' },
+   section: { color: c.muted, fontSize: 12, fontWeight: '700', letterSpacing: 1.6, marginTop: 20, marginBottom: 2 },
+ });
+diff --git a/app/screens/admin/AdminRealHistoryScreen.js b/app/screens/admin/AdminRealHistoryScreen.js
+index 13b1954b9d9c5389c5a42b6f155e801bb2256008..a7b368381bdb5b3a309b089c545c49e184b77231 100644
+--- a/app/screens/admin/AdminRealHistoryScreen.js
++++ b/app/screens/admin/AdminRealHistoryScreen.js
+@@ -1,3 +1,4 @@
++import { liveColors as adminBrand } from './components/AdminLiveUI';
+ import { useEffect, useMemo, useState } from 'react';
+ import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+ import { formatAdminDate } from '../../services/adminEventsService';
+@@ -6,7 +7,7 @@ import AdminButton from './components/AdminButton';
+ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminNotice from './components/AdminNotice';
+ import { HistoryBadge, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
+-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ import useAdminHistory from './useAdminHistory';
+ 
+ const periods = [['all', 'Todo o período'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias']];
+@@ -33,9 +34,6 @@ export default function AdminRealHistoryScreen({ navigation }) {
+   return <AdminLiveScreen title="Histórico de eventos" subtitle="Consulte eventos encerrados e seus resultados agregados."
+     navigation={navigation} mode="tab" historyHeader
+     refreshControl={<RefreshControl refreshing={!waiting && Boolean(state.refreshing)} onRefresh={() => !waiting && state.refresh()} tintColor={c.accent} />}>
+-    <View style={styles.notice}><AdminIcon name="info" size={20} />
+-      <Text style={[hs.copy, s.grow]}>Somente eventos encerrados aparecem aqui.</Text>
+-    </View>
+     <View style={styles.search}>
+       <AdminIcon name="search" color={c.muted} />
+       <TextInput accessibilityLabel="Pesquisar por nome ou código" placeholder="Nome ou código do evento"
+@@ -95,17 +93,15 @@ function HistoryCard({ event, onOpen }) {
+ }
+ 
+ const styles = StyleSheet.create({
+-  notice: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#1c1030',
+-    borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 11 },
+   search: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: c.border,
+     borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 14, marginVertical: 8 },
+   input: { flex: 1, minWidth: 0, minHeight: 52, color: c.text, fontSize: 15 },
+   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+   filter: { flexGrow: 1, flexBasis: '46%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 14,
+-    borderWidth: 1, paddingHorizontal: 9, paddingVertical: 6, borderColor: '#795395', backgroundColor: c.surface },
++    borderWidth: 1, paddingHorizontal: 9, paddingVertical: 6, borderColor: adminBrand.border, backgroundColor: c.surface },
+   filterText: { color: c.muted, fontSize: 13, textAlign: 'center' },
+   wideFilter: { flexBasis: '22%' },
+-  selected: { backgroundColor: c.accentStrong, borderColor: c.border },
++  selected: { backgroundColor: c.accent, borderColor: c.border },
+   selectedText: { color: c.text, fontWeight: '700' },
+   cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+   cardTitle: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginBottom: 6 },
+diff --git a/app/screens/admin/AdminStationDetailScreen.js b/app/screens/admin/AdminStationDetailScreen.js
+index 708859ee90ccee21086a4c0289bcf4d1ef36dfa4..493ea1142d6ced0b44d8ab4509f329d48ae265f0 100644
+--- a/app/screens/admin/AdminStationDetailScreen.js
++++ b/app/screens/admin/AdminStationDetailScreen.js
+@@ -10,7 +10,7 @@ import AdminField from './components/AdminField';
+ import AdminMissing from './components/AdminMissing';
+ import AdminNotice from './components/AdminNotice';
+ import AdminScreen from './components/AdminScreen';
+-import { adminColors } from './components/adminTheme';
++import { adminColors } from './components/AdminAccentTheme';
+ import { useAdminDemo } from './AdminDemoContext';
+ import {
+   ADMIN_PENDING_CALL_MESSAGE,
+diff --git a/app/screens/admin/AdminStructureScreen.js b/app/screens/admin/AdminStructureScreen.js
+index 8bde25252f3129485ed6711b05d278a002c0a958..7b0ce2473943c31a4f10ccb0a82256d230f57b0e 100644
+--- a/app/screens/admin/AdminStructureScreen.js
++++ b/app/screens/admin/AdminStructureScreen.js
+@@ -1,3 +1,4 @@
++import AdminStationActions, { StationRemovalHint } from './components/AdminStationActions';
+ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+ import { RefreshControl, Pressable, StyleSheet, Text, View } from 'react-native';
+ import { usePreventRemove } from '@react-navigation/native';
+@@ -13,7 +14,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminButton from './components/AdminButton';
+ import AdminNotice from './components/AdminNotice';
+ import AdminConfirmDialog from './components/AdminConfirmDialog';
+-import { AdminIcon, AdminIconTile, liveStyles as s, liveColors as c } from './components/AdminLiveUI';
++import { AdminIcon, AdminIconTile, liveStyles as s, liveColors as c } from './components/AdminBrandUI';
+ import { SettingsField } from './components/AdminScheduleFields';
+ 
+ const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+@@ -168,12 +169,11 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
+         <AdminButton label="Confirmar gravação" disabled={locked} onPress={() => save(draft)} />
+         <AdminButton label="Cancelar" variant="ghost" disabled={state.busy} onPress={() => setEditor(null)} />
+       </View> : station ? <View style={s.card}>
+-        <CatalogIcon iconKey={group.iconKey} /><Text style={s.body}>{group.name}</Text><Text style={s.title}>{station.label}</Text>
++        <CatalogIcon color={c.onAccent} iconKey={group.iconKey} /><Text style={s.body}>{group.name}</Text><Text style={s.title}>{station.label}</Text>
+         <Text style={station.availability === 'available' ? styles.available : s.body}>{status(station)}</Text>
+         <Text style={s.body}>{station.pendingServiceSessionId ? 'Chamada pendente' : 'Sem chamada pendente'}</Text>
+-        <AdminButton label="Editar identificação" variant="secondary" disabled={locked} onPress={() => begin('renameStation', group, station)} />
+-        {station.canRemove === true && <AdminButton label="Remover estação" variant="ghost" compact disabled={locked}
+-          onPress={() => askRemoval(group, station)} />}
++        <AdminStationActions label={station.label} canRemove={station.canRemove === true} disabled={locked} onEdit={() => begin('renameStation', group, station)} onRemove={() => askRemoval(group, station)} />
++        {station.canRemove !== true && <StationRemovalHint />}
+         <AdminButton label={station.availability === 'available' ? 'Tornar indisponível' : 'Tornar disponível'} disabled={locked}
+           onPress={() => ask({ flow, kind: 'availability', experienceId: group.id, stationId: station.id,
+             original: station.availability, value: station.availability === 'available' ? 'unavailable' : 'available' })} />
+@@ -185,24 +185,16 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
+         <Text accessibilityRole="header" style={[s.title, styles.heading]}>{selectedGroup ? 'Experiência selecionada' : 'Experiências do evento'}</Text>
+         {!groups.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
+         {(selectedGroup ? [selectedGroup] : groups).map(item => <View key={item.id} style={s.card}>
+-          <View style={s.row}><CatalogIcon iconKey={item.iconKey} /><View style={s.grow}><Text style={s.title}>{item.name}</Text>
++          <View style={s.row}><CatalogIcon color={c.onAccent} iconKey={item.iconKey} /><View style={s.grow}><Text style={s.title}>{item.name}</Text>
+             <Text style={s.body}>{count(item.stations.length, 'estação', 'estações')}</Text></View></View>
+           <AdminButton label="Editar nome" accessibilityLabel={'Editar experiência ' + item.name} variant="ghost" compact disabled={locked}
+             onPress={() => begin('renameExperience', item)} />
+-          {item.stations.map(row => <View key={row.id}><Pressable accessibilityRole="button"
+-            accessibilityLabel={row.label + ', ' + item.name + ', ' + status(row) + (row.pendingServiceSessionId ? ', chamada pendente' : '')}
+-            onPress={() => setSelection({ flow, experienceId: item.id, stationId: row.id })}
+-            style={({ pressed }) => [styles.station, s.row, pressed && styles.pressed]}>
+-            <CatalogIcon iconKey={item.iconKey} size={20} /><View style={s.grow}><Text style={styles.label}>{row.label}</Text>
+-              {row.pendingServiceSessionId && <Text style={s.body}>Chamada pendente</Text>}</View>
+-            <Text style={row.availability === 'available' ? styles.available : styles.offline}>{status(row)}</Text>
+-            <AdminIcon name="chevron" size={18} />
+-          </Pressable>
+-          {row.canRemove === true && <AdminButton label="Remover estação"
+-            accessibilityLabel={`Remover estação ${row.label} de ${item.name}`} variant="ghost" compact disabled={locked}
+-            onPress={() => askRemoval(item, row)} />}
+-          </View>)}
+-          <AdminButton label="Adicionar estação" accessibilityLabel={'Adicionar estação em ' + item.name} disabled={locked}
++          {item.stations.map(row => <View key={row.id}><View style={[styles.station, s.row]}>
++            <Pressable accessibilityRole="button" accessibilityLabel={row.label + ', ' + item.name + ', ' + status(row)} onPress={() => setSelection({ flow, experienceId: item.id, stationId: row.id })} style={[s.row, s.grow]}>
++              <CatalogIcon color={c.onAccent} iconKey={item.iconKey} size={20} /><View style={s.grow}><Text style={styles.label}>{row.label}</Text><Text style={row.availability === 'available' ? styles.available : styles.offline}>{status(row)}</Text>{row.pendingServiceSessionId && <Text style={s.body}>Chamada pendente</Text>}</View>
++            </Pressable><AdminStationActions label={row.label} canRemove={row.canRemove === true} disabled={locked} onEdit={() => begin('renameStation', item, row)} onRemove={() => askRemoval(item, row)} />
++          </View>{row.canRemove !== true && <StationRemovalHint />}</View>)}
++          <AdminButton label="+ Adicionar estação" accessibilityLabel={'Adicionar estação em ' + item.name} disabled={locked}
+             variant="secondary" onPress={() => begin('addStation', item)} />
+         </View>)}
+       </>}
+diff --git a/app/screens/admin/AdminUsersPermissionsScreen.js b/app/screens/admin/AdminUsersPermissionsScreen.js
+index 69620e1e8ad6c26f7a93841d1dcf24fe9896c51d..5be4b7caab0ad65cb8c3a781f565aa889be0339d 100644
+--- a/app/screens/admin/AdminUsersPermissionsScreen.js
++++ b/app/screens/admin/AdminUsersPermissionsScreen.js
+@@ -15,7 +15,7 @@ import AdminButton from './components/AdminButton';
+ import AdminField from './components/AdminField';
+ import AdminNotice from './components/AdminNotice';
+ import AdminConfirmDialog from './components/AdminConfirmDialog';
+-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
+ 
+ const accessMessage = 'A sessão não permite consultar permissões. Entre novamente.';
+ const denied = error => [401, 403].includes(error?.status);
+diff --git a/app/screens/admin/components/AdminAudience.js b/app/screens/admin/components/AdminAudience.js
+index 3625b53380dd136c3a72df15c11d0f88fad51d27..f27cca40c6a090506dab62a87c8daf302ca74f1f 100644
+--- a/app/screens/admin/components/AdminAudience.js
++++ b/app/screens/admin/components/AdminAudience.js
+@@ -1,6 +1,6 @@
+ import { Text, View } from 'react-native';
+ import { HistoryHeading, historyStyles as hs } from './AdminHistoryUI';
+-import { liveColors as c } from './AdminLiveUI';
++import { liveColors as c } from './AdminBrandUI';
+ 
+ const reasons = { NO_HISTORY: 'Indisponível por falta de histórico adequado.', INSUFFICIENT_SAMPLE: 'Amostra insuficiente para divulgação.',
+   INCOMPATIBLE_VERSION: 'Versões de questionário incompatíveis.' };
+diff --git a/app/screens/admin/components/AdminBiResults.js b/app/screens/admin/components/AdminBiResults.js
+index a559642f28775707ae22113f9184ee51d87c867f..6b5f081ddc43c77b8c3efb42180be60b198c2f89 100644
+--- a/app/screens/admin/components/AdminBiResults.js
++++ b/app/screens/admin/components/AdminBiResults.js
+@@ -1,6 +1,7 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { StyleSheet, Text, View } from 'react-native';
+ import { HistoryHeading, historyStyles as hs } from './AdminHistoryUI';
+-import { liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { liveColors as c, liveStyles as s } from './AdminBrandUI';
+ 
+ const decimal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+ export const formatBiRating = mean => mean === null ? 'Sem avaliações' : `${decimal.format(mean)} / 5`;
+@@ -46,9 +47,9 @@ export function AdminBiRatings({ ratings, compact = false }) {
+ const styles = StyleSheet.create({
+   barRow: { gap: 6, marginTop: 14 },
+   track: { backgroundColor: '#31233e', height: 10, borderRadius: 8, overflow: 'hidden' },
+-  fill: { backgroundColor: '#a337df', height: '100%', borderRadius: 8 },
++  fill: { backgroundColor: adminBrand.accentStrong, height: '100%', borderRadius: 8 },
+   compactRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7,
+-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#503463' },
++    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: adminBrand.border },
+   compactLabel: { color: c.text, fontSize: 13, flexBasis: '34%', flexShrink: 1, minWidth: 0 },
+   compactTrack: { flex: 1, minWidth: 18, height: 8 },
+   compactValue: { color: c.muted, fontSize: 13, fontVariant: ['tabular-nums'],
+diff --git a/app/screens/admin/components/AdminBottomBar.js b/app/screens/admin/components/AdminBottomBar.js
+index e9b4c5b39ef847133162b1700321379bc7c61bc4..e1bb726242122c59a2716a974fba5de6af316d08 100644
+--- a/app/screens/admin/components/AdminBottomBar.js
++++ b/app/screens/admin/components/AdminBottomBar.js
+@@ -1,6 +1,6 @@
+ import { Pressable, StyleSheet, Text, View } from 'react-native';
+ import { SafeAreaView } from 'react-native-safe-area-context';
+-import { AdminIcon, liveColors as c } from './AdminLiveUI';
++import { AdminIcon, liveColors as c } from './AdminBrandUI';
+ 
+ const tabs = [['Home', 'home'], ['Histórico', 'history'], ['BI', 'chart']];
+ export default function AdminBottomBar({ active, onSelect, onLongPress }) {
+diff --git a/app/screens/admin/components/AdminButton.js b/app/screens/admin/components/AdminButton.js
+index f29ace8a93e8eceea1b7c528e651a0301e290f19..cd287750ce0779da5b1249723fc5afe53355bfd3 100644
+--- a/app/screens/admin/components/AdminButton.js
++++ b/app/screens/admin/components/AdminButton.js
+@@ -1,9 +1,9 @@
+ import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+ 
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ const variants = {
+-  primary: { fill: { backgroundColor: adminColors.accentStrong }, text: adminColors.onAccent },
++  primary: { fill: { backgroundColor: adminColors.accent }, text: adminColors.onAccent },
+   secondary: {
+     fill: { backgroundColor: adminColors.surfaceRaised, borderColor: adminColors.border, borderWidth: 1 },
+     text: adminColors.text,
+@@ -41,6 +41,7 @@ export default function AdminButton({
+         compact && styles.compact,
+         colors.fill,
+         isOption && selected && styles.selected,
++        isDisabled && (variant === 'primary' || (isOption && selected)) && styles.disabledPrimary,
+         isDisabled && styles.disabled,
+         pressed && !isDisabled && styles.pressed,
+       ]}
+@@ -72,7 +73,8 @@ const styles = StyleSheet.create({
+     paddingVertical: 12,
+   },
+   compact: { borderRadius: 8, marginTop: 8, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8 },
+-  selected: { backgroundColor: adminColors.accentStrong, borderColor: adminColors.accent },
++  selected: { backgroundColor: adminColors.accent, borderColor: adminColors.accent },
++  disabledPrimary: { backgroundColor: adminColors.accentStrong },
+   disabled: { opacity: 0.45 },
+   pressed: { opacity: 0.75 },
+   spinner: { marginRight: 8 },
+diff --git a/app/screens/admin/components/AdminCard.js b/app/screens/admin/components/AdminCard.js
+index f9847a8b12ce18e1a62cfa2b29238f9374c35b2c..f3d03d663884a6d41ce6e8aa98bf5ae006dfe0aa 100644
+--- a/app/screens/admin/components/AdminCard.js
++++ b/app/screens/admin/components/AdminCard.js
+@@ -1,6 +1,6 @@
+ import { Pressable, StyleSheet, View } from 'react-native';
+ 
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ // Cartão escuro da Área Admin. "accent" desenha a faixa roxa à esquerda; com
+ // onPress o cartão vira botão acessível.
+diff --git a/app/screens/admin/components/AdminConfirmDialog.js b/app/screens/admin/components/AdminConfirmDialog.js
+index 2e34788c21dec1b46142704c563547f579c05cfb..17348e967b08720f8ef17c6dba4da1fecee27e93 100644
+--- a/app/screens/admin/components/AdminConfirmDialog.js
++++ b/app/screens/admin/components/AdminConfirmDialog.js
+@@ -1,7 +1,7 @@
+ import { Modal, StyleSheet, Text, View } from 'react-native';
+ 
+ import AdminButton from './AdminButton';
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ // Confirmação antes de qualquer ação simulada relevante.
+ export default function AdminConfirmDialog({
+diff --git a/app/screens/admin/components/AdminDemoTools.js b/app/screens/admin/components/AdminDemoTools.js
+index d31b25254fb3b676274fc3974120e5001e283164..c2fdebf774bfb778b2a832ab1316eb4007a308fe 100644
+--- a/app/screens/admin/components/AdminDemoTools.js
++++ b/app/screens/admin/components/AdminDemoTools.js
+@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
+ import { formatInstantWithZone } from '../adminTime';
+ import { useAdminDemo } from '../AdminDemoContext';
+ import AdminButton from './AdminButton';
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ // Ferramentas exclusivas da demonstração: relógio de teste controlado (as
+ // fases dependem dele) e erro simulado na próxima ação.
+diff --git a/app/screens/admin/components/AdminEventAccess.js b/app/screens/admin/components/AdminEventAccess.js
+index 751df66e469145eb9b890a946d5b57761bc4a7d0..e83d889818e8f4e7ec87e480f40feae48efffb03 100644
+--- a/app/screens/admin/components/AdminEventAccess.js
++++ b/app/screens/admin/components/AdminEventAccess.js
+@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
+ import { Clipboard, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+ import AdminButton from './AdminButton';
+ import { SettingsField, SettingsSection } from './AdminScheduleFields';
+-import { liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { liveColors as c, liveStyles as s } from './AdminBrandUI';
+ 
+ export function eventQrPayload(code) {
+   if (typeof code !== 'string' || code.length < 4 || code.length > 64 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code)) {
+diff --git a/app/screens/admin/components/AdminEventSummary.js b/app/screens/admin/components/AdminEventSummary.js
+index 5ff9f577e4e0f5967aee2f442f91718ee4bdf3a9..146b114dd62f8647f4c9ee027e89e83ff1f9fdc6 100644
+--- a/app/screens/admin/components/AdminEventSummary.js
++++ b/app/screens/admin/components/AdminEventSummary.js
+@@ -1,7 +1,8 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { StyleSheet, Text, View } from 'react-native';
+ import { adminEventPhases, formatAdminDate } from '../../../services/adminEventsService';
+-import { adminColors as c } from './adminTheme';
+-import { AdminIcon, AdminIconTile, liveColors, liveStyles as s } from './AdminLiveUI';
++import { adminColors as c } from './AdminAccentTheme';
++import { AdminIcon, AdminIconTile, liveColors, liveStyles as s } from './AdminBrandUI';
+ 
+ export function AdminEventPhaseBadge({ phase }) {
+   const color = { open: '#00e5aa', scheduled: '#77d3ff', closing: '#ffe44c', not_ready: '#dac0ef' }[phase] || liveColors.muted;
+@@ -41,6 +42,6 @@ const styles = StyleSheet.create({ name: { color: c.text, fontSize: 19, fontWeig
+   eventName: { flexGrow: 1, flexBasis: 150, minWidth: 0, fontSize: 18, lineHeight: 24 },
+   badge: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 3, fontSize: 11, lineHeight: 16, fontWeight: '700', flexShrink: 1, textTransform: 'uppercase' },
+   date: { color: liveColors.muted, fontSize: 13, lineHeight: 19, marginTop: 6 },
+-  readiness: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderColor: '#42304f', marginTop: 14, paddingTop: 12 },
++  readiness: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderColor: adminBrand.border, marginTop: 14, paddingTop: 12 },
+   readyText: { flex: 1, color: liveColors.text, fontSize: 14, lineHeight: 20 },
+ });
+diff --git a/app/screens/admin/components/AdminEventTemplatePicker.js b/app/screens/admin/components/AdminEventTemplatePicker.js
+index 44f51e101bdcd15a779c24f3b4e61f69a64f74d6..79874c0385b50e925a7a6fc1f88a80c78a712f36 100644
+--- a/app/screens/admin/components/AdminEventTemplatePicker.js
++++ b/app/screens/admin/components/AdminEventTemplatePicker.js
+@@ -4,7 +4,7 @@ import { catalogAccessDenied, catalogError, catalogIcons, catalogSearch, listCat
+ import AdminButton from './AdminButton';
+ import AdminNotice from './AdminNotice';
+ import { SettingsField, SettingsSection } from './AdminScheduleFields';
+-import { liveStyles as s } from './AdminLiveUI';
++import { liveStyles as s } from './AdminBrandUI';
+ 
+ const empty = { items: [], nextCursor: null, loading: true, error: null };
+ 
+diff --git a/app/screens/admin/components/AdminField.js b/app/screens/admin/components/AdminField.js
+index 17aaa714035f2c7312e0e0da56b8521dda76c738..04146d7c7bcae9f5fcf16094fe7a2301d873623c 100644
+--- a/app/screens/admin/components/AdminField.js
++++ b/app/screens/admin/components/AdminField.js
+@@ -1,6 +1,6 @@
+ import { StyleSheet, Text, TextInput, View } from 'react-native';
+ 
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ // Campo de formulário com rótulo, dica e erro associados (acessíveis).
+ export default function AdminField({
+diff --git a/app/screens/admin/components/AdminGeneralBiResults.js b/app/screens/admin/components/AdminGeneralBiResults.js
+index 3f716e533ec7b6c6c5de41a63dcafbc3aa86a2d1..a3890fcb4a34ef5b4d6bf926ef951235bb82b8af 100644
+--- a/app/screens/admin/components/AdminGeneralBiResults.js
++++ b/app/screens/admin/components/AdminGeneralBiResults.js
+@@ -1,6 +1,6 @@
+ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+ import { formatBiRating } from './AdminBiResults';
+-import { AdminIcon, liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './AdminBrandUI';
+ import { formatBiDuration } from '../AdminRealEventBiScreen';
+ 
+ const heading = (icon, label, style) => <View style={[styles.heading,style]}><AdminIcon name={icon} size={20} />
+diff --git a/app/screens/admin/components/AdminHistoryUI.js b/app/screens/admin/components/AdminHistoryUI.js
+index 8d9aeaea1d5284868f1fbd159b861b5a3e5e47a6..ce5fede89bb9b86ae7d12899b65567c79a7f7973 100644
+--- a/app/screens/admin/components/AdminHistoryUI.js
++++ b/app/screens/admin/components/AdminHistoryUI.js
+@@ -1,5 +1,6 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { Pressable, StyleSheet, Text, View } from 'react-native';
+-import { AdminIcon, liveColors as c } from './AdminLiveUI';
++import { AdminIcon, liveColors as c } from './AdminBrandUI';
+ 
+ export function HistoryBadge() {
+   return <Text style={historyStyles.badge}>Encerrado</Text>;
+@@ -18,9 +19,9 @@ export function HistoryDetailLink({ label, onPress }) {
+   </Pressable>;
+ }
+ 
+-export function HistoryMetric({ icon, label, value, detail, centered = false, accessibilityLabel, style }) {
++export function HistoryMetric({ icon, label, value, detail, centered = false, accessibilityLabel, style, onLayout }) {
+   return <View accessible accessibilityLabel={accessibilityLabel ?? `${label}: ${value}${detail ? `, ${detail}` : ''}`}
+-    style={[historyStyles.tile, centered ? styles.centered : styles.inline, style]}>
++    onLayout={onLayout} style={[historyStyles.tile, centered ? styles.centered : styles.inline, style]}>
+     <AdminIcon name={icon} size={centered ? 23 : 19} />
+     <Text style={[historyStyles.copy, centered ? styles.centeredText : styles.inlineText]}>
+       <Text style={styles.value}>{value}</Text>{'\n'}{label}
+@@ -31,11 +32,11 @@ export function HistoryMetric({ icon, label, value, detail, centered = false, ac
+ 
+ export const historyStyles = StyleSheet.create({
+   panel: { backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: 16, padding: 12, marginTop: 12 },
+-  tile: { backgroundColor: '#241832', borderColor: '#795395', borderWidth: 1, borderRadius: 12, padding: 8 },
++  tile: { backgroundColor: '#241832', borderColor: adminBrand.border, borderWidth: 1, borderRadius: 12, padding: 8 },
+   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+   title: { color: c.text, fontSize: 18, fontWeight: '700', flexShrink: 1 },
+   copy: { color: c.muted, fontSize: 13, lineHeight: 18 },
+-  badge: { color: '#f1dbff', backgroundColor: '#36224c', borderWidth: 1, borderColor: '#a779bd',
++  badge: { color: '#f1dbff', backgroundColor: '#36224c', borderWidth: 1, borderColor: adminBrand.border,
+     borderRadius: 14, overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 4,
+     alignSelf: 'flex-start', fontSize: 12, fontWeight: '600' },
+ });
+diff --git a/app/screens/admin/components/AdminLiveScreen.js b/app/screens/admin/components/AdminLiveScreen.js
+index fea09b8e2e6d4969e328043b8839691c8dac758e..537198d0ff8a07412d8e1b4bfc0b459f8466ed5f 100644
+--- a/app/screens/admin/components/AdminLiveScreen.js
++++ b/app/screens/admin/components/AdminLiveScreen.js
+@@ -1,9 +1,10 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+ import { SafeAreaView } from 'react-native-safe-area-context';
+ import { useEffect, useRef } from 'react';
+ import { useAuth } from '../../../context/AuthContext';
+ import { adminReadOwner } from '../useAdminEvents';
+-import { AdminIcon, liveColors as c } from './AdminLiveUI';
++import { AdminIcon, liveColors as c } from './AdminBrandUI';
+ import AdminBottomBar from './AdminBottomBar';
+ 
+ function AdminTabHeader({ brand, onLogout }) {
+@@ -11,7 +12,7 @@ function AdminTabHeader({ brand, onLogout }) {
+     {brand}
+     <Pressable accessibilityRole="button" accessibilityLabel="Sair da conta"
+       style={({ pressed }) => [styles.logout, pressed && styles.backPressed]} onPress={onLogout}>
+-      <AdminIcon name="logout" color={c.text} size={20} /><Text style={styles.logoutText}>Sair da conta</Text>
++      <AdminIcon name="logout" color={c.text} size={20} />
+     </Pressable>
+   </View>;
+ }
+@@ -78,8 +79,8 @@ const styles = StyleSheet.create({
+     borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
+   adminBadgeText: { color: c.text, fontSize: 13, fontWeight: '700' },
+   backRow: { paddingHorizontal: 20, width: '100%', maxWidth: 840, alignSelf: 'center' },
+-  logout: { flexDirection: 'row', gap: 7, alignItems: 'center', borderWidth: 1, borderColor: c.border, borderRadius: 16, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8 },
+-  logoutText: { color: c.text, fontSize: 13 },
++  logout: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
++    borderColor: adminBrand.border, borderRadius: 12, backgroundColor: c.surface },
+   content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 840, alignSelf: 'center' },
+   eyebrow: { color: c.muted, fontSize: 12, lineHeight: 18, fontWeight: '700', letterSpacing: 2, marginTop: 12 },
+   title: { color: c.text, fontSize: 28, lineHeight: 35, fontWeight: '700', marginTop: 8 },
+diff --git a/app/screens/admin/components/AdminNotice.js b/app/screens/admin/components/AdminNotice.js
+index 1a3663489ebdbc3b36c3464d2f5e17f8d30bd0d0..4be98b5c6a3b42f7474a22857c0986acd8bbe0b9 100644
+--- a/app/screens/admin/components/AdminNotice.js
++++ b/app/screens/admin/components/AdminNotice.js
+@@ -1,6 +1,6 @@
+ import { StyleSheet, Text, View } from 'react-native';
+ 
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ const tones = {
+   info: { background: adminColors.infoSurface, border: adminColors.info, text: adminColors.info },
+diff --git a/app/screens/admin/components/AdminOperationCards.js b/app/screens/admin/components/AdminOperationCards.js
+index 1e00c7dab52cd75fe97280d2211ee6dc3ab2ffb5..18bde86d0888922c48040947c1b3c779993f9ee5 100644
+--- a/app/screens/admin/components/AdminOperationCards.js
++++ b/app/screens/admin/components/AdminOperationCards.js
+@@ -1,8 +1,9 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { Pressable, StyleSheet, Text, View } from 'react-native';
+ import { formatAdminDate } from '../../../services/adminEventsService';
+ import AdminButton from './AdminButton';
+ import { AdminEventPhaseBadge } from './AdminEventSummary';
+-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminBrandUI';
+ 
+ export function OperationEventCard({ view, onRefresh }) {
+   const ready = view.effectivePhase === 'open';
+@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
+   badge: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 3, fontSize: 11, lineHeight: 16,
+     fontWeight: '700', flexShrink: 1 },
+   queueAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, marginTop: 12,
+-    paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: '#7124b0' },
++    paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: adminBrand.accent },
+   queueLabel: { color: c.onAccent, flexShrink: 1, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+   closureActions: { marginTop: 12, gap: 8 },
+   closureAction: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, padding: 10,
+diff --git a/app/screens/admin/components/AdminOptions.js b/app/screens/admin/components/AdminOptions.js
+index e0fd4893d3209429bf5b9851f5ed004c97e9a8bf..bb8dff5b01067ec0b218dfcfe3c45fb98fd9a673 100644
+--- a/app/screens/admin/components/AdminOptions.js
++++ b/app/screens/admin/components/AdminOptions.js
+@@ -1,7 +1,7 @@
+ import { StyleSheet, Text, View } from 'react-native';
+ 
+ import AdminButton from './AdminButton';
+-import { adminColors } from './adminTheme';
++import { adminColors } from './AdminAccentTheme';
+ 
+ // Grupo de opções de escolha única (fuso, filtros, fila externa, modo).
+ export default function AdminOptions({ label, hint, options, value, onChange, error, disabled = false }) {
+diff --git a/app/screens/admin/components/AdminPhaseBadge.js b/app/screens/admin/components/AdminPhaseBadge.js
+index d5a485f6d9b25132d2af33296221873be11f98ee..14d3180cddb172af823d72f186e82582d5bd180b 100644
+--- a/app/screens/admin/components/AdminPhaseBadge.js
++++ b/app/screens/admin/components/AdminPhaseBadge.js
+@@ -1,7 +1,7 @@
+ import { StyleSheet, Text, View } from 'react-native';
+ 
+ import { adminPhaseLabels } from '../../../data/adminDemoData';
+-import { adminColors, adminPhaseColors } from './adminTheme';
++import { adminColors, adminPhaseColors } from './AdminAccentTheme';
+ 
+ // Etiqueta da fase efetiva (Agendado, Aberto, Encerrando, Encerrado).
+ export default function AdminPhaseBadge({ phase, waitingReadiness = false }) {
+diff --git a/app/screens/admin/components/AdminRatings.js b/app/screens/admin/components/AdminRatings.js
+index 9d4991f54b95e6c9074b3788856a6bf404074c9a..3ab8afbc91c9426732d0c0e9348f62b32342942b 100644
+--- a/app/screens/admin/components/AdminRatings.js
++++ b/app/screens/admin/components/AdminRatings.js
+@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
+ 
+ import { ADMIN_MIN_GROUP_SIZE } from '../../../data/adminDemoData';
+ import { formatAverage } from '../adminInsights';
+-import { adminColors } from './adminTheme';
++import { adminColors } from './AdminAccentTheme';
+ 
+ // Avaliações enviadas (D08: uma por participação, nota vigente). Abaixo do
+ // mínimo do grupo mostra "Dados insuficientes", sem média nem distribuição.
+diff --git a/app/screens/admin/components/AdminScheduleFields.js b/app/screens/admin/components/AdminScheduleFields.js
+index f57872724a2720b77a5869ee4e93569aaffeb849..3ad186ac8fcc5ba42ab765b9836b9534e8567458 100644
+--- a/app/screens/admin/components/AdminScheduleFields.js
++++ b/app/screens/admin/components/AdminScheduleFields.js
+@@ -1,8 +1,9 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { useState } from 'react';
+ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+ import AdminButton from './AdminButton';
+-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminBrandUI';
+ import { resolveEventTime, scheduleFields } from '../adminScheduleForm';
+ 
+ export function SettingsSection({ title, icon, iconColor, headerIcon, children }) {
+@@ -76,7 +77,7 @@ const styles = StyleSheet.create({
+   label: { color: c.text, fontSize: 15 },
+   wrapLabel: { flexShrink: 1 },
+   input: { minHeight: 44, justifyContent: 'center', color: c.text, fontSize: 16, backgroundColor: c.background,
+-    borderRadius: 9, borderWidth: 1, borderColor: '#a189ba', paddingHorizontal: 12, paddingVertical: 8 },
++    borderRadius: 9, borderWidth: 1, borderColor: adminBrand.border, paddingHorizontal: 12, paddingVertical: 8 },
+   readOnly: { backgroundColor: '#252033', borderColor: '#54465f' },
+   pickerButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+ });
+diff --git a/app/screens/admin/components/AdminScreen.js b/app/screens/admin/components/AdminScreen.js
+index 2d32940cf2c06ce3c81bde2b2d32881c7237a5ac..78f207524aa7c7cb4f761a8ba7bc4813c6af83f5 100644
+--- a/app/screens/admin/components/AdminScreen.js
++++ b/app/screens/admin/components/AdminScreen.js
+@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
+ 
+ import { ADMIN_DEMO_LABEL } from '../../../data/adminDemoData';
+ import AdminButton from './AdminButton';
+-import { adminColors, adminSpacing } from './adminTheme';
++import { adminColors, adminSpacing } from './AdminAccentTheme';
+ 
+ // Estrutura comum das telas Admin: área segura, botão de voltar, título,
+ // faixa fixa de MODO DEMONSTRAÇÃO (nunca omitida), teclado e rolagem.
+diff --git a/app/screens/admin/components/AdminSelectedEvent.js b/app/screens/admin/components/AdminSelectedEvent.js
+index ac68e42f7b4db355c59c82f3a7d8cb8ac3bf8b08..b1df5f784e99303c20cbbc0fcfb77ae6d40cd388 100644
+--- a/app/screens/admin/components/AdminSelectedEvent.js
++++ b/app/screens/admin/components/AdminSelectedEvent.js
+@@ -1,8 +1,9 @@
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import { Pressable, StyleSheet, Text, View } from 'react-native';
+ import { formatAdminDate } from '../../../services/adminEventsService';
+ import { adminEventAreas, adminReadinessRequirements } from '../adminEventManagement';
+ import { AdminEventPhaseBadge } from './AdminEventSummary';
+-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminBrandUI';
+ 
+ export default function AdminSelectedEvent({ event, readiness, expanded, onToggle, onArea }) {
+   return <View style={s.card}>
+@@ -50,5 +51,5 @@ const styles = StyleSheet.create({
+   status: { flex: 1, color: c.text, fontSize: 15, fontWeight: '700' },
+   action: { minHeight: 44, justifyContent: 'center', paddingVertical: 6 },
+   link: { color: '#ddc4f2', fontSize: 13, fontWeight: '600', flexShrink: 1 },
+-  requirement: { borderTopWidth: 1, borderColor: '#42304f', paddingVertical: 6 },
++  requirement: { borderTopWidth: 1, borderColor: adminBrand.border, paddingVertical: 6 },
+ });
+diff --git a/app/screens/admin/components/AdminSetupSteps.js b/app/screens/admin/components/AdminSetupSteps.js
+index c07dcdaf288a02520e5610c1337f2c8a71bc633a..ecb15ccc7a57f8a8000395c26938fa5b62a967b1 100644
+--- a/app/screens/admin/components/AdminSetupSteps.js
++++ b/app/screens/admin/components/AdminSetupSteps.js
+@@ -1,3 +1,5 @@
++import AdminStationActions, { StationRemovalHint } from './AdminStationActions';
++import { liveColors as adminBrand } from './AdminLiveUI';
+ import CatalogIcon from '../../../components/ui/CatalogIcon';
+ import { catalogIcons } from '../../../components/ui/catalogIcons';
+ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+@@ -9,7 +11,7 @@ import { resolveEventTime, scheduleFields } from '../adminScheduleForm';
+ import AdminButton from './AdminButton';
+ import AdminNotice from './AdminNotice';
+ import { ScheduleDateTime, SettingsField, SettingsSection } from './AdminScheduleFields';
+-import { AdminIcon, liveColors as c, liveStyles as s } from './AdminLiveUI';
++import { AdminIcon, liveColors as c, liveStyles as s } from './AdminBrandUI';
+ 
+ export const stepTitles = ['Dados do evento', 'Datas e funcionamento', 'Experiências e estações', 'Equipe Staff', 'Revisão e prontidão'];
+ 
+@@ -22,13 +24,13 @@ export function IdentityStep({ state, flow, locked }) {
+     {!event && <AdminButton label="Gerar código" variant="secondary" disabled={locked}
+       onPress={() => flow.editForm({ accessCode: 'ARENA-' + randomUUID().slice(0, 8).toUpperCase() })} />}
+     <SettingsField label="Localização física (opcional)" value={event?.location ?? form.location ?? ''} onChangeText={change('location')} />
+-    <View style={s.row}><CatalogIcon iconKey={event?.iconKey ?? form.iconKey} /><Text style={s.body}>Ícone do evento (opcional)</Text></View>
++    <View style={s.row}><CatalogIcon color={c.onAccent} iconKey={event?.iconKey ?? form.iconKey} /><Text style={s.body}>Ícone do evento (opcional)</Text></View>
+     {!event && <><View style={styles.iconGrid}>{Object.entries(catalogIcons).map(([key, [label]]) =>
+       <Pressable key={key} accessibilityRole="button" accessibilityLabel={label}
+         accessibilityState={{ selected: form.iconKey === key, disabled: locked }} disabled={locked}
+         style={[styles.iconChoice, form.iconKey === key && styles.iconSelected]}
+         onPress={() => flow.editForm({ iconKey: key })}>
+-        <CatalogIcon iconKey={key} size={20} /><Text style={styles.iconLabel}>{label}</Text>
++        <CatalogIcon color={c.onAccent} iconKey={key} size={20} /><Text style={styles.iconLabel}>{label}</Text>
+       </Pressable>)}</View>
+       <AdminButton label="Usar ícone padrão" variant="ghost" disabled={locked} onPress={() => flow.editForm({ iconKey: null })} /></>}
+     <Text style={s.body}>{event ? 'Código definitivo deste evento.' : 'A disponibilidade do código é confirmada ao criar o evento. Depois disso, o código é definitivo.'}</Text>
+@@ -74,20 +76,15 @@ export function EventStructureStep({ state, flow, locked, catalog, openCatalog,
+     {catalog}
+     <Text style={s.body}>Se um cadastro anterior ficou sem confirmação, confira a estrutura salva antes de cadastrar novamente.</Text>
+     {!state.items.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
+-    {state.items.map(item => <SettingsSection key={item.id} title={item.name} headerIcon={<View style={s.iconTile}><CatalogIcon iconKey={item.iconKey} /></View>}>
++    {state.items.map(item => <SettingsSection key={item.id} title={item.name} headerIcon={<View style={s.iconTile}><CatalogIcon color={c.onAccent} iconKey={item.iconKey} /></View>}>
+       <Text style={s.body}>{item.stations.length} {item.stations.length === 1 ? 'estação' : 'estações'}</Text>
+       {item.stations.map(station => <View key={station.id}><View style={styles.summaryRow}>
+-        <CatalogIcon iconKey={item.iconKey} size={20} />
+-        <Text style={[styles.rowText, s.grow]}>{station.label}</Text>
+-        <Text style={styles.detail}>{station.availability === 'available' ? 'Disponível' : 'Indisponível'}</Text>
+-      </View>
+-      <AdminButton label="Editar identificação" accessibilityLabel={`Editar estação ${station.label} de ${item.name}`}
+-        variant="ghost" compact disabled={locked || Boolean(state.parent)}
+-        onPress={() => flow.editSetup({ parent: item.id, station: station.label, stationTarget: { id: station.id, label: station.label } })} />
+-      {station.canRemove === true && confirmRemoveStation && <AdminButton label="Remover estação"
+-        accessibilityLabel={`Remover estação ${station.label} de ${item.name}`} variant="ghost" compact disabled={locked || Boolean(state.parent)}
+-        onPress={() => confirmRemoveStation(item, station)} />}
+-      </View>)}
++        <CatalogIcon color={c.onAccent} iconKey={item.iconKey} size={20} />
++        <View style={s.grow}><Text style={styles.rowText}>{station.label}</Text><Text style={styles.detail}>{station.availability === 'available' ? 'Disponível' : 'Indisponível'}</Text></View>
++        <AdminStationActions label={station.label} canRemove={station.canRemove === true && Boolean(confirmRemoveStation)} disabled={locked || Boolean(state.parent)}
++          onEdit={() => flow.editSetup({ parent: item.id, station: station.label, stationTarget: { id: station.id, label: station.label } })}
++          onRemove={() => confirmRemoveStation(item, station)} />
++      </View>{station.canRemove !== true && <StationRemovalHint />}</View>)}
+       {state.parent === item.id ? <>
+         <SettingsField label="Identificação da estação" value={state.station}
+           onChangeText={locked ? undefined : station => flow.editSetup({ station })} />
+@@ -197,6 +194,6 @@ const styles = StyleSheet.create({
+   iconSelected: { borderColor: c.accent, backgroundColor: c.iconFill },
+   iconLabel: { color: c.text, flexShrink: 1 },
+   summaryRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, minHeight: 44,
+-    backgroundColor: '#251a33', borderWidth: 1, borderColor: '#614475', borderRadius: 10, padding: 10 },
++    backgroundColor: '#251a33', borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, padding: 10 },
+   rowText: { color: c.text, fontSize: 15, fontWeight: '600' }, detail: { color: c.muted, fontSize: 13 },
+ });
+diff --git a/app/screens/admin/components/AdminSuggestions.js b/app/screens/admin/components/AdminSuggestions.js
+index ebb0c9dd8d9a9ffe5fb018f2dee8dd7c59426671..f537824ce1d8e01c56143a4b6af69c8c68d08b05 100644
+--- a/app/screens/admin/components/AdminSuggestions.js
++++ b/app/screens/admin/components/AdminSuggestions.js
+@@ -1,7 +1,7 @@
+ import { StyleSheet, Text, View } from 'react-native';
+ 
+ import AdminButton from './AdminButton';
+-import { adminColors } from './adminTheme';
++import { adminColors } from './AdminAccentTheme';
+ 
+ // Atalhos de preenchimento: só copiam o texto para o campo. Não são catálogo
+ // global nem criam entidades; a experiência/estação continua sendo criada
+diff --git a/app/screens/admin/components/MarginShortcuts.js b/app/screens/admin/components/MarginShortcuts.js
+index ed4ae93c88887ef7b3df75c4e7b7fc07c3f45826..7d857bd0f7d75e691c6f9146c21e9846b70b3e06 100644
+--- a/app/screens/admin/components/MarginShortcuts.js
++++ b/app/screens/admin/components/MarginShortcuts.js
+@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
+ 
+ import { shiftLocal } from '../adminTime';
+ import AdminButton from './AdminButton';
+-import { adminColors } from './adminTheme';
++import { adminColors } from './AdminAccentTheme';
+ 
+ const SHORTCUTS = [0, 30, 60];
+ 
+diff --git a/app/tests/adminExperienceCatalog.test.cjs b/app/tests/adminExperienceCatalog.test.cjs
+index 7599d61849a8f5bb4a677a3ffe1b01c10eb5abdb..2cf48703b035bfd30a9d7eae62a4c42238467ad1 100644
+--- a/app/tests/adminExperienceCatalog.test.cjs
++++ b/app/tests/adminExperienceCatalog.test.cjs
+@@ -1,6 +1,6 @@
+ const assert = require('node:assert/strict');
+ const test = require('node:test');
+-const { createHarness, loadModule, textOf } = require('./helpers/questionnaireHarness.cjs');
++const { createHarness, loadModule, textOf, nodes } = require('./helpers/questionnaireHarness.cjs');
+ const { verifiedAdminAuth } = require('./helpers/adminAuthFixture.cjs');
+ const admin = loadModule('services/adminEventsService.js', require).exports;
+ const api = loadModule('services/adminExperienceCatalogService.js', name => {
+@@ -45,6 +45,25 @@ test('CatalogIcon preserva o glifo de gamepad e VR e mantém fallback para ident
+   unknown.unmount();
+ });
+ 
++test('Admin usa as cores efetivas da tela Eventos Staff', () => {
++  const base = loadModule('screens/admin/components/adminTheme.js', require).exports;
++  const staffVisual = loadModule('screens/admin/components/AdminLiveUI.js', dependency => {
++    if (dependency === './adminTheme') return base;
++    if (dependency === 'react-native') return { Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value } };
++    return require(dependency);
++  }).exports;
++  const theme = loadModule('screens/admin/components/AdminAccentTheme.js', dependency => {
++    if (dependency === './adminTheme') return base;
++    if (dependency === './AdminLiveUI') return staffVisual;
++    throw new Error(`Dependência inesperada: ${dependency}`);
++  }).exports.adminColors;
++  for (const key of ['accent', 'accentStrong', 'border', 'surface', 'background', 'iconFill', 'onAccent']) {
++    assert.equal(theme[key], staffVisual.liveColors[key], key);
++  }
++  assert.equal(theme.accent, '#b960f5');
++  assert.equal(theme.border, '#c476ed');
++  assert.equal(theme.accentStrong, '#7c3aed');
++});
+ test('consulta serializa busca literal, situação e cursor e preserva totais do servidor', async () => {
+   let url, options;
+   const result = await api.listCatalog({ get: async (route, opts) => {
+@@ -141,6 +160,10 @@ test('busca descarta página atrasada e paginação usa cursor e mantém totais
+     await pump(h);
+     assert.equal(calls.at(-1).get('cursor'), 'more');
+     assert.ok(hasText(h, 'Modelo 2') && hasText(h, 'Modelo 3'));
++    const modelCard = h.nodes.find(n => n.props.accessibilityLabel === 'Ver detalhes de Modelo 2');
++    const labels = nodes(modelCard).filter(node => node.type === 'Text').map(textOf);
++    assert.deepEqual(labels.filter(value => value.includes('Modelo 2') || value.includes('eventos vinculados') || value.includes('Estações padrão')),
++      ['Modelo 2', '2 eventos vinculados', 'Estações padrão: 0']);
+     assert.equal(h.nodes.filter(n => n.props.accessibilityLabel === 'Ver detalhes de Modelo 2').length, 1);
+   } finally { h.unmount(); }
+ });
+@@ -187,7 +210,7 @@ test('detalhe arquiva e reativa só após confirmação, e edição volta para a
+     press(h, 'Arquivar modelo');
+     h.act(() => h.nodes.filter(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Arquivar modelo').at(-1).props.onPress());
+     await pump(h);
+-    assert.ok(hasText(h, 'Situação: Arquivado'));
++    assert.ok(h.nodes.some(node => node.props.accessibilityLabel === 'Situação: Arquivado'));
+     assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === 'Editar modelo'));
+     press(h, 'Reativar modelo');
+     h.act(() => h.nodes.filter(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Reativar modelo').at(-1).props.onPress());
+@@ -218,6 +241,12 @@ test('R1.2 cria, renomeia e remove estações padrão no formulário renderizado
+   try {
+     await pump(h);
+     press(h, 'Novo modelo');
++    assert.ok(hasText(h, 'Estações padrão (0)'));
++    assert.ok(hasText(h, 'Adicionadas automaticamente às novas experiências deste modelo.'));
++    const icons = h.nodes.filter(node => node.type === 'Pressable' && node.props.accessibilityRole === 'radio' &&
++      Object.values(api.catalogIcons).some(([label]) => label === node.props.accessibilityLabel));
++    assert.equal(icons.length, 12);
++    assert.ok(icons.every(icon => icon.props.style({ pressed: false })[0].width === '32%'));
+     input(h, 'Nome do modelo', 'Modelo 1');
+     press(h, 'Arcade');
+     press(h, 'Adicionar estação padrão');
+@@ -307,7 +336,7 @@ test('formulário sem mudanças não envia PATCH e remoção explícita envia s
+     input(h, 'Descrição do modelo', '');
+     press(h, 'Salvar alterações'); await pump(h);
+     assert.deepEqual(calls, [{ description: null }]);
+-    assert.ok(hasText(h, 'Sem descrição.'));
++    assert.ok(!hasText(h, 'Sem descrição.'));
+     press(h, 'Editar modelo'); press(h, 'Salvar alterações'); await pump(h);
+     assert.equal(calls.length, 1);
+   } finally { h.unmount(); }
+diff --git a/app/tests/adminHistory.test.cjs b/app/tests/adminHistory.test.cjs
+index f83e39e24c5c3f13a049324563caf78f6373de37..aae04bff0e5303361f583a5e56fc4d36dcf20dc1 100644
+--- a/app/tests/adminHistory.test.cjs
++++ b/app/tests/adminHistory.test.cjs
+@@ -163,15 +163,23 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
+       'Sem atendimentos concluídos.', 'Sem avaliações', 'Sem dados', 'Sem comentários.', 'Faixa etária', 'Gênero',
+       '1 estrela', '2 estrelas', '3 estrelas', '4 estrelas', '5 estrelas']) assert.ok(visible(h, label), label);
+     for (const label of ['Texto privado', 'Dado privado', 'Exportar', 'Abrir BI completo', closedAt]) assert.ok(!visible(h, label), label);
+-    assert.ok(visible(h, 'Tempo médio da entrada até a última experiência concluída'));
+-    assert.ok(visible(h, 'Indicador A · 0 participações elegíveis'));
++    assert.ok(visible(h, 'Tempo médio entre a entrada na arena e a última experiência concluída'));
++    assert.ok(visible(h, 'considerando 0 participações.'));
+     const metricLabels = ['Participações registradas', 'Participações únicas', 'Avaliações enviadas',
+       'Nota média', 'Atendimentos concluídos', 'Tempo médio'];
+     const metricNodes = h.nodes.filter(node => node.props.accessible &&
+       metricLabels.some(label => node.props.accessibilityLabel?.startsWith(label + ':') ||
+-        (label === 'Tempo médio' && node.props.accessibilityLabel?.startsWith('Tempo médio da entrada'))));
++        (label === 'Tempo médio' && node.props.accessibilityLabel?.includes('Tempo médio entre a entrada na arena'))));
+     assert.equal(metricNodes.length, 6);
+-    assert.ok(metricNodes.at(-1).props.accessibilityLabel.includes('0 participações elegíveis'));
++    h.act(() => {
++      metricNodes.forEach((node, index) => node.props.onLayout({ nativeEvent: { layout: { height: 100 + index * 5 } } }));
++    });
++    const resized = h.nodes.filter(node => node.props.accessible && metricLabels.some(label =>
++      node.props.accessibilityLabel?.startsWith(label + ':') ||
++      (label === 'Tempo médio' && node.props.accessibilityLabel?.includes('Tempo médio entre a entrada na arena'))));
++    assert.equal(resized.length, 6);
++    for (const node of resized) assert.equal(node.props.style.at(-1).at(-1).minHeight, 125);
++    assert.ok(metricNodes.at(-1).props.accessibilityLabel.includes('considerando 0 participações.'));
+     assert.ok(!h.nodes.some(node => node.type === 'Pressable' &&
+       ['Atualizar resumo', 'Atualizando resumo...'].includes(node.props.accessibilityLabel)));
+     assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
+@@ -484,7 +492,7 @@ test('REF03 T05.1 tempo médio do resumo distingue ausência, zero, segundos, mi
+         h.act(() => scroll.props.refreshControl.props.onRefresh());
+       }
+       await flush(h);
+-      const label = `Tempo médio da entrada até a última experiência concluída: ${formatted}. Indicador A, ${seconds === null ? 0 : 1} participações elegíveis`;
++      const label = `${formatted}. Tempo médio entre a entrada na arena e a última experiência concluída, considerando ${seconds === null ? "0 participações" : "1 participação"}.`;
+       assert.ok(h.nodes.some(node => node.props.accessibilityLabel === label), label);
+       assert.equal(exactText(h, formatted).length, 1);
+     }
+diff --git a/app/tests/adminNavigation.test.cjs b/app/tests/adminNavigation.test.cjs
+index 6781146efa424232d2afb77756b84c1bdd14325b..23ba776acf5481f4d902d02fbed3d0d2755326a2 100644
+--- a/app/tests/adminNavigation.test.cjs
++++ b/app/tests/adminNavigation.test.cjs
+@@ -52,7 +52,7 @@ test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
+       assert.ok(safe);
+       const title = h.nodes.find(node => node.type === 'Text' && node.props.accessibilityRole === 'header');
+       const subtitles = {
+-        AdminHomeScreen: 'Gerencie eventos, equipe e indicadores da plataforma.',
++        AdminHomeScreen: 'Gerencie sua plataforma em um só lugar.',
+         AdminRealHistoryScreen: 'Consulte eventos encerrados e seus resultados agregados.',
+         AdminGeneralBiScreen: 'Resultados consolidados de eventos encerrados.',
+       };
+@@ -62,10 +62,7 @@ test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
+       assert.equal(subtitleStyle.marginTop, 4);
+       assert.equal(subtitleStyle.marginBottom, 8);
+       if (tab === 'AdminHomeScreen') {
+-        const firstCard = h.nodes.find(node => node.type === 'View' && Array.isArray(node.props.children) &&
+-          node.props.children.some(child => child?.props?.accessibilityLabel === 'Gerenciar eventos'));
+-        assert.ok(firstCard);
+-        assert.equal(Object.assign({}, ...firstCard.props.style).marginTop, 0);
++        assert.ok(h.nodes.some(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Gerenciar eventos'));
+       }
+       signatures.push(JSON.parse(JSON.stringify({
+         edges: safe.props.edges, row: toolbar.props.style, asset: logo.props.source,
+@@ -78,8 +75,10 @@ test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
+   assert.deepEqual(signatures[0].edges, ['top', 'left', 'right']);
+   assert.equal(signatures[0].row.flexDirection, 'row');
+   assert.equal(signatures[0].row.justifyContent, 'space-between');
++  assert.equal(signatures[0].logout[0].width, 44);
++  assert.equal(signatures[0].logout[0].height, 44);
+   assert.deepEqual(signatures[1], signatures[0]);
+-  assert.deepEqual(signatures[2], signatures[0]);
++  assert.deepEqual(signatures[2], signatures[1]);
+   assert.deepEqual(exits, tabs);
+ });
+ 
+diff --git a/app/tests/adminRealEvents.test.cjs b/app/tests/adminRealEvents.test.cjs
+index b1eda2d8d77cbdb8c55cc63031e18194fc66a184..738fb4c223e7c3e4e73e0f0679b56eb533729b60 100644
+--- a/app/tests/adminRealEvents.test.cjs
++++ b/app/tests/adminRealEvents.test.cjs
+@@ -98,6 +98,12 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
+   let exits = 0;
+   const h = createHarness('screens/admin/AdminHomeScreen.js', { authContext: verifiedAdminAuth({ logout: () => exits++ }) });
+   assert.ok(h.nodes.some(node => textOf(node).includes('Painel Administrativo')));
++  for (const label of ['Gerencie sua plataforma em um só lugar.', 'Ações rápidas', 'Configurações',
++    'Acompanhe e gerencie seus eventos ativos.', 'Acessar eventos', 'Novo evento', 'Experiências',
++    'Gerencie acessos administrativos.', 'Acesso exclusivo a administradores.']) {
++    assert.ok(hasText(h, label), label);
++  }
++  assert.ok(!hasText(h, 'ADMINISTRAÇÃO'));
+   const logout = h.nodes.findIndex(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Sair da conta');
+   const logo = h.nodes.findIndex(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO');
+   assert.ok(logo >= 0 && logout > logo);
+@@ -119,7 +125,7 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
+     assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === label));
+   }
+   assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'Em breve'));
+-  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso exclusivo a administradores autorizados.'));
++  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso exclusivo a administradores.'));
+   assert.ok(scroll);
+   assert.notEqual(scroll.props.scrollEnabled, false);
+   h.press('Sair da conta');
+diff --git a/app/tests/roleRoutingIntegration.test.cjs b/app/tests/roleRoutingIntegration.test.cjs
+index 5298eed99b1353a8c4636998d7043209463b738d..41e01629a7a04757df311569318aecf5be5a61b7 100644
+--- a/app/tests/roleRoutingIntegration.test.cjs
++++ b/app/tests/roleRoutingIntegration.test.cjs
+@@ -1442,7 +1442,7 @@ test('Admin: senha e desafio não abrem painel; TOTP e identidade confirmada abr
+     assert.deepEqual(app.routes(), ['AdminArea']);
+     assert.equal(app.activeRoute(), 'Home');
+     assert.ok(app.hasText('Painel Administrativo'));
+-    assert.ok(app.hasText('Acesso exclusivo a administradores autorizados.'));
++    assert.ok(app.hasText('Acesso exclusivo a administradores.'));
+     for (const name of ['MainTabs', 'StaffPending', 'StaffDemo', 'ProfileQuestionnaire', 'AdminDemo', 'AdminPending']) {
+       app.navigate(name);
+       assert.equal(app.activeRoute(), 'Home');
+@@ -1468,7 +1468,7 @@ test('Admin: restauração válida reutiliza telas, retornos internos e logout r
+     await app.press('Gerenciar eventos');
+     await app.press('Histórico');
+     assert.equal(app.activeRoute(), 'Histórico');
+-    assert.ok(app.hasText('Somente eventos encerrados'));
++    assert.ok(!app.hasText('Somente eventos encerrados aparecem aqui.'));
+     assert.ok(app.hasText('Nenhum evento encerrado'));
+     assert.equal(app.hasButton('Sair da conta'), true);
+     await app.press('Home');
+diff --git a/backend/src/events/admin-station-removal.ts b/backend/src/events/admin-station-removal.ts
+index 58573589280076713b5c7dad4c12c85e35906899..1f266c97372ea2fe57f1acc83d6b20a95e47a5ec 100644
+--- a/backend/src/events/admin-station-removal.ts
++++ b/backend/src/events/admin-station-removal.ts
+@@ -2,8 +2,9 @@ import { sql, type SQL } from "drizzle-orm";
+ 
+ // Uses the same event row as ingress and scheduling. No status or date supplied by the client is authoritative.
+ export function stationCanBeRemoved(at: SQL, stationId: SQL, experienceId: SQL) {
+-  return sql`e.status='scheduled' AND e.closure_requested_at IS NULL
+-    AND e.closure_mode IS NULL AND e.admin_deadline_at IS NULL AND ${at}<e.starts_at
+-    AND NOT EXISTS(SELECT 1 FROM participations p WHERE p.event_id=e.id)
++  return sql`e.status IN ('scheduled','open') AND e.closure_requested_at IS NULL
++    AND e.closure_mode IS NULL AND e.admin_deadline_at IS NULL
++    AND ${at}<LEAST(e.official_ends_at,e.operational_deadline_at)
++    AND NOT EXISTS(SELECT 1 FROM participations p WHERE p.event_id=e.id AND p.arena_entered_at IS NOT NULL)
+     AND NOT EXISTS(SELECT 1 FROM service_sessions ss WHERE ss.station_id=${stationId} AND ss.experience_id=${experienceId})`;
+ }
+diff --git a/backend/test/integration/admin-configuration.integration.test.ts b/backend/test/integration/admin-configuration.integration.test.ts
+index b6c894d02b2e480268aa7e13c59acdcfadca8a36..7f108f0ac1f2023b62ff7749817fff36d5916072 100644
+--- a/backend/test/integration/admin-configuration.integration.test.ts
++++ b/backend/test/integration/admin-configuration.integration.test.ts
+@@ -19,6 +19,8 @@ const mutations=["create_event","update_event","create_experience","update_exper
+ const allRoutes=["list","create_event","get_event","update_event","readiness","list_experiences","create_experience","update_experience","create_station","update_station"]as const;
+ const createdIds=new Set<string>(),createdCodes=new Set<string>();
+ const templateId=randomUUID(), alternativeTemplateId=randomUUID();
++const vrRemovalTemplateId=randomUUID();
++const fixtureTemplateIds=[templateId,alternativeTemplateId,vrRemovalTemplateId];
+ let writes:AdminConfigurationService,makeWrites:(db:NodePgDatabase<typeof schema>)=>AdminConfigurationService;
+ let operations:typeof import("../../src/events/admin-configuration.service").CONFIGURATION_OPERATIONS;
+ let fingerprint:typeof import("../../src/events/admin-configuration.service").configurationFingerprint;
+@@ -35,7 +37,7 @@ const hooks=adminEventOperationsTestHooks(async()=>{
+       await client.query('BEGIN');
+       const found=(await client.query('SELECT id FROM events WHERE access_code_normalized=ANY($1::text[])',[Array.from(createdCodes)])).rows;
+       const linked=(await client.query('SELECT event_id AS id FROM experiences WHERE experience_template_id=ANY($1::uuid[])',
+-        [[templateId,alternativeTemplateId]])).rows;
++        [fixtureTemplateIds])).rows;
+       for(const row of [...found,...linked])createdIds.add(row.id);const ids=Array.from(createdIds);
+       await client.query('DELETE FROM audit_logs WHERE event_id=ANY($1::uuid[])',[ids]);
+       await client.query('UPDATE participations SET current_queue_entry_id=NULL WHERE event_id=ANY($1::uuid[])',[ids]);
+@@ -50,7 +52,7 @@ const hooks=adminEventOperationsTestHooks(async()=>{
+       // The event-closure fixture owns cleanup of its own events and their remaining records.
+       await client.query('DELETE FROM events WHERE id=ANY($1::uuid[]) AND access_code_normalized=ANY($2::text[])',
+         [ids, Array.from(createdCodes)]);
+-      await client.query('DELETE FROM experience_templates WHERE id=ANY($1::uuid[])', [[templateId,alternativeTemplateId]]);
++      await client.query('DELETE FROM experience_templates WHERE id=ANY($1::uuid[])', [fixtureTemplateIds]);
+       await client.query('COMMIT');
+     }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+   }catch(error){errors.push(error);}
+@@ -92,7 +94,7 @@ async function putBeforeStart(c: Context) {
+   await pool.query("UPDATE events SET status='scheduled', starts_at=clock_timestamp()+interval '20 minutes' WHERE id=$1", [c.eventId]);
+ }
+ 
+-test('R1.2 PostgreSQL remove antes do início, preserva a experiência e reconcilia o replay', async () => {
++test('R2.13 PostgreSQL remove antes do início, preserva a experiência e reconcilia o replay', async () => {
+   const c = await context(), key = randomUUID();
+   await putBeforeStart(c);
+   const list = await request('list_experiences', c).expect(200);
+@@ -107,29 +109,53 @@ test('R1.2 PostgreSQL remove antes do início, preserva a experiência e reconci
+   await removeStation(c).expect(404);
+ });
+ 
+-test('R1.2 PostgreSQL bloqueia início oficial mesmo sem inscritos e bloqueia histórico terminal', async () => {
++test('R2.13 PostgreSQL preserva bloqueio de reagendamento e de remoção após participação finalizada', async () => {
+   const started = await context();
+   await pool.query("UPDATE events SET status='scheduled' WHERE id=$1", [started.eventId]);
+   const beforeStarted = await state(started);
+-  problem(await removeStation(started),409,'STATION_REMOVAL_BLOCKED');
++  assert.equal((await request('list_experiences',started).expect(200)).body.items[0].stations[0].canRemove,true);
+   await assertUnchanged(started,beforeStarted);
+   const startsAt = new Date(Date.now()+20*60_000).toISOString();
+   const updatedAt=(await pool.query(`SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS value FROM events WHERE id=$1`,[started.eventId])).rows[0].value;
+   problem(await patch(started,{...await proposal(started),startsAt,expectedUpdatedAt:updatedAt}),409,'EVENT_START_CHANGE_LOCKED');
+   await assertUnchanged(started,beforeStarted);
+   const history = await context();
+-  await person(history,'finished');
+-  await putBeforeStart(history);
++  const historicPerson = await person(history,'active');
++  const finished = await supertest(app.getHttpServer()).post(`/api/v1/participations/${historicPerson.participationId}/finish`)
++    .set('Authorization',`Bearer ${historicPerson.token}`).set('Idempotency-Key',randomUUID()).send({}).expect(200);
++  assert.equal(finished.body.participation.status,'finished');
++  assert.ok(finished.body.participation.arenaEnteredAt);
+   const beforeHistory = await state(history);
++  assert.equal((await request('list_experiences',history).expect(200)).body.items[0].stations[0].canRemove,false);
+   problem(await removeStation(history),409,'STATION_REMOVAL_BLOCKED');
+   await assertUnchanged(history,beforeHistory);
+ });
+ 
+-test('R1.2 PostgreSQL ingresso real em voo serializa com remoção, renomeação conserva atendimento', async () => {
++for (const waiting of [false, true]) {
++  test(`R2.13 PostgreSQL remove após o início ${waiting ? 'com inscrito aguardando' : 'sem inscritos'}`, async () => {
++    const c = await context();
++    if (waiting) {
++      const p = await person(c, 'waiting');
++      const { rows } = await pool.query('SELECT arena_entered_at FROM participations WHERE id=$1',[p.participationId]);
++      assert.deepEqual(rows,[{ arena_entered_at:null }]);
++    }
++    const list = await request('list_experiences',c).expect(200);
++    assert.equal(list.body.items[0].stations[0].canRemove,true);
++    await removeStation(c).expect(200);
++    assert.deepEqual((await request('list_experiences',c).expect(200)).body.items[0].stations,[]);
++  });
++}
++
++test('R2.13 PostgreSQL entrada adquire o lock primeiro e bloqueia remoção, renomeação conserva atendimento', async () => {
+   const c = await context(), entrant = await readyEntrant();
++  await pool.query("UPDATE events SET external_queue_enabled=false,status='scheduled' WHERE id=$1",[c.eventId]);
+   const [admission, removal] = await ordered(() => admit(c,entrant), () => removeStation(c));
+   assert.equal(admission.kind,'created');
++  if (admission.kind !== 'created') assert.fail();
++  const { rows } = await pool.query('SELECT arena_entered_at FROM participations WHERE id=$1',[admission.participationId]);
++  assert.ok(rows[0]?.arena_entered_at);
+   problem(removal,409,'STATION_REMOVAL_BLOCKED');
++  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].canRemove,false);
+   await called(c);
+   const before = await state(c);
+   const renamed = await request('update_station',c,c.admin,{label:'Identificação nova'}).expect(200);
+@@ -144,14 +170,82 @@ test('R1.2 PostgreSQL ingresso real em voo serializa com remoção, renomeação
+   await assertUnchanged(c,after);
+ });
+ 
+-test('R1.2 PostgreSQL espera pelo lock e recusa a remoção quando a janela fecha', async () => {
++test('R2.13 PostgreSQL remoção adquire o lock primeiro e a entrada encontra a estação restante', async () => {
++  const c = await context(), entrant = await readyEntrant();
++  await pool.query("UPDATE events SET external_queue_enabled=false WHERE id=$1",[c.eventId]);
++  const other = (await request('create_station',c,c.admin,{label:'Estação restante'}).expect(201)).body.station.id;
++  const [removal, admission] = await ordered(() => removeStation(c), () => admit(c,entrant));
++  assert.equal(removal.status,200,JSON.stringify(removal.body));
++  assert.equal(removal.body.station.id,c.stationId);
++  assert.equal(admission.kind,'created');
++  if (admission.kind !== 'created') assert.fail();
++  const { rows } = await pool.query('SELECT arena_entered_at FROM participations WHERE id=$1',[admission.participationId]);
++  assert.ok(rows[0]?.arena_entered_at);
++  const list = await request('list_experiences',c).expect(200);
++  assert.deepEqual(list.body.items[0].stations.map(({ id,canRemove }: { id:string;canRemove:boolean }) =>
++    ({ id,canRemove })),[{id:other,canRemove:false}]);
++});
++
++test('R2.13 PostgreSQL preserva histórico operacional mesmo sem entrada registrada', async () => {
++  const c = await context(), history = await called(c);
++  await resolve(c,history.session,'complete').expect(200);
++  // Modela histórico legado sem timestamp de entrada para isolar a proteção da sessão.
++  await pool.query('UPDATE participations SET arena_entered_at=NULL WHERE id=$1',[history.p.participationId]);
++  const before = await state(c);
++  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].canRemove,false);
++  problem(await removeStation(c),409,'STATION_REMOVAL_BLOCKED');
++  await assertUnchanged(c,before);
++});
++
++test('R2.13 PostgreSQL remoção de estação do evento preserva as duas estações padrão de VR', async () => {
++  const c = await context(), defaults = ['VR 1','VR 2'];
++  await pool.query(`INSERT INTO experience_templates(id,name,icon_key,default_stations,created_at,updated_at)
++    VALUES($1::uuid,($1::uuid)::text,'vr',$2::jsonb,statement_timestamp(),statement_timestamp())`,
++    [vrRemovalTemplateId,JSON.stringify(defaults)]);
++  const catalog = () => supertest(app.getHttpServer()).get('/api/v1/admin/experience-templates/'+vrRemovalTemplateId)
++    .set('Authorization',`Bearer ${c.admin.token}`).expect(200);
++  const linked = (await request('create_experience',c,c.admin,{templateId:vrRemovalTemplateId}).expect(201)).body.experience;
++  const before = (await catalog()).body.template;
++  assert.deepEqual(before.defaultStations,defaults);
++  const stations = async () => (await request('list_experiences',c).expect(200)).body.items
++    .find((item: {id:string}) => item.id===linked.id).stations as {id:string;label:string;canRemove:boolean}[];
++  const initial = await stations();
++  assert.deepEqual(initial.map(row => row.label).sort(),defaults);
++  const removed = initial.find(row => row.label===defaults[0])!;
++  assert.equal(removed.canRemove,true);
++  await removeStation({...c,experienceId:linked.id,stationId:removed.id}).expect(200);
++  assert.deepEqual(await stations(),initial.filter(row => row.id!==removed.id));
++  assert.deepEqual((await catalog()).body.template,before);
++});
++
++for (const phase of ['closing','closed','closure-requested','official-end'] as const) {
++  test(`R2.13 PostgreSQL bloqueia remoção no encerramento ${phase}`, async () => {
++    const c = await context();
++    if (phase==='official-end') {
++      await pool.query("UPDATE events SET official_ends_at=clock_timestamp()-interval '1 second',operational_deadline_at=clock_timestamp()+interval '10 minutes' WHERE id=$1",[c.eventId]);
++    } else if (phase==='closure-requested') {
++      await pool.query(`UPDATE events SET closure_mode='controlled', closure_requested_at=statement_timestamp(),
++        admin_deadline_at=statement_timestamp()+interval '10 minutes' WHERE id=$1`,[c.eventId]);
++    } else {
++      await pool.query('UPDATE events SET status=$2 WHERE id=$1',[c.eventId,phase]);
++    }
++    const before = await state(c);
++    assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].canRemove,false);
++    problem(await removeStation(c),409,'STATION_REMOVAL_BLOCKED');
++    await assertUnchanged(c,before);
++  });
++}
++
++test('R2.13 PostgreSQL espera pelo lock e recusa a remoção após o prazo operacional', async () => {
+   const c = await context();
+   await putBeforeStart(c);
+   const response = await lockWait(c, () => removeStation(c), async client => {
+-    await client.query("UPDATE events SET starts_at=clock_timestamp()-interval '1 second' WHERE id=$1", [c.eventId]);
++    await client.query("UPDATE events SET operational_deadline_at=clock_timestamp()-interval '1 second', official_ends_at=clock_timestamp()-interval '2 seconds', starts_at=clock_timestamp()-interval '1 hour' WHERE id=$1", [c.eventId]);
+   });
+   problem(response,409,'STATION_REMOVAL_BLOCKED');
+-  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].id,c.stationId);
++  const persisted = (await request('list_experiences',c).expect(200)).body.items[0].stations[0];
++  assert.equal(persisted.id,c.stationId);
++  assert.equal(persisted.canRemove,false);
+   assert.equal((await eventAudits(c.eventId)).some(row => row.action==='admin_remove_station'),false);
+ });
+ 
+diff --git a/backend/test/unit/admin-configuration.test.ts b/backend/test/unit/admin-configuration.test.ts
+index 1dc986c38c2693c62139fc606be308f8eacb3658..cdf77b2f6ac639124bbb789bc446e6af6755fb82 100644
+--- a/backend/test/unit/admin-configuration.test.ts
++++ b/backend/test/unit/admin-configuration.test.ts
+@@ -446,7 +446,7 @@ function writeFixture(operation:keyof typeof configurationBodies='update_event',
+         if(options.codeUsed)return {rows:[]};currentId=params[0] as string;return {rows:[{id:currentId,at}]};
+       }
+       if(creating)currentId=params.find(value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)&&![eventId,experienceId,stationId,templateId].includes(value)) as string;
+-      const canRemove=options.canRemove??(!options.ended&&!options.history);
++      const canRemove=options.canRemove??!options.ended;
+       return {rows:[{ended:options.ended??false,history:options.history??false,at,canRemove,labelConflict:options.labelConflict??false,
+         writtenId:options.templateDuplicate||options.ended||options.labelConflict||(operation==='remove_station'&&!canRemove)||
+           (options.history&&!operation.includes('station'))?null:options.badWrittenId?id(99):currentId}]};
+@@ -522,7 +522,9 @@ test('R1.2 permite renomear com histórico e recusa identificação duplicada',
+ test('R1.2 remoção reavalia elegibilidade e permite replay após a estação desaparecer', async () => {
+   const replay = writeFixture('remove_station', { stationAbsent: true, reservation: 'replay' });
+   assert.equal((await replay.service.mutate(replay.input)).kind, 'replay');
+-  for (const options of [{ canRemove: false }, { history: true }]) {
++  const registeredOnly = writeFixture('remove_station', { history: true, canRemove: true });
++  assert.equal((await registeredOnly.service.mutate(registeredOnly.input)).kind,'changed');
++  for (const options of [{ canRemove: false }, { history: true, canRemove: false }]) {
+     const refused = writeFixture('remove_station', options);
+     await assert.rejects(refused.service.mutate(refused.input), {kind: 'station_removal_blocked'});
+     assert.equal(refused.queries.at(-1)?.text, 'rollback');
+@@ -530,8 +532,10 @@ test('R1.2 remoção reavalia elegibilidade e permite replay após a estação d
+   const missing = writeFixture('remove_station', { stationAbsent: true });
+   await assert.rejects(missing.service.mutate(missing.input), {kind: 'resource_not_found'});
+   const { sql: statement } = new PgDialect().sqlToQuery(configurationMutation('remove_station',eventId,stationId,experienceId,{}));
+-  assert.match(statement, /d.at<e.starts_at/);
+-  assert.match(statement, /NOT EXISTS\(SELECT 1 FROM participations p WHERE p.event_id=e.id\)/);
++  assert.match(statement, /e.status IN \('scheduled','open'\)/);
++  assert.match(statement, /d.at<LEAST\(e.official_ends_at,e.operational_deadline_at\)/);
++  assert.doesNotMatch(statement, /d.at<e.starts_at/);
++  assert.match(statement, /NOT EXISTS\(SELECT 1 FROM participations p WHERE p.event_id=e.id AND p.arena_entered_at IS NOT NULL\)/);
+   assert.match(statement, /NOT EXISTS\(SELECT 1 FROM service_sessions ss WHERE ss.station_id=/);
+   assert.match(statement, /DELETE FROM stations s USING facts f/);
+ });
+diff --git a/app/screens/admin/components/AdminAccentTheme.js b/app/screens/admin/components/AdminAccentTheme.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..3375caa126d9daaf811411722d3f7e0a24bce706
+--- /dev/null
++++ b/app/screens/admin/components/AdminAccentTheme.js
+@@ -0,0 +1,5 @@
++import { adminPhaseColors, adminSpacing } from './adminTheme';
++import { liveColors } from './AdminLiveUI';
++
++export const adminColors = liveColors;
++export { adminPhaseColors, adminSpacing };
+\ No newline at end of file
+diff --git a/app/screens/admin/components/AdminBrandUI.js b/app/screens/admin/components/AdminBrandUI.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..64bef96ea2cdef051852bdf64eca8294d5ac995b
+--- /dev/null
++++ b/app/screens/admin/components/AdminBrandUI.js
+@@ -0,0 +1,2 @@
++// A tela Eventos Staff e o Admin usam os mesmos componentes e cores.
++export { AdminIcon, AdminIconTile, AdminEventActions, liveColors, liveStyles } from './AdminLiveUI';
+\ No newline at end of file
+diff --git a/app/screens/admin/components/AdminStationActions.js b/app/screens/admin/components/AdminStationActions.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e26731f91b6f73fe809ccb3d5136e36d9f681f82
+--- /dev/null
++++ b/app/screens/admin/components/AdminStationActions.js
+@@ -0,0 +1,11 @@
++import { Pressable, StyleSheet, Text, View } from 'react-native';
++import { AdminIcon, liveColors as c } from './AdminBrandUI';
++
++export default function AdminStationActions({ label, canRemove, disabled, onEdit, onRemove }) {
++  return <View style={styles.row}>
++    <Pressable accessibilityRole="button" accessibilityLabel={`Editar estação ${label}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onEdit} style={styles.button}><AdminIcon name="edit" size={20} /></Pressable>
++    <Pressable accessibilityRole="button" accessibilityLabel={`Remover estação ${label}`} accessibilityHint={!canRemove ? 'Remoção indisponível para esta estação.' : undefined} accessibilityState={{ disabled: disabled || !canRemove }} disabled={disabled || !canRemove} onPress={onRemove} style={[styles.button, !canRemove && styles.disabled]}><View accessible={false} style={styles.bin}><View style={styles.lid} /></View></Pressable>
++  </View>;
++}
++export function StationRemovalHint() { return <Text style={styles.hint}>Remoção indisponível: verifique entradas na Arena, encerramento e histórico da estação.</Text>; }
++const styles = StyleSheet.create({ row: { flexDirection: 'row', gap: 6 }, button: { width: 44, height: 44, borderWidth: 1, borderColor: c.border, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }, disabled: { opacity: 0.45 }, bin: { width: 14, height: 15, borderWidth: 1.5, borderColor: c.accent, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 }, lid: { position: 'absolute', top: -4, left: -3, width: 17, borderTopWidth: 1.5, borderColor: c.accent }, hint: { color: c.muted, fontSize: 12, marginTop: 4 } });
+diff --git a/docs/REFINAMENTO_03_R2_IMPLEMENTACAO.md b/docs/REFINAMENTO_03_R2_IMPLEMENTACAO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff11be98043ac692ef5362e748ec965dcf531d5b
+--- /dev/null
++++ b/docs/REFINAMENTO_03_R2_IMPLEMENTACAO.md
+@@ -0,0 +1,78 @@
++# REFINAMENTO-03-R2 — Home administrativa
++
++Base: develop, 71251b9ff1b82551c690ff27b45fbb7fdcfc5d54.
++
++A Home apresenta o acesso principal aos eventos, ações rápidas para criação e catálogo, acesso a usuários e permissões e aviso administrativo. A opção `compactLogout` é aplicada somente à Home no cabeçalho compartilhado, preservando o rótulo acessível e a verificação de identidade anterior ao logout. As rotas e a navegação inferior continuam existentes.
++
++Foram preparadas regressões para texto, navegação, saída e acesso administrativo nas suítes `adminRealEvents.test.cjs`, `adminNavigation.test.cjs` e `roleRoutingIntegration.test.cjs`. A pedido do responsável, a execução foi deixada para uma etapa posterior com seleção manual de GPT-6 Luna Medium. Nenhum teste foi executado nesta rodada. A homologação visual no Expo permanece pendente.
++
++Comandos sugeridos a partir de `app`, em ambiente sintético e sem serviços externos:
++
++```powershell
++$env:NODE_ENV = 'test'
++$env:TZ = 'UTC'
++$env:EXPO_PUBLIC_API_BASE_URL = 'http://127.0.0.1:1/api/v1'
++node --test --test-concurrency=1 --test-reporter=spec tests/adminNavigation.test.cjs tests/adminRealEvents.test.cjs tests/roleRoutingIntegration.test.cjs
++$LASTEXITCODE
++```
++## R2.01–R2.05 — Compactação e ajustes do Histórico
++
++A Home foi compactada, mantendo o acesso aos eventos e os dois atalhos. O botão de saída é compartilhado pelas três telas principais, com 44 por 44 pontos, rótulo acessível e a mesma proteção de sessão. O aviso redundante foi removido do Histórico. O resumo usa a descrição do tempo médio com a população dinâmica e singular ou plural, sem alterar o cálculo. Os seis cartões compartilham a maior altura medida, recalculada quando a largura, escala de fonte ou evento muda.
++
++O responsável confirmou seleção manual de Luna Medium. Campanha frontend dirigida com `NODE_ENV=test`, `TZ=UTC` e URL sintética em loopback, concorrência 1: `adminHistory.test.cjs`, `adminNavigation.test.cjs`, `adminRealEvents.test.cjs` e `roleRoutingIntegration.test.cjs`. Resultado: 163/163 aprovados, 0 falhas, skips, cancelamentos ou TODO, exit code 0, duração do processo 114390,97 ms e TAP 114233,47 ms. Evidências: `%TEMP%\arenago-r2-visual-8f0a798e64c74d90b630f80095f50513`.
++
++Após acrescentar a assertion de sincronização das seis alturas, foi executado apenas o caso `ADMIN-10 resumo usa somente o evento real` em `adminHistory.test.cjs`: 1/1, exit code 0, TAP 654,06 ms. Evidências: `%TEMP%\arenago-r2-grid-489bcb033a27411eac3c82d70d52b34e`. Houve uma tentativa anterior desse mesmo filtro que passou sem a nova assertion porque o caminho da edição estava incorreto, em `%TEMP%\arenago-r2-grid-8888c6d5d7824f1499839d43686528ec`. Os resultados sobrepostos não são somados.
++
++A medição do espaço vertical e a conferência com tela estreita e fonte ampliada permanecem para a homologação visual no Expo.
++## R2.06–R2.08 — Catálogo de experiências
++
++A listagem apresenta busca e criação na mesma linha, filtros equivalentes e cartões compactos com contagens. O detalhe separa a identificação, situação, indicadores, estações, descrição e datas. Criação e edição usam a mesma grade de 12 ícones e campos de estações com remoção acessível. A leitura, paginação, atualização por gesto, validações, confirmações e recuperação de operações preservam os mecanismos existentes.
++
++Com seleção manual de Luna Medium já confirmada, foram executadas `adminExperienceCatalog.test.cjs` e `adminEventTemplatePicker.test.cjs` em ambiente sintético, concorrência 1. Resultado: 18/18 aprovados, 0 falhas, skips, cancelamentos ou TODO, exit code 0. Duração do processo: 3919,1 ms; duração TAP: 3784,9 ms. Evidências: `%TEMP%\arenago-r206-catalog-363c17ea4739404998c3ad6594decdf8`, com logs spec, TAP, stderr e exit code.
++
++A validação visual no Expo, inclusive em tela estreita e com fonte ampliada, permanece pendente.
++## R2.09–R2.10 — Catálogo e identidade cromática
++
++Os cartões do catálogo mostram nome, eventos vinculados e estações padrão em linhas separadas. O Admin usa os tokens existentes `staffColors.brand` (`#ae3466`), `staffColors.accent` (`#8e4585`) e `staffColors.onBrand` (`#fff`) para cores de destaque. A camada visual específica do Admin mantém o módulo e o tema compartilhados usados pelo Staff, preservando sua identidade. Cores semânticas e fundos escuros permanecem disponíveis.
++
++A campanha dirigida inicial de dez arquivos retornou 163/164, exit code 1, devido à nova assertion do catálogo usar `findAll`, método inexistente no harness. Após adequá-la ao helper de árvore existente, a suíte de catálogo passou 15/15, exit code 0. Evidências: `%TEMP%\arenago-r209-r210-6391081a187a420aa1f6c267da5efae1` e `%TEMP%\arenago-r209-catalog-recheck-26b79f011ebd47509dddfd9664f48bef`.
++
++Após o ajuste adicional das bordas, as seis suítes diretamente relacionadas passaram 116/116, exit code 0, sem skips, cancelamentos ou TODO. Duração do processo 16749,8 ms e TAP 16617,9 ms. Evidências: `%TEMP%\arenago-r210-final-2ecec0c7a37845d0bdf555e50a35c986`. O teste dirigido dos tokens também passou, 1/1, em `%TEMP%\arenago-r210-colors-92fe7df8f0404e70962fc6e7738b85b5`. Na tentativa anterior, a edição desse teste não ocorreu por erro de caminho e a suíte do catálogo existente passou 15/15, em `%TEMP%\arenago-r210-colors-d1534b91b7c94a559723ec52eb521a1a`. Campanhas sobrepostas não são somadas.
++
++A conferência de contraste, proporções e disposição em tela estreita ou com fonte ampliada permanece para a homologação Expo.
++## R2.10 — Correção da referência cromática
++
++A referência correta da tela Eventos Staff foi identificada em `StaffEventsNavigator.js` e `StaffLiveScreen.js`: ambos usam `liveColors` de `AdminLiveUI.js`. A tentativa anterior usou `staffTheme.js`, de outra apresentação Staff, e foi substituída. O Admin agora reutiliza o próprio objeto `liveColors` e os componentes visuais atuais de Eventos Staff. Os valores efetivos incluem destaque `#b960f5`, borda `#c476ed`, ação primária `#7c3aed`, superfície `#151020`, fundo `#090412`, preenchimento de ícone `#38204f` e texto sobre ação `#ffffff`. Estados semânticos mantêm seus valores.
++
++A campanha dirigida após a correção executou dez suítes Admin em ambiente sintético e concorrência 1: 165/165 aprovados, sem falhas, skips, cancelamentos ou TODO, exit code 0. Duração do processo 30190,3 ms e TAP 30055,7 ms. Evidências: `%TEMP%\arenago-r210-fix-27123e7d58ae4e1fbc418c1835348407`. A regression de equivalência compara os valores da camada Admin diretamente ao objeto consumido por Eventos Staff. O resultado anterior sobre a paleta vinho permanece no histórico e foi substituído nesta correção. Nenhuma tela Staff ou Participante foi modificada.
++## Padroniza??o das a??es e op??es selecionadas
++
++As a??es principais e op??es selecionadas usam o token accent (#b960f5) do bot?o Acessar eventos. Os estados desabilitados do componente compartilhado mant?m o preenchimento anterior. Inspe??o est?tica preservou os demais elementos visuais. Valida??o dirigida frontend: 61/61 aprovados, exit code 0, sem skips ou cancelamentos (cat?logo, navega??o, eventos e hist?rico).
++
++## R2.11 e R2.12 ? andamento
++
++Os usos diretos administrativos de CatalogIcon receberam a cor branca onAccent; o componente compartilhado e os demais perfis foram preservados. Su?tes adminEventSetup, adminEventStructure e adminExperienceCatalog: 56/56 aprovados, exit 0. A remo??o de esta??es permanece pendente de diagn?stico e implementa??o: a interface depende de canRemove e o servidor calcula essa propriedade. N?o foi comprovada a causa do relato nem validada a persist?ncia no cen?rio VR.
++
++## R2.12 ? atalhos de esta??es
++
++Atalhos de edi??o e remo??o compartilham controles de 44 pontos; a remo??o continua dependente de canRemove e confirma??o. A indisponibilidade ? indicada na interface. O respons?vel confirmou que o bloqueio observado em UNDB7 ocorreu ap?s o in?cio oficial. Testes dirigidos existentes: cria??o e estrutura 40/40; estrutura ap?s o ?ltimo ajuste 22/22, ambos exit 0. A apresenta??o renderizada e a homologa??o Expo permanecem pendentes de verifica??o.
++
++## R2.13 — Regra de remoção e cobertura dirigida
++
++A regra compartilhada pela projeção e pela escrita usa `participations.arena_entered_at` persistido, sem filtrar pelo estado atual da participação. A revisão final incluiu eventos com status armazenado `scheduled` ou `open` e bloqueio a partir do fim oficial ou operacional, além dos estados de encerramento, dos marcadores de fechamento e do histórico da estação. A ordem existente de locks foi mantida. O schema já contém os campos necessários.
++
++A primeira rodada registrou typecheck de produção e build oficial com exit code 0, referentes à versão anterior do predicado. A segunda rodada iniciou a adaptação das fixtures. A cobertura agora reúne 13 testes físicos na suíte administrativa e quatro testes unitários dirigidos à operação de remoção. A campanha física usa a fixture já guardada de `arenago_events_test`.
++
++| Cenário | Verificação preparada | Resultado nesta rodada |
++| --- | --- | --- |
++| Antes do início | Remoção, releitura, prontidão, replay e auditoria única | Pendente |
++| Após o início, sem inscritos | Projeção elegível, remoção e releitura | Pendente |
++| Participação aguardando | Timestamp nulo persistido, projeção elegível e remoção | Pendente |
++| Primeira entrada | Ingresso real sem fila externa, timestamp persistido e recusa na projeção e na escrita | Pendente |
++| Após finalizar | Saída voluntária pela API, timestamp mantido e remoção recusada | Pendente |
++| Histórico da estação | Atendimento concluído sem timestamp de entrada, recusa sem alterações | Pendente |
++| Concorrência física | Espera observada no PostgreSQL nas duas ordens do lock. Entrada primeiro recusa remoção. Remoção primeiro preserva uma segunda estação apta à entrada | Pendente |
++| Catálogo VR | Duas estações copiadas ao evento, remoção individual, releitura da estrutura e comparação integral do modelo pela API | Pendente |
++| Encerramento e prazo | Estados closing e closed, fechamento solicitado, fim oficial e expiração do prazo operacional durante espera pelo lock | Pendente |
++
++O executor `%TEMP%\arenago-ref03-r213.ps1` reaproveita o preflight e o pós-flight anteriores. O modo físico seleciona apenas os casos `R2.13 PostgreSQL` e exige 13 aprovações e preservação do estado do banco. Solicita a senha por entrada oculta, confirma o histórico 0001–0014 e usa os bytes CRLF da 0010 em cópia isolada. O modo `-UnitOnly` seleciona quatro casos relacionados à remoção com URLs sintéticas. Os dois modos registram TAP, stderr, duração e códigos de saída em diretórios exclusivos. O modo `-ValidateOnly` validou a preparação da cópia e do journal com exit code 0. A sintaxe dos três arquivos TypeScript alterados e dos dois componentes do executor foi inspecionada. Nenhuma suíte foi executada neste modelo, conforme a política de validação do AGENTS.md. O predicado final ainda requer typecheck e build para atualizar a evidência anterior.

@@ -4,7 +4,7 @@ import useAdminEventPanel from './useAdminEventPanel';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminNotice from './components/AdminNotice';
 import AdminButton from './components/AdminButton';
-import { liveStyles as s } from './components/AdminLiveUI';
+import { liveStyles as s } from './components/AdminBrandUI';
 import AdminEventSettingsScreen from './AdminEventSettingsScreen';
 import AdminRealEventStaffScreen from './AdminRealEventStaffScreen';
 import AdminEventOperationScreen from './AdminEventOperationScreen';

@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import AdminButton from './AdminButton';
-import { adminColors } from './adminTheme';
+import { adminColors } from './AdminAccentTheme';
 
 // Grupo de opções de escolha única (fuso, filtros, fila externa, modo).
 export default function AdminOptions({ label, hint, options, value, onChange, error, disabled = false }) {

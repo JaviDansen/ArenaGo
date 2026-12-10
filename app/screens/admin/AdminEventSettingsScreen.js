@@ -16,7 +16,7 @@ import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
 import AdminEventAccess from './components/AdminEventAccess';
 import { ScheduleDateTime, SettingsField, SettingsSection } from './components/AdminScheduleFields';
-import { liveStyles as s } from './components/AdminLiveUI';
+import { liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 
 export default function AdminEventSettingsScreen({ navigation, eventId }) {
   const auth = useAuth();
@@ -138,7 +138,7 @@ export default function AdminEventSettingsScreen({ navigation, eventId }) {
         {nameEdit && <EditActions label="Salvar nome" dirty={dirty} busy={busy} save={save} discard={() => update({ draft: null, notice: null })} />}
       </SettingsSection>
       <SettingsSection title="Ícone e localização" icon="edit">
-        <CatalogIcon iconKey={metadataEdit ? draft.iconKey : event.iconKey} />
+        <CatalogIcon color={c.onAccent} iconKey={metadataEdit ? draft.iconKey : event.iconKey} />
         <SettingsField label="Localização física (opcional)" value={metadataEdit ? draft.location : (event.location ?? '')}
           onChangeText={metadataEdit && !lockForm && !current?.intent ? location => change({ location }) : undefined} />
         {canEditName && !draft && <AdminButton label="Editar ícone e localização" disabled={busy} onPress={() => edit('metadata')} />}

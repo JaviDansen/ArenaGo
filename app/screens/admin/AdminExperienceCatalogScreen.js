@@ -1,6 +1,7 @@
+import { liveColors as adminBrand } from './components/AdminLiveUI';
 import CatalogIcon from '../../components/ui/CatalogIcon';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import { randomUUID } from 'expo-crypto';
 import { useAuth } from '../../context/AuthContext';
@@ -12,7 +13,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
 import AdminConfirmDialog from './components/AdminConfirmDialog';
-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 
 const emptyPage = { items: [], counts: null, nextCursor: null, status: 'loading', error: null };
 const emptyDraft = { name: '', description: '', iconKey: '', defaultStations: [] };
@@ -29,7 +30,7 @@ const success = { create: 'Modelo cadastrado.', edit: 'Modelo atualizado.', arch
 
 function TemplateIcon({ iconKey }) {
   return <View style={s.iconTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    <CatalogIcon iconKey={iconKey} style={styles.icon} />
+    <CatalogIcon color={c.onAccent} iconKey={iconKey} style={styles.icon} />
   </View>;
 }
 
@@ -252,29 +253,30 @@ function Catalog({ owner, auth, navigation }) {
       </AdminNotice>}
 
       {mode === 'list' && <>
-        <AdminButton label="Novo modelo" onPress={() => openForm()} />
-        <View style={s.card}>
-          <Text style={styles.label}>Buscar modelos</Text>
+        <View style={styles.searchRow}>
           <TextInput accessibilityLabel="Buscar modelos" value={search} onChangeText={value => applyFilters({ ...filters.current, search: value })}
-            placeholder="Nome do modelo" placeholderTextColor={c.muted} autoCorrect={false} returnKeyType="search" style={styles.input} />
-          <View style={styles.options}>
-            {['active', 'archived'].map((value, index) => <View key={value} style={styles.option}>
-              <AdminButton label={(index ? 'Arquivados' : 'Ativos') + (page.counts ? ' (' + page.counts[value] + ')' : '')}
-                selected={status === value} variant="secondary" onPress={() => applyFilters({ ...filters.current, status: value })} />
-            </View>)}
-          </View>
+            placeholder="Nome do modelo" placeholderTextColor={c.muted} autoCorrect={false} returnKeyType="search" style={[styles.input, styles.searchInput]} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Novo modelo" onPress={() => openForm()}
+            style={({ pressed }) => [styles.newButton, pressed && styles.pressed]}><Text style={styles.newButtonText}>+ Novo</Text></Pressable>
+        </View>
+        <View style={styles.filters}>
+          {['active', 'archived'].map((value, index) => <View key={value} style={styles.filter}>
+            <AdminButton label={(index ? 'Arquivados' : 'Ativos') + (page.counts ? ' (' + page.counts[value] + ')' : '')}
+              selected={status === value} variant="secondary" onPress={() => applyFilters({ ...filters.current, status: value })} />
+          </View>)}
         </View>
         {['loading', 'refreshing'].includes(page.status) && <AdminNotice message={page.status === 'loading' ? 'Carregando modelos…' : 'Atualizando catálogo…'} />}
         {page.error && <AdminNotice tone="error" message={page.error} />}
         {page.status === 'ready' && !page.items.length && <AdminNotice tone="neutral"
           message={search.trim() ? 'Nenhum modelo encontrado para esta busca.' : 'Não há modelos nesta situação.'} />}
         {page.items.map(model => <Pressable key={model.id} accessibilityRole="button" accessibilityLabel={'Ver detalhes de ' + model.name}
-          style={({ pressed }) => [s.card, s.row, styles.link, pressed && styles.pressed]} onPress={() => void openDetail(model.id)}>
+          style={({ pressed }) => [s.row, styles.modelCard, pressed && styles.pressed]} onPress={() => void openDetail(model.id)}>
           <TemplateIcon iconKey={model.iconKey} />
-          <View style={s.grow}><Text style={s.title}>{model.name}</Text>
-            {Boolean(model.description) && <Text style={s.body} numberOfLines={2}>{model.description}</Text>}
-            <Text style={s.body}>{model.linkedEventCount} {model.linkedEventCount === 1 ? 'evento vinculado' : 'eventos vinculados'}</Text>
-            <Text style={s.body}>Estações padrão: {model.defaultStations?.length ?? 0}</Text>
+          <View style={s.grow}><Text style={styles.modelTitle}>{model.name}</Text>
+            <View>
+              <Text style={styles.secondary}>{model.linkedEventCount} {model.linkedEventCount === 1 ? 'evento vinculado' : 'eventos vinculados'}</Text>
+              <Text style={styles.secondary}>Estações padrão: {model.defaultStations?.length ?? 0}</Text>
+            </View>
           </View>
           <AdminIcon name="chevron" size={18} />
         </Pressable>)}
@@ -287,25 +289,37 @@ function Catalog({ owner, auth, navigation }) {
         {detailError && <AdminNotice tone="error" message={detailError}>
           <AdminButton label="Tentar novamente" onPress={() => void openDetail(selection.current)} />
         </AdminNotice>}
-        {item && <View style={s.card}>
-          <View style={s.row}><TemplateIcon iconKey={item.iconKey} /><View style={s.grow}>
-            <Text style={s.title}>{item.name}</Text><Text style={s.body}>{catalogIcons[item.iconKey][0]}</Text>
+        {item && <>
+          <View style={[s.row, styles.detailHeader]}><TemplateIcon iconKey={item.iconKey} /><View style={s.grow}>
+            <Text style={s.title}>{item.name}</Text><Text style={styles.secondary}>{catalogIcons[item.iconKey][0]}</Text>
+            <Text accessibilityLabel={'Situação: ' + (item.archivedAt ? 'Arquivado' : 'Ativo')} style={styles.status}>
+              {item.archivedAt ? 'Arquivado' : 'Ativo'}
+            </Text>
           </View></View>
-          <Text style={s.body}>{item.description || 'Sem descrição.'}</Text>
-          <Text style={styles.label}>Situação: {item.archivedAt ? 'Arquivado' : 'Ativo'}</Text>
-          <Text style={s.body}>Eventos vinculados: {item.linkedEventCount}</Text>
-          <Text style={s.body}>Estações padrão: {item.defaultStations?.length ?? 0}</Text>
-          {item.defaultStations?.map(label => <Text key={label} style={s.body}>{label}</Text>)}
-          <Text style={s.body}>Criação: {formatAdminDate(item.createdAt)}</Text>
-          <Text style={s.body}>Última atualização: {formatAdminDate(item.updatedAt)}</Text>
-          {item.archivedAt && <Text style={s.body}>Arquivamento: {formatAdminDate(item.archivedAt)}</Text>}
+          <View style={styles.metricsRow}>
+            <View style={styles.metric}><Text style={styles.metricValue}>{item.linkedEventCount}</Text><Text style={styles.secondary}>Eventos vinculados</Text></View>
+            <View style={styles.metric}><Text style={styles.metricValue}>{item.defaultStations?.length ?? 0}</Text><Text style={styles.secondary}>Estações padrão</Text></View>
+          </View>
+          {Boolean(item.defaultStations?.length) && <View style={styles.stationList}>
+            <Text accessibilityRole="header" style={styles.label}>Estações padrão: {item.defaultStations.length}</Text>
+            {item.defaultStations.map(label => <Text key={label} style={styles.stationLabel}>{label}</Text>)}
+          </View>}
+          {Boolean(item.description) && <Text style={s.body}>{item.description}</Text>}
+          <Text style={styles.secondary}>Criação: {formatAdminDate(item.createdAt)}</Text>
+          <Text style={styles.secondary}>Última atualização: {formatAdminDate(item.updatedAt)}</Text>
+          {item.archivedAt && <Text style={styles.secondary}>Arquivamento: {formatAdminDate(item.archivedAt)}</Text>}
           {!item.archivedAt && <AdminButton label="Editar modelo" disabled={working} onPress={() => openForm(item)} />}
-          <AdminButton label={item.archivedAt ? 'Reativar modelo' : 'Arquivar modelo'} variant="secondary" disabled={working}
-            loading={busy && !pending} onPress={() => setDialog(item.archivedAt ? 'reactivate' : 'archive')} />
-        </View>}
+          <Pressable accessibilityRole="button" accessibilityLabel={item.archivedAt ? 'Reativar modelo' : 'Arquivar modelo'}
+            accessibilityState={{ disabled: working, busy }} disabled={working}
+            style={({ pressed }) => [styles.secondaryAction, working && styles.disabled, pressed && styles.pressed]}
+            onPress={() => setDialog(item.archivedAt ? 'reactivate' : 'archive')}>
+            {busy && !pending ? <ActivityIndicator color={c.accent} /> : <AdminIcon name={item.archivedAt ? 'power' : 'folder'} size={18} />}
+            <Text style={styles.secondaryActionText}>{item.archivedAt ? 'Reativar modelo' : 'Arquivar modelo'}</Text>
+          </Pressable>
+        </>}
       </>}
 
-      {form && <View style={s.card}>
+      {form && <View>
         <Text style={styles.label}>Nome obrigatório · até 160 caracteres</Text>
         <TextInput accessibilityLabel="Nome do modelo" value={draft.name} editable={!working} style={styles.input}
           onChangeText={name => setDraft(value => ({ ...value, name }))} />
@@ -314,24 +328,28 @@ function Catalog({ owner, auth, navigation }) {
         <TextInput accessibilityLabel="Descrição do modelo" value={draft.description} editable={!working} style={[styles.input, styles.multiline]}
           multiline onChangeText={description => setDraft(value => ({ ...value, description }))} />
         {errors.description && <AdminNotice tone="error" message={errors.description} />}
-        <Text style={styles.label}>Ícone</Text>
-        <View style={styles.options}>{Object.entries(catalogIcons).map(([key, [label, glyph]]) => <View key={key} style={styles.option}>
-          <AdminButton label={glyph + ' ' + label} accessibilityLabel={label} selected={draft.iconKey === key} variant="secondary"
-            disabled={working} onPress={() => setDraft(value => ({ ...value, iconKey: key }))} />
-        </View>)}</View>
+        <Text style={styles.label}>Ícone obrigatório</Text>
+        <View style={styles.iconGrid}>{Object.entries(catalogIcons).map(([key, [label]]) => <Pressable key={key}
+          accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ selected: draft.iconKey === key, checked: draft.iconKey === key, disabled: working }}
+          disabled={working} onPress={() => setDraft(value => ({ ...value, iconKey: key }))}
+          style={({ pressed }) => [styles.iconOption, draft.iconKey === key && styles.iconSelected, working && styles.disabled, pressed && styles.pressed]}>
+          <CatalogIcon color={c.onAccent} iconKey={key} style={styles.optionIcon} /><Text style={styles.iconLabel}>{label}</Text>
+        </Pressable>)}</View>
         {errors.iconKey && <AdminNotice tone="error" message={errors.iconKey} />}
-        <Text accessibilityRole="header" style={styles.label}>Estações padrão</Text>
-        {draft.defaultStations.map((label, index) => <View key={index}>
+        <Text accessibilityRole="header" style={styles.label}>Estações padrão ({draft.defaultStations.length})</Text>
+        <Text style={styles.secondary}>Adicionadas automaticamente às novas experiências deste modelo.</Text>
+        {draft.defaultStations.map((label, index) => <View key={index} style={styles.stationRow}>
           <TextInput accessibilityLabel={`Nome da estação padrão ${index + 1}`} value={label}
-            editable={!working} style={styles.input} onChangeText={name => setDraft(value => ({
+            editable={!working} style={[styles.input, styles.stationInput]} onChangeText={name => setDraft(value => ({
               ...value, defaultStations: value.defaultStations.map((current, position) => position === index ? name : current),
             }))} />
-          <AdminButton label="Remover estação padrão" accessibilityLabel={`Remover estação padrão ${index + 1}`}
-            compact variant="ghost" disabled={working} onPress={() => setDraft(value => ({
-              ...value, defaultStations: value.defaultStations.filter((_, position) => position !== index),
-            }))} />
+          <Pressable accessibilityRole="button" accessibilityLabel={`Remover estação padrão ${index + 1}`}
+            accessibilityState={{ disabled: working }} disabled={working} style={({ pressed }) => [styles.deleteButton, working && styles.disabled, pressed && styles.pressed]}
+            onPress={() => setDraft(value => ({ ...value, defaultStations: value.defaultStations.filter((_, position) => position !== index) }))}>
+            <View accessible={false} style={styles.bin}><View style={styles.binLid} /></View>
+          </Pressable>
         </View>)}
-        <AdminButton label="Adicionar estação padrão" variant="secondary" disabled={working || draft.defaultStations.length >= 100}
+        <AdminButton label="+ Adicionar estação" accessibilityLabel="Adicionar estação padrão" variant="ghost" disabled={working || draft.defaultStations.length >= 100}
           onPress={() => setDraft(value => ({ ...value, defaultStations: [...value.defaultStations, ''] }))} />
         {errors.defaultStations && <AdminNotice tone="error" message={errors.defaultStations} />}
         <AdminButton label={mode === 'create' ? 'Cadastrar modelo' : 'Salvar alterações'} disabled={pending} loading={busy && !pending} onPress={save} />
@@ -344,11 +362,37 @@ function Catalog({ owner, auth, navigation }) {
 
 const styles = StyleSheet.create({
   icon: { color: c.accent, fontSize: 24 },
-  label: { color: c.text, fontSize: 15, fontWeight: '600', marginTop: 12 },
-  input: { borderWidth: 1, borderColor: c.border, borderRadius: 10, color: c.text, minHeight: 48, marginTop: 8, padding: 10 },
-  multiline: { minHeight: 96, textAlignVertical: 'top' },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  option: { flexBasis: '46%', flexGrow: 1, minWidth: 110 },
-  link: { minHeight: 60 },
+  label: { color: c.text, fontSize: 15, fontWeight: '600', marginTop: 12, marginBottom: 4 },
+  input: { borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, color: c.text, minHeight: 48, marginTop: 4, padding: 10 },
+  multiline: { minHeight: 80, textAlignVertical: 'top' },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchInput: { flex: 1, minWidth: 0, marginTop: 0 },
+  newButton: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 10, paddingHorizontal: 14, backgroundColor: c.accent },
+  newButtonText: { color: c.text, fontWeight: '700', fontSize: 15 },
+  filters: { flexDirection: 'row', gap: 8 },
+  filter: { flex: 1, minWidth: 0 },
+  modelCard: { minHeight: 64, padding: 10, marginTop: 8, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 14, backgroundColor: c.surface },
+  modelTitle: { color: c.text, fontWeight: '700', fontSize: 17, lineHeight: 23 },
+  secondary: { color: c.muted, fontSize: 13, lineHeight: 19, marginTop: 3 },
+  detailHeader: { alignItems: 'flex-start', marginTop: 4 },
+  status: { alignSelf: 'flex-start', color: c.text, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginTop: 4, overflow: 'hidden' },
+  metricsRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 12 },
+  metric: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 12, backgroundColor: c.surface, padding: 10 },
+  metricValue: { color: c.text, fontWeight: '700', fontSize: 20 },
+  stationList: { marginTop: 4 },
+  stationLabel: { color: c.text, borderBottomWidth: 1, borderColor: adminBrand.border, paddingVertical: 7 },
+  secondaryAction: { minHeight: 48, marginTop: 8, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 10 },
+  secondaryActionText: { color: c.text, fontWeight: '700', fontSize: 15, flexShrink: 1 },
+  iconGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginTop: 4 },
+  iconOption: { width: '32%', minHeight: 88, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 12, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center', padding: 6 },
+  iconSelected: { backgroundColor: c.accent, borderColor: c.accent },
+  optionIcon: { color: c.accent, fontSize: 24 },
+  iconLabel: { color: c.text, fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 3 },
+  stationRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stationInput: { flex: 1, minWidth: 0 },
+  deleteButton: { width: 44, height: 44, marginTop: 4, borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  bin: { width: 14, height: 15, borderWidth: 1.6, borderColor: c.accent, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
+  binLid: { position: 'absolute', top: -4, left: -3, width: 17, borderTopWidth: 1.6, borderColor: c.accent },
+  disabled: { opacity: 0.45 },
   pressed: { opacity: 0.75 },
 });

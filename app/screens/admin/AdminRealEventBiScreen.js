@@ -3,7 +3,7 @@ import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminNotice from './components/AdminNotice';
 import AdminButton from './components/AdminButton';
-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 import { AdminBiRanking, AdminBiRatings } from './components/AdminBiResults';
 import { adminEventPhases, formatAdminDate } from '../../services/adminEventsService';
 import useAdminBi from './useAdminBi';

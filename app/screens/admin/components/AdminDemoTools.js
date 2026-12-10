@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { formatInstantWithZone } from '../adminTime';
 import { useAdminDemo } from '../AdminDemoContext';
 import AdminButton from './AdminButton';
-import { adminColors, adminSpacing } from './adminTheme';
+import { adminColors, adminSpacing } from './AdminAccentTheme';
 
 // Ferramentas exclusivas da demonstração: relógio de teste controlado (as
 // fases dependem dele) e erro simulado na próxima ação.

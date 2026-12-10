@@ -1,7 +1,8 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { StyleSheet, Text, View } from 'react-native';
 import { adminEventPhases, formatAdminDate } from '../../../services/adminEventsService';
-import { adminColors as c } from './adminTheme';
-import { AdminIcon, AdminIconTile, liveColors, liveStyles as s } from './AdminLiveUI';
+import { adminColors as c } from './AdminAccentTheme';
+import { AdminIcon, AdminIconTile, liveColors, liveStyles as s } from './AdminBrandUI';
 
 export function AdminEventPhaseBadge({ phase }) {
   const color = { open: '#00e5aa', scheduled: '#77d3ff', closing: '#ffe44c', not_ready: '#dac0ef' }[phase] || liveColors.muted;
@@ -41,6 +42,6 @@ const styles = StyleSheet.create({ name: { color: c.text, fontSize: 19, fontWeig
   eventName: { flexGrow: 1, flexBasis: 150, minWidth: 0, fontSize: 18, lineHeight: 24 },
   badge: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 3, fontSize: 11, lineHeight: 16, fontWeight: '700', flexShrink: 1, textTransform: 'uppercase' },
   date: { color: liveColors.muted, fontSize: 13, lineHeight: 19, marginTop: 6 },
-  readiness: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderColor: '#42304f', marginTop: 14, paddingTop: 12 },
+  readiness: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderColor: adminBrand.border, marginTop: 14, paddingTop: 12 },
   readyText: { flex: 1, color: liveColors.text, fontSize: 14, lineHeight: 20 },
 });

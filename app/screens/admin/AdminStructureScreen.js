@@ -1,3 +1,4 @@
+import AdminStationActions, { StationRemovalHint } from './components/AdminStationActions';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
@@ -13,7 +14,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
 import AdminConfirmDialog from './components/AdminConfirmDialog';
-import { AdminIcon, AdminIconTile, liveStyles as s, liveColors as c } from './components/AdminLiveUI';
+import { AdminIcon, AdminIconTile, liveStyles as s, liveColors as c } from './components/AdminBrandUI';
 import { SettingsField } from './components/AdminScheduleFields';
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
@@ -168,12 +169,11 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
         <AdminButton label="Confirmar gravação" disabled={locked} onPress={() => save(draft)} />
         <AdminButton label="Cancelar" variant="ghost" disabled={state.busy} onPress={() => setEditor(null)} />
       </View> : station ? <View style={s.card}>
-        <CatalogIcon iconKey={group.iconKey} /><Text style={s.body}>{group.name}</Text><Text style={s.title}>{station.label}</Text>
+        <CatalogIcon color={c.onAccent} iconKey={group.iconKey} /><Text style={s.body}>{group.name}</Text><Text style={s.title}>{station.label}</Text>
         <Text style={station.availability === 'available' ? styles.available : s.body}>{status(station)}</Text>
         <Text style={s.body}>{station.pendingServiceSessionId ? 'Chamada pendente' : 'Sem chamada pendente'}</Text>
-        <AdminButton label="Editar identificação" variant="secondary" disabled={locked} onPress={() => begin('renameStation', group, station)} />
-        {station.canRemove === true && <AdminButton label="Remover estação" variant="ghost" compact disabled={locked}
-          onPress={() => askRemoval(group, station)} />}
+        <AdminStationActions label={station.label} canRemove={station.canRemove === true} disabled={locked} onEdit={() => begin('renameStation', group, station)} onRemove={() => askRemoval(group, station)} />
+        {station.canRemove !== true && <StationRemovalHint />}
         <AdminButton label={station.availability === 'available' ? 'Tornar indisponível' : 'Tornar disponível'} disabled={locked}
           onPress={() => ask({ flow, kind: 'availability', experienceId: group.id, stationId: station.id,
             original: station.availability, value: station.availability === 'available' ? 'unavailable' : 'available' })} />
@@ -185,24 +185,16 @@ function StructurePage({ flow, client, eventId, navigation, returnToSetup }) {
         <Text accessibilityRole="header" style={[s.title, styles.heading]}>{selectedGroup ? 'Experiência selecionada' : 'Experiências do evento'}</Text>
         {!groups.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
         {(selectedGroup ? [selectedGroup] : groups).map(item => <View key={item.id} style={s.card}>
-          <View style={s.row}><CatalogIcon iconKey={item.iconKey} /><View style={s.grow}><Text style={s.title}>{item.name}</Text>
+          <View style={s.row}><CatalogIcon color={c.onAccent} iconKey={item.iconKey} /><View style={s.grow}><Text style={s.title}>{item.name}</Text>
             <Text style={s.body}>{count(item.stations.length, 'estação', 'estações')}</Text></View></View>
           <AdminButton label="Editar nome" accessibilityLabel={'Editar experiência ' + item.name} variant="ghost" compact disabled={locked}
             onPress={() => begin('renameExperience', item)} />
-          {item.stations.map(row => <View key={row.id}><Pressable accessibilityRole="button"
-            accessibilityLabel={row.label + ', ' + item.name + ', ' + status(row) + (row.pendingServiceSessionId ? ', chamada pendente' : '')}
-            onPress={() => setSelection({ flow, experienceId: item.id, stationId: row.id })}
-            style={({ pressed }) => [styles.station, s.row, pressed && styles.pressed]}>
-            <CatalogIcon iconKey={item.iconKey} size={20} /><View style={s.grow}><Text style={styles.label}>{row.label}</Text>
-              {row.pendingServiceSessionId && <Text style={s.body}>Chamada pendente</Text>}</View>
-            <Text style={row.availability === 'available' ? styles.available : styles.offline}>{status(row)}</Text>
-            <AdminIcon name="chevron" size={18} />
-          </Pressable>
-          {row.canRemove === true && <AdminButton label="Remover estação"
-            accessibilityLabel={`Remover estação ${row.label} de ${item.name}`} variant="ghost" compact disabled={locked}
-            onPress={() => askRemoval(item, row)} />}
-          </View>)}
-          <AdminButton label="Adicionar estação" accessibilityLabel={'Adicionar estação em ' + item.name} disabled={locked}
+          {item.stations.map(row => <View key={row.id}><View style={[styles.station, s.row]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={row.label + ', ' + item.name + ', ' + status(row)} onPress={() => setSelection({ flow, experienceId: item.id, stationId: row.id })} style={[s.row, s.grow]}>
+              <CatalogIcon color={c.onAccent} iconKey={item.iconKey} size={20} /><View style={s.grow}><Text style={styles.label}>{row.label}</Text><Text style={row.availability === 'available' ? styles.available : styles.offline}>{status(row)}</Text>{row.pendingServiceSessionId && <Text style={s.body}>Chamada pendente</Text>}</View>
+            </Pressable><AdminStationActions label={row.label} canRemove={row.canRemove === true} disabled={locked} onEdit={() => begin('renameStation', item, row)} onRemove={() => askRemoval(item, row)} />
+          </View>{row.canRemove !== true && <StationRemovalHint />}</View>)}
+          <AdminButton label="+ Adicionar estação" accessibilityLabel={'Adicionar estação em ' + item.name} disabled={locked}
             variant="secondary" onPress={() => begin('addStation', item)} />
         </View>)}
       </>}

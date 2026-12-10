@@ -446,7 +446,7 @@ function writeFixture(operation:keyof typeof configurationBodies='update_event',
         if(options.codeUsed)return {rows:[]};currentId=params[0] as string;return {rows:[{id:currentId,at}]};
       }
       if(creating)currentId=params.find(value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)&&![eventId,experienceId,stationId,templateId].includes(value)) as string;
-      const canRemove=options.canRemove??(!options.ended&&!options.history);
+      const canRemove=options.canRemove??!options.ended;
       return {rows:[{ended:options.ended??false,history:options.history??false,at,canRemove,labelConflict:options.labelConflict??false,
         writtenId:options.templateDuplicate||options.ended||options.labelConflict||(operation==='remove_station'&&!canRemove)||
           (options.history&&!operation.includes('station'))?null:options.badWrittenId?id(99):currentId}]};
@@ -522,7 +522,9 @@ test('R1.2 permite renomear com histórico e recusa identificação duplicada', 
 test('R1.2 remoção reavalia elegibilidade e permite replay após a estação desaparecer', async () => {
   const replay = writeFixture('remove_station', { stationAbsent: true, reservation: 'replay' });
   assert.equal((await replay.service.mutate(replay.input)).kind, 'replay');
-  for (const options of [{ canRemove: false }, { history: true }]) {
+  const registeredOnly = writeFixture('remove_station', { history: true, canRemove: true });
+  assert.equal((await registeredOnly.service.mutate(registeredOnly.input)).kind,'changed');
+  for (const options of [{ canRemove: false }, { history: true, canRemove: false }]) {
     const refused = writeFixture('remove_station', options);
     await assert.rejects(refused.service.mutate(refused.input), {kind: 'station_removal_blocked'});
     assert.equal(refused.queries.at(-1)?.text, 'rollback');
@@ -530,8 +532,10 @@ test('R1.2 remoção reavalia elegibilidade e permite replay após a estação d
   const missing = writeFixture('remove_station', { stationAbsent: true });
   await assert.rejects(missing.service.mutate(missing.input), {kind: 'resource_not_found'});
   const { sql: statement } = new PgDialect().sqlToQuery(configurationMutation('remove_station',eventId,stationId,experienceId,{}));
-  assert.match(statement, /d.at<e.starts_at/);
-  assert.match(statement, /NOT EXISTS\(SELECT 1 FROM participations p WHERE p.event_id=e.id\)/);
+  assert.match(statement, /e.status IN \('scheduled','open'\)/);
+  assert.match(statement, /d.at<LEAST\(e.official_ends_at,e.operational_deadline_at\)/);
+  assert.doesNotMatch(statement, /d.at<e.starts_at/);
+  assert.match(statement, /NOT EXISTS\(SELECT 1 FROM participations p WHERE p.event_id=e.id AND p.arena_entered_at IS NOT NULL\)/);
   assert.match(statement, /NOT EXISTS\(SELECT 1 FROM service_sessions ss WHERE ss.station_id=/);
   assert.match(statement, /DELETE FROM stations s USING facts f/);
 });

@@ -9,7 +9,7 @@ import AdminMissing from './components/AdminMissing';
 import AdminNotice from './components/AdminNotice';
 import AdminOptions from './components/AdminOptions';
 import AdminScreen from './components/AdminScreen';
-import { adminColors } from './components/adminTheme';
+import { adminColors } from './components/AdminAccentTheme';
 import { useAdminDemo } from './AdminDemoContext';
 import { waitAdminDemoLatency } from './adminDemoLatency';
 import { closeEvent, findEvent, getCloseAvailability } from './adminDemoState';

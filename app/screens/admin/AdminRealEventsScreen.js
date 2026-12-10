@@ -5,7 +5,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
 import AdminEventSummary from './components/AdminEventSummary';
-import { AdminIcon, AdminEventActions, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, AdminEventActions, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 const filters = [{ value: 'all', label: 'Todos' }, { value: 'scheduled', label: 'Agendados' }, { value: 'open', label: 'Abertos' }, { value: 'closing', label: 'Encerrando' }];
 
 export default function AdminRealEventsScreen({ navigation }) {
@@ -48,6 +48,6 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, minHeight: 52, paddingVertical: 12, color: c.text, fontSize: 15 },
   filters: { flexDirection: 'row', gap: 8, paddingBottom: 8 },
   chip: { borderRadius: 24, borderWidth: 1, borderColor: c.border, paddingHorizontal: 18, paddingVertical: 12, minHeight: 44, justifyContent: 'center' },
-  selected: { backgroundColor: c.accentStrong }, chipText: { color: c.text, fontSize: 14, fontWeight: '600' },
+  selected: { backgroundColor: c.accent }, chipText: { color: c.text, fontSize: 14, fontWeight: '600' },
   section: { color: c.muted, fontSize: 12, fontWeight: '700', letterSpacing: 1.6, marginTop: 20, marginBottom: 2 },
 });

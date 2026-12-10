@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createHarness, loadModule, textOf } = require('./helpers/questionnaireHarness.cjs');
+const { createHarness, loadModule, textOf, nodes } = require('./helpers/questionnaireHarness.cjs');
 const { verifiedAdminAuth } = require('./helpers/adminAuthFixture.cjs');
 const admin = loadModule('services/adminEventsService.js', require).exports;
 const api = loadModule('services/adminExperienceCatalogService.js', name => {
@@ -45,6 +45,25 @@ test('CatalogIcon preserva o glifo de gamepad e VR e mantém fallback para ident
   unknown.unmount();
 });
 
+test('Admin usa as cores efetivas da tela Eventos Staff', () => {
+  const base = loadModule('screens/admin/components/adminTheme.js', require).exports;
+  const staffVisual = loadModule('screens/admin/components/AdminLiveUI.js', dependency => {
+    if (dependency === './adminTheme') return base;
+    if (dependency === 'react-native') return { Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value } };
+    return require(dependency);
+  }).exports;
+  const theme = loadModule('screens/admin/components/AdminAccentTheme.js', dependency => {
+    if (dependency === './adminTheme') return base;
+    if (dependency === './AdminLiveUI') return staffVisual;
+    throw new Error(`Dependência inesperada: ${dependency}`);
+  }).exports.adminColors;
+  for (const key of ['accent', 'accentStrong', 'border', 'surface', 'background', 'iconFill', 'onAccent']) {
+    assert.equal(theme[key], staffVisual.liveColors[key], key);
+  }
+  assert.equal(theme.accent, '#b960f5');
+  assert.equal(theme.border, '#c476ed');
+  assert.equal(theme.accentStrong, '#7c3aed');
+});
 test('consulta serializa busca literal, situação e cursor e preserva totais do servidor', async () => {
   let url, options;
   const result = await api.listCatalog({ get: async (route, opts) => {
@@ -141,6 +160,10 @@ test('busca descarta página atrasada e paginação usa cursor e mantém totais 
     await pump(h);
     assert.equal(calls.at(-1).get('cursor'), 'more');
     assert.ok(hasText(h, 'Modelo 2') && hasText(h, 'Modelo 3'));
+    const modelCard = h.nodes.find(n => n.props.accessibilityLabel === 'Ver detalhes de Modelo 2');
+    const labels = nodes(modelCard).filter(node => node.type === 'Text').map(textOf);
+    assert.deepEqual(labels.filter(value => value.includes('Modelo 2') || value.includes('eventos vinculados') || value.includes('Estações padrão')),
+      ['Modelo 2', '2 eventos vinculados', 'Estações padrão: 0']);
     assert.equal(h.nodes.filter(n => n.props.accessibilityLabel === 'Ver detalhes de Modelo 2').length, 1);
   } finally { h.unmount(); }
 });
@@ -187,7 +210,7 @@ test('detalhe arquiva e reativa só após confirmação, e edição volta para a
     press(h, 'Arquivar modelo');
     h.act(() => h.nodes.filter(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Arquivar modelo').at(-1).props.onPress());
     await pump(h);
-    assert.ok(hasText(h, 'Situação: Arquivado'));
+    assert.ok(h.nodes.some(node => node.props.accessibilityLabel === 'Situação: Arquivado'));
     assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === 'Editar modelo'));
     press(h, 'Reativar modelo');
     h.act(() => h.nodes.filter(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Reativar modelo').at(-1).props.onPress());
@@ -218,6 +241,12 @@ test('R1.2 cria, renomeia e remove estações padrão no formulário renderizado
   try {
     await pump(h);
     press(h, 'Novo modelo');
+    assert.ok(hasText(h, 'Estações padrão (0)'));
+    assert.ok(hasText(h, 'Adicionadas automaticamente às novas experiências deste modelo.'));
+    const icons = h.nodes.filter(node => node.type === 'Pressable' && node.props.accessibilityRole === 'radio' &&
+      Object.values(api.catalogIcons).some(([label]) => label === node.props.accessibilityLabel));
+    assert.equal(icons.length, 12);
+    assert.ok(icons.every(icon => icon.props.style({ pressed: false })[0].width === '32%'));
     input(h, 'Nome do modelo', 'Modelo 1');
     press(h, 'Arcade');
     press(h, 'Adicionar estação padrão');
@@ -307,7 +336,7 @@ test('formulário sem mudanças não envia PATCH e remoção explícita envia s�
     input(h, 'Descrição do modelo', '');
     press(h, 'Salvar alterações'); await pump(h);
     assert.deepEqual(calls, [{ description: null }]);
-    assert.ok(hasText(h, 'Sem descrição.'));
+    assert.ok(!hasText(h, 'Sem descrição.'));
     press(h, 'Editar modelo'); press(h, 'Salvar alterações'); await pump(h);
     assert.equal(calls.length, 1);
   } finally { h.unmount(); }

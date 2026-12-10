@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { adminPhaseLabels } from '../../../data/adminDemoData';
-import { adminColors, adminPhaseColors } from './adminTheme';
+import { adminColors, adminPhaseColors } from './AdminAccentTheme';
 
 // Etiqueta da fase efetiva (Agendado, Aberto, Encerrando, Encerrado).
 export default function AdminPhaseBadge({ phase, waitingReadiness = false }) {

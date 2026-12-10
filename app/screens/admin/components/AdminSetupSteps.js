@@ -1,3 +1,5 @@
+import AdminStationActions, { StationRemovalHint } from './AdminStationActions';
+import { liveColors as adminBrand } from './AdminLiveUI';
 import CatalogIcon from '../../../components/ui/CatalogIcon';
 import { catalogIcons } from '../../../components/ui/catalogIcons';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -9,7 +11,7 @@ import { resolveEventTime, scheduleFields } from '../adminScheduleForm';
 import AdminButton from './AdminButton';
 import AdminNotice from './AdminNotice';
 import { ScheduleDateTime, SettingsField, SettingsSection } from './AdminScheduleFields';
-import { AdminIcon, liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { AdminIcon, liveColors as c, liveStyles as s } from './AdminBrandUI';
 
 export const stepTitles = ['Dados do evento', 'Datas e funcionamento', 'Experiências e estações', 'Equipe Staff', 'Revisão e prontidão'];
 
@@ -22,13 +24,13 @@ export function IdentityStep({ state, flow, locked }) {
     {!event && <AdminButton label="Gerar código" variant="secondary" disabled={locked}
       onPress={() => flow.editForm({ accessCode: 'ARENA-' + randomUUID().slice(0, 8).toUpperCase() })} />}
     <SettingsField label="Localização física (opcional)" value={event?.location ?? form.location ?? ''} onChangeText={change('location')} />
-    <View style={s.row}><CatalogIcon iconKey={event?.iconKey ?? form.iconKey} /><Text style={s.body}>Ícone do evento (opcional)</Text></View>
+    <View style={s.row}><CatalogIcon color={c.onAccent} iconKey={event?.iconKey ?? form.iconKey} /><Text style={s.body}>Ícone do evento (opcional)</Text></View>
     {!event && <><View style={styles.iconGrid}>{Object.entries(catalogIcons).map(([key, [label]]) =>
       <Pressable key={key} accessibilityRole="button" accessibilityLabel={label}
         accessibilityState={{ selected: form.iconKey === key, disabled: locked }} disabled={locked}
         style={[styles.iconChoice, form.iconKey === key && styles.iconSelected]}
         onPress={() => flow.editForm({ iconKey: key })}>
-        <CatalogIcon iconKey={key} size={20} /><Text style={styles.iconLabel}>{label}</Text>
+        <CatalogIcon color={c.onAccent} iconKey={key} size={20} /><Text style={styles.iconLabel}>{label}</Text>
       </Pressable>)}</View>
       <AdminButton label="Usar ícone padrão" variant="ghost" disabled={locked} onPress={() => flow.editForm({ iconKey: null })} /></>}
     <Text style={s.body}>{event ? 'Código definitivo deste evento.' : 'A disponibilidade do código é confirmada ao criar o evento. Depois disso, o código é definitivo.'}</Text>
@@ -74,20 +76,15 @@ export function EventStructureStep({ state, flow, locked, catalog, openCatalog, 
     {catalog}
     <Text style={s.body}>Se um cadastro anterior ficou sem confirmação, confira a estrutura salva antes de cadastrar novamente.</Text>
     {!state.items.length && <AdminNotice title="Nenhuma experiência cadastrada" />}
-    {state.items.map(item => <SettingsSection key={item.id} title={item.name} headerIcon={<View style={s.iconTile}><CatalogIcon iconKey={item.iconKey} /></View>}>
+    {state.items.map(item => <SettingsSection key={item.id} title={item.name} headerIcon={<View style={s.iconTile}><CatalogIcon color={c.onAccent} iconKey={item.iconKey} /></View>}>
       <Text style={s.body}>{item.stations.length} {item.stations.length === 1 ? 'estação' : 'estações'}</Text>
       {item.stations.map(station => <View key={station.id}><View style={styles.summaryRow}>
-        <CatalogIcon iconKey={item.iconKey} size={20} />
-        <Text style={[styles.rowText, s.grow]}>{station.label}</Text>
-        <Text style={styles.detail}>{station.availability === 'available' ? 'Disponível' : 'Indisponível'}</Text>
-      </View>
-      <AdminButton label="Editar identificação" accessibilityLabel={`Editar estação ${station.label} de ${item.name}`}
-        variant="ghost" compact disabled={locked || Boolean(state.parent)}
-        onPress={() => flow.editSetup({ parent: item.id, station: station.label, stationTarget: { id: station.id, label: station.label } })} />
-      {station.canRemove === true && confirmRemoveStation && <AdminButton label="Remover estação"
-        accessibilityLabel={`Remover estação ${station.label} de ${item.name}`} variant="ghost" compact disabled={locked || Boolean(state.parent)}
-        onPress={() => confirmRemoveStation(item, station)} />}
-      </View>)}
+        <CatalogIcon color={c.onAccent} iconKey={item.iconKey} size={20} />
+        <View style={s.grow}><Text style={styles.rowText}>{station.label}</Text><Text style={styles.detail}>{station.availability === 'available' ? 'Disponível' : 'Indisponível'}</Text></View>
+        <AdminStationActions label={station.label} canRemove={station.canRemove === true && Boolean(confirmRemoveStation)} disabled={locked || Boolean(state.parent)}
+          onEdit={() => flow.editSetup({ parent: item.id, station: station.label, stationTarget: { id: station.id, label: station.label } })}
+          onRemove={() => confirmRemoveStation(item, station)} />
+      </View>{station.canRemove !== true && <StationRemovalHint />}</View>)}
       {state.parent === item.id ? <>
         <SettingsField label="Identificação da estação" value={state.station}
           onChangeText={locked ? undefined : station => flow.editSetup({ station })} />
@@ -197,6 +194,6 @@ const styles = StyleSheet.create({
   iconSelected: { borderColor: c.accent, backgroundColor: c.iconFill },
   iconLabel: { color: c.text, flexShrink: 1 },
   summaryRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, minHeight: 44,
-    backgroundColor: '#251a33', borderWidth: 1, borderColor: '#614475', borderRadius: 10, padding: 10 },
+    backgroundColor: '#251a33', borderWidth: 1, borderColor: adminBrand.border, borderRadius: 10, padding: 10 },
   rowText: { color: c.text, fontSize: 15, fontWeight: '600' }, detail: { color: c.muted, fontSize: 13 },
 });

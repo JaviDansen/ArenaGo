@@ -19,6 +19,8 @@ const mutations=["create_event","update_event","create_experience","update_exper
 const allRoutes=["list","create_event","get_event","update_event","readiness","list_experiences","create_experience","update_experience","create_station","update_station"]as const;
 const createdIds=new Set<string>(),createdCodes=new Set<string>();
 const templateId=randomUUID(), alternativeTemplateId=randomUUID();
+const vrRemovalTemplateId=randomUUID();
+const fixtureTemplateIds=[templateId,alternativeTemplateId,vrRemovalTemplateId];
 let writes:AdminConfigurationService,makeWrites:(db:NodePgDatabase<typeof schema>)=>AdminConfigurationService;
 let operations:typeof import("../../src/events/admin-configuration.service").CONFIGURATION_OPERATIONS;
 let fingerprint:typeof import("../../src/events/admin-configuration.service").configurationFingerprint;
@@ -35,7 +37,7 @@ const hooks=adminEventOperationsTestHooks(async()=>{
       await client.query('BEGIN');
       const found=(await client.query('SELECT id FROM events WHERE access_code_normalized=ANY($1::text[])',[Array.from(createdCodes)])).rows;
       const linked=(await client.query('SELECT event_id AS id FROM experiences WHERE experience_template_id=ANY($1::uuid[])',
-        [[templateId,alternativeTemplateId]])).rows;
+        [fixtureTemplateIds])).rows;
       for(const row of [...found,...linked])createdIds.add(row.id);const ids=Array.from(createdIds);
       await client.query('DELETE FROM audit_logs WHERE event_id=ANY($1::uuid[])',[ids]);
       await client.query('UPDATE participations SET current_queue_entry_id=NULL WHERE event_id=ANY($1::uuid[])',[ids]);
@@ -50,7 +52,7 @@ const hooks=adminEventOperationsTestHooks(async()=>{
       // The event-closure fixture owns cleanup of its own events and their remaining records.
       await client.query('DELETE FROM events WHERE id=ANY($1::uuid[]) AND access_code_normalized=ANY($2::text[])',
         [ids, Array.from(createdCodes)]);
-      await client.query('DELETE FROM experience_templates WHERE id=ANY($1::uuid[])', [[templateId,alternativeTemplateId]]);
+      await client.query('DELETE FROM experience_templates WHERE id=ANY($1::uuid[])', [fixtureTemplateIds]);
       await client.query('COMMIT');
     }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }catch(error){errors.push(error);}
@@ -92,7 +94,7 @@ async function putBeforeStart(c: Context) {
   await pool.query("UPDATE events SET status='scheduled', starts_at=clock_timestamp()+interval '20 minutes' WHERE id=$1", [c.eventId]);
 }
 
-test('R1.2 PostgreSQL remove antes do início, preserva a experiência e reconcilia o replay', async () => {
+test('R2.13 PostgreSQL remove antes do início, preserva a experiência e reconcilia o replay', async () => {
   const c = await context(), key = randomUUID();
   await putBeforeStart(c);
   const list = await request('list_experiences', c).expect(200);
@@ -107,29 +109,53 @@ test('R1.2 PostgreSQL remove antes do início, preserva a experiência e reconci
   await removeStation(c).expect(404);
 });
 
-test('R1.2 PostgreSQL bloqueia início oficial mesmo sem inscritos e bloqueia histórico terminal', async () => {
+test('R2.13 PostgreSQL preserva bloqueio de reagendamento e de remoção após participação finalizada', async () => {
   const started = await context();
   await pool.query("UPDATE events SET status='scheduled' WHERE id=$1", [started.eventId]);
   const beforeStarted = await state(started);
-  problem(await removeStation(started),409,'STATION_REMOVAL_BLOCKED');
+  assert.equal((await request('list_experiences',started).expect(200)).body.items[0].stations[0].canRemove,true);
   await assertUnchanged(started,beforeStarted);
   const startsAt = new Date(Date.now()+20*60_000).toISOString();
   const updatedAt=(await pool.query(`SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS value FROM events WHERE id=$1`,[started.eventId])).rows[0].value;
   problem(await patch(started,{...await proposal(started),startsAt,expectedUpdatedAt:updatedAt}),409,'EVENT_START_CHANGE_LOCKED');
   await assertUnchanged(started,beforeStarted);
   const history = await context();
-  await person(history,'finished');
-  await putBeforeStart(history);
+  const historicPerson = await person(history,'active');
+  const finished = await supertest(app.getHttpServer()).post(`/api/v1/participations/${historicPerson.participationId}/finish`)
+    .set('Authorization',`Bearer ${historicPerson.token}`).set('Idempotency-Key',randomUUID()).send({}).expect(200);
+  assert.equal(finished.body.participation.status,'finished');
+  assert.ok(finished.body.participation.arenaEnteredAt);
   const beforeHistory = await state(history);
+  assert.equal((await request('list_experiences',history).expect(200)).body.items[0].stations[0].canRemove,false);
   problem(await removeStation(history),409,'STATION_REMOVAL_BLOCKED');
   await assertUnchanged(history,beforeHistory);
 });
 
-test('R1.2 PostgreSQL ingresso real em voo serializa com remoção, renomeação conserva atendimento', async () => {
+for (const waiting of [false, true]) {
+  test(`R2.13 PostgreSQL remove após o início ${waiting ? 'com inscrito aguardando' : 'sem inscritos'}`, async () => {
+    const c = await context();
+    if (waiting) {
+      const p = await person(c, 'waiting');
+      const { rows } = await pool.query('SELECT arena_entered_at FROM participations WHERE id=$1',[p.participationId]);
+      assert.deepEqual(rows,[{ arena_entered_at:null }]);
+    }
+    const list = await request('list_experiences',c).expect(200);
+    assert.equal(list.body.items[0].stations[0].canRemove,true);
+    await removeStation(c).expect(200);
+    assert.deepEqual((await request('list_experiences',c).expect(200)).body.items[0].stations,[]);
+  });
+}
+
+test('R2.13 PostgreSQL entrada adquire o lock primeiro e bloqueia remoção, renomeação conserva atendimento', async () => {
   const c = await context(), entrant = await readyEntrant();
+  await pool.query("UPDATE events SET external_queue_enabled=false,status='scheduled' WHERE id=$1",[c.eventId]);
   const [admission, removal] = await ordered(() => admit(c,entrant), () => removeStation(c));
   assert.equal(admission.kind,'created');
+  if (admission.kind !== 'created') assert.fail();
+  const { rows } = await pool.query('SELECT arena_entered_at FROM participations WHERE id=$1',[admission.participationId]);
+  assert.ok(rows[0]?.arena_entered_at);
   problem(removal,409,'STATION_REMOVAL_BLOCKED');
+  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].canRemove,false);
   await called(c);
   const before = await state(c);
   const renamed = await request('update_station',c,c.admin,{label:'Identificação nova'}).expect(200);
@@ -144,14 +170,82 @@ test('R1.2 PostgreSQL ingresso real em voo serializa com remoção, renomeação
   await assertUnchanged(c,after);
 });
 
-test('R1.2 PostgreSQL espera pelo lock e recusa a remoção quando a janela fecha', async () => {
+test('R2.13 PostgreSQL remoção adquire o lock primeiro e a entrada encontra a estação restante', async () => {
+  const c = await context(), entrant = await readyEntrant();
+  await pool.query("UPDATE events SET external_queue_enabled=false WHERE id=$1",[c.eventId]);
+  const other = (await request('create_station',c,c.admin,{label:'Estação restante'}).expect(201)).body.station.id;
+  const [removal, admission] = await ordered(() => removeStation(c), () => admit(c,entrant));
+  assert.equal(removal.status,200,JSON.stringify(removal.body));
+  assert.equal(removal.body.station.id,c.stationId);
+  assert.equal(admission.kind,'created');
+  if (admission.kind !== 'created') assert.fail();
+  const { rows } = await pool.query('SELECT arena_entered_at FROM participations WHERE id=$1',[admission.participationId]);
+  assert.ok(rows[0]?.arena_entered_at);
+  const list = await request('list_experiences',c).expect(200);
+  assert.deepEqual(list.body.items[0].stations.map(({ id,canRemove }: { id:string;canRemove:boolean }) =>
+    ({ id,canRemove })),[{id:other,canRemove:false}]);
+});
+
+test('R2.13 PostgreSQL preserva histórico operacional mesmo sem entrada registrada', async () => {
+  const c = await context(), history = await called(c);
+  await resolve(c,history.session,'complete').expect(200);
+  // Modela histórico legado sem timestamp de entrada para isolar a proteção da sessão.
+  await pool.query('UPDATE participations SET arena_entered_at=NULL WHERE id=$1',[history.p.participationId]);
+  const before = await state(c);
+  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].canRemove,false);
+  problem(await removeStation(c),409,'STATION_REMOVAL_BLOCKED');
+  await assertUnchanged(c,before);
+});
+
+test('R2.13 PostgreSQL remoção de estação do evento preserva as duas estações padrão de VR', async () => {
+  const c = await context(), defaults = ['VR 1','VR 2'];
+  await pool.query(`INSERT INTO experience_templates(id,name,icon_key,default_stations,created_at,updated_at)
+    VALUES($1::uuid,($1::uuid)::text,'vr',$2::jsonb,statement_timestamp(),statement_timestamp())`,
+    [vrRemovalTemplateId,JSON.stringify(defaults)]);
+  const catalog = () => supertest(app.getHttpServer()).get('/api/v1/admin/experience-templates/'+vrRemovalTemplateId)
+    .set('Authorization',`Bearer ${c.admin.token}`).expect(200);
+  const linked = (await request('create_experience',c,c.admin,{templateId:vrRemovalTemplateId}).expect(201)).body.experience;
+  const before = (await catalog()).body.template;
+  assert.deepEqual(before.defaultStations,defaults);
+  const stations = async () => (await request('list_experiences',c).expect(200)).body.items
+    .find((item: {id:string}) => item.id===linked.id).stations as {id:string;label:string;canRemove:boolean}[];
+  const initial = await stations();
+  assert.deepEqual(initial.map(row => row.label).sort(),defaults);
+  const removed = initial.find(row => row.label===defaults[0])!;
+  assert.equal(removed.canRemove,true);
+  await removeStation({...c,experienceId:linked.id,stationId:removed.id}).expect(200);
+  assert.deepEqual(await stations(),initial.filter(row => row.id!==removed.id));
+  assert.deepEqual((await catalog()).body.template,before);
+});
+
+for (const phase of ['closing','closed','closure-requested','official-end'] as const) {
+  test(`R2.13 PostgreSQL bloqueia remoção no encerramento ${phase}`, async () => {
+    const c = await context();
+    if (phase==='official-end') {
+      await pool.query("UPDATE events SET official_ends_at=clock_timestamp()-interval '1 second',operational_deadline_at=clock_timestamp()+interval '10 minutes' WHERE id=$1",[c.eventId]);
+    } else if (phase==='closure-requested') {
+      await pool.query(`UPDATE events SET closure_mode='controlled', closure_requested_at=statement_timestamp(),
+        admin_deadline_at=statement_timestamp()+interval '10 minutes' WHERE id=$1`,[c.eventId]);
+    } else {
+      await pool.query('UPDATE events SET status=$2 WHERE id=$1',[c.eventId,phase]);
+    }
+    const before = await state(c);
+    assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].canRemove,false);
+    problem(await removeStation(c),409,'STATION_REMOVAL_BLOCKED');
+    await assertUnchanged(c,before);
+  });
+}
+
+test('R2.13 PostgreSQL espera pelo lock e recusa a remoção após o prazo operacional', async () => {
   const c = await context();
   await putBeforeStart(c);
   const response = await lockWait(c, () => removeStation(c), async client => {
-    await client.query("UPDATE events SET starts_at=clock_timestamp()-interval '1 second' WHERE id=$1", [c.eventId]);
+    await client.query("UPDATE events SET operational_deadline_at=clock_timestamp()-interval '1 second', official_ends_at=clock_timestamp()-interval '2 seconds', starts_at=clock_timestamp()-interval '1 hour' WHERE id=$1", [c.eventId]);
   });
   problem(response,409,'STATION_REMOVAL_BLOCKED');
-  assert.equal((await request('list_experiences',c).expect(200)).body.items[0].stations[0].id,c.stationId);
+  const persisted = (await request('list_experiences',c).expect(200)).body.items[0].stations[0];
+  assert.equal(persisted.id,c.stationId);
+  assert.equal(persisted.canRemove,false);
   assert.equal((await eventAudits(c.eventId)).some(row => row.action==='admin_remove_station'),false);
 });
 

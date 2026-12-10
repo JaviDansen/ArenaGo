@@ -1,9 +1,10 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useRef } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { adminReadOwner } from '../useAdminEvents';
-import { AdminIcon, liveColors as c } from './AdminLiveUI';
+import { AdminIcon, liveColors as c } from './AdminBrandUI';
 import AdminBottomBar from './AdminBottomBar';
 
 function AdminTabHeader({ brand, onLogout }) {
@@ -11,7 +12,7 @@ function AdminTabHeader({ brand, onLogout }) {
     {brand}
     <Pressable accessibilityRole="button" accessibilityLabel="Sair da conta"
       style={({ pressed }) => [styles.logout, pressed && styles.backPressed]} onPress={onLogout}>
-      <AdminIcon name="logout" color={c.text} size={20} /><Text style={styles.logoutText}>Sair da conta</Text>
+      <AdminIcon name="logout" color={c.text} size={20} />
     </Pressable>
   </View>;
 }
@@ -78,8 +79,8 @@ const styles = StyleSheet.create({
     borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
   adminBadgeText: { color: c.text, fontSize: 13, fontWeight: '700' },
   backRow: { paddingHorizontal: 20, width: '100%', maxWidth: 840, alignSelf: 'center' },
-  logout: { flexDirection: 'row', gap: 7, alignItems: 'center', borderWidth: 1, borderColor: c.border, borderRadius: 16, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8 },
-  logoutText: { color: c.text, fontSize: 13 },
+  logout: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
+    borderColor: adminBrand.border, borderRadius: 12, backgroundColor: c.surface },
   content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 840, alignSelf: 'center' },
   eyebrow: { color: c.muted, fontSize: 12, lineHeight: 18, fontWeight: '700', letterSpacing: 2, marginTop: 12 },
   title: { color: c.text, fontSize: 28, lineHeight: 35, fontWeight: '700', marginTop: 8 },

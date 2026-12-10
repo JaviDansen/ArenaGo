@@ -163,15 +163,23 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
       'Sem atendimentos concluídos.', 'Sem avaliações', 'Sem dados', 'Sem comentários.', 'Faixa etária', 'Gênero',
       '1 estrela', '2 estrelas', '3 estrelas', '4 estrelas', '5 estrelas']) assert.ok(visible(h, label), label);
     for (const label of ['Texto privado', 'Dado privado', 'Exportar', 'Abrir BI completo', closedAt]) assert.ok(!visible(h, label), label);
-    assert.ok(visible(h, 'Tempo médio da entrada até a última experiência concluída'));
-    assert.ok(visible(h, 'Indicador A · 0 participações elegíveis'));
+    assert.ok(visible(h, 'Tempo médio entre a entrada na arena e a última experiência concluída'));
+    assert.ok(visible(h, 'considerando 0 participações.'));
     const metricLabels = ['Participações registradas', 'Participações únicas', 'Avaliações enviadas',
       'Nota média', 'Atendimentos concluídos', 'Tempo médio'];
     const metricNodes = h.nodes.filter(node => node.props.accessible &&
       metricLabels.some(label => node.props.accessibilityLabel?.startsWith(label + ':') ||
-        (label === 'Tempo médio' && node.props.accessibilityLabel?.startsWith('Tempo médio da entrada'))));
+        (label === 'Tempo médio' && node.props.accessibilityLabel?.includes('Tempo médio entre a entrada na arena'))));
     assert.equal(metricNodes.length, 6);
-    assert.ok(metricNodes.at(-1).props.accessibilityLabel.includes('0 participações elegíveis'));
+    h.act(() => {
+      metricNodes.forEach((node, index) => node.props.onLayout({ nativeEvent: { layout: { height: 100 + index * 5 } } }));
+    });
+    const resized = h.nodes.filter(node => node.props.accessible && metricLabels.some(label =>
+      node.props.accessibilityLabel?.startsWith(label + ':') ||
+      (label === 'Tempo médio' && node.props.accessibilityLabel?.includes('Tempo médio entre a entrada na arena'))));
+    assert.equal(resized.length, 6);
+    for (const node of resized) assert.equal(node.props.style.at(-1).at(-1).minHeight, 125);
+    assert.ok(metricNodes.at(-1).props.accessibilityLabel.includes('considerando 0 participações.'));
     assert.ok(!h.nodes.some(node => node.type === 'Pressable' &&
       ['Atualizar resumo', 'Atualizando resumo...'].includes(node.props.accessibilityLabel)));
     assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
@@ -484,7 +492,7 @@ test('REF03 T05.1 tempo médio do resumo distingue ausência, zero, segundos, mi
         h.act(() => scroll.props.refreshControl.props.onRefresh());
       }
       await flush(h);
-      const label = `Tempo médio da entrada até a última experiência concluída: ${formatted}. Indicador A, ${seconds === null ? 0 : 1} participações elegíveis`;
+      const label = `${formatted}. Tempo médio entre a entrada na arena e a última experiência concluída, considerando ${seconds === null ? "0 participações" : "1 participação"}.`;
       assert.ok(h.nodes.some(node => node.props.accessibilityLabel === label), label);
       assert.equal(exactText(h, formatted).length, 1);
     }

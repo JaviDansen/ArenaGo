@@ -1,3 +1,4 @@
+import { liveColors as adminBrand } from './components/AdminLiveUI';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatAdminDate } from '../../services/adminEventsService';
@@ -6,7 +7,7 @@ import AdminButton from './components/AdminButton';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminNotice from './components/AdminNotice';
 import { HistoryBadge, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 import useAdminHistory from './useAdminHistory';
 
 const periods = [['all', 'Todo o período'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias']];
@@ -33,9 +34,6 @@ export default function AdminRealHistoryScreen({ navigation }) {
   return <AdminLiveScreen title="Histórico de eventos" subtitle="Consulte eventos encerrados e seus resultados agregados."
     navigation={navigation} mode="tab" historyHeader
     refreshControl={<RefreshControl refreshing={!waiting && Boolean(state.refreshing)} onRefresh={() => !waiting && state.refresh()} tintColor={c.accent} />}>
-    <View style={styles.notice}><AdminIcon name="info" size={20} />
-      <Text style={[hs.copy, s.grow]}>Somente eventos encerrados aparecem aqui.</Text>
-    </View>
     <View style={styles.search}>
       <AdminIcon name="search" color={c.muted} />
       <TextInput accessibilityLabel="Pesquisar por nome ou código" placeholder="Nome ou código do evento"
@@ -95,17 +93,15 @@ function HistoryCard({ event, onOpen }) {
 }
 
 const styles = StyleSheet.create({
-  notice: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#1c1030',
-    borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 11 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: c.border,
     borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 14, marginVertical: 8 },
   input: { flex: 1, minWidth: 0, minHeight: 52, color: c.text, fontSize: 15 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   filter: { flexGrow: 1, flexBasis: '46%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 14,
-    borderWidth: 1, paddingHorizontal: 9, paddingVertical: 6, borderColor: '#795395', backgroundColor: c.surface },
+    borderWidth: 1, paddingHorizontal: 9, paddingVertical: 6, borderColor: adminBrand.border, backgroundColor: c.surface },
   filterText: { color: c.muted, fontSize: 13, textAlign: 'center' },
   wideFilter: { flexBasis: '22%' },
-  selected: { backgroundColor: c.accentStrong, borderColor: c.border },
+  selected: { backgroundColor: c.accent, borderColor: c.border },
   selectedText: { color: c.text, fontWeight: '700' },
   cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   cardTitle: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginBottom: 6 },

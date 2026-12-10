@@ -11,7 +11,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminSelectedEvent from './components/AdminSelectedEvent';
 import AdminNotice from './components/AdminNotice';
 import AdminButton from './components/AdminButton';
-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 
 export default function AdminRealEventScreen({ navigation, route }) {
   const eventId = route.params?.eventId;

@@ -1442,7 +1442,7 @@ test('Admin: senha e desafio não abrem painel; TOTP e identidade confirmada abr
     assert.deepEqual(app.routes(), ['AdminArea']);
     assert.equal(app.activeRoute(), 'Home');
     assert.ok(app.hasText('Painel Administrativo'));
-    assert.ok(app.hasText('Acesso exclusivo a administradores autorizados.'));
+    assert.ok(app.hasText('Acesso exclusivo a administradores.'));
     for (const name of ['MainTabs', 'StaffPending', 'StaffDemo', 'ProfileQuestionnaire', 'AdminDemo', 'AdminPending']) {
       app.navigate(name);
       assert.equal(app.activeRoute(), 'Home');
@@ -1468,7 +1468,7 @@ test('Admin: restauração válida reutiliza telas, retornos internos e logout r
     await app.press('Gerenciar eventos');
     await app.press('Histórico');
     assert.equal(app.activeRoute(), 'Histórico');
-    assert.ok(app.hasText('Somente eventos encerrados'));
+    assert.ok(!app.hasText('Somente eventos encerrados aparecem aqui.'));
     assert.ok(app.hasText('Nenhum evento encerrado'));
     assert.equal(app.hasButton('Sair da conta'), true);
     await app.press('Home');

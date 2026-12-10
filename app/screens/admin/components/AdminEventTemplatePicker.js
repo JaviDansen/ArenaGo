@@ -4,7 +4,7 @@ import { catalogAccessDenied, catalogError, catalogIcons, catalogSearch, listCat
 import AdminButton from './AdminButton';
 import AdminNotice from './AdminNotice';
 import { SettingsField, SettingsSection } from './AdminScheduleFields';
-import { liveStyles as s } from './AdminLiveUI';
+import { liveStyles as s } from './AdminBrandUI';
 
 const empty = { items: [], nextCursor: null, loading: true, error: null };
 

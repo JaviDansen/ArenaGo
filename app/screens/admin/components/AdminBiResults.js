@@ -1,6 +1,7 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { StyleSheet, Text, View } from 'react-native';
 import { HistoryHeading, historyStyles as hs } from './AdminHistoryUI';
-import { liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { liveColors as c, liveStyles as s } from './AdminBrandUI';
 
 const decimal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const formatBiRating = mean => mean === null ? 'Sem avaliações' : `${decimal.format(mean)} / 5`;
@@ -46,9 +47,9 @@ export function AdminBiRatings({ ratings, compact = false }) {
 const styles = StyleSheet.create({
   barRow: { gap: 6, marginTop: 14 },
   track: { backgroundColor: '#31233e', height: 10, borderRadius: 8, overflow: 'hidden' },
-  fill: { backgroundColor: '#a337df', height: '100%', borderRadius: 8 },
+  fill: { backgroundColor: adminBrand.accentStrong, height: '100%', borderRadius: 8 },
   compactRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#503463' },
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: adminBrand.border },
   compactLabel: { color: c.text, fontSize: 13, flexBasis: '34%', flexShrink: 1, minWidth: 0 },
   compactTrack: { flex: 1, minWidth: 18, height: 8 },
   compactValue: { color: c.muted, fontSize: 13, fontVariant: ['tabular-nums'],

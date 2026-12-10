@@ -1,5 +1,6 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AdminIcon, liveColors as c } from './AdminLiveUI';
+import { AdminIcon, liveColors as c } from './AdminBrandUI';
 
 export function HistoryBadge() {
   return <Text style={historyStyles.badge}>Encerrado</Text>;
@@ -18,9 +19,9 @@ export function HistoryDetailLink({ label, onPress }) {
   </Pressable>;
 }
 
-export function HistoryMetric({ icon, label, value, detail, centered = false, accessibilityLabel, style }) {
+export function HistoryMetric({ icon, label, value, detail, centered = false, accessibilityLabel, style, onLayout }) {
   return <View accessible accessibilityLabel={accessibilityLabel ?? `${label}: ${value}${detail ? `, ${detail}` : ''}`}
-    style={[historyStyles.tile, centered ? styles.centered : styles.inline, style]}>
+    onLayout={onLayout} style={[historyStyles.tile, centered ? styles.centered : styles.inline, style]}>
     <AdminIcon name={icon} size={centered ? 23 : 19} />
     <Text style={[historyStyles.copy, centered ? styles.centeredText : styles.inlineText]}>
       <Text style={styles.value}>{value}</Text>{'\n'}{label}
@@ -31,11 +32,11 @@ export function HistoryMetric({ icon, label, value, detail, centered = false, ac
 
 export const historyStyles = StyleSheet.create({
   panel: { backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: 16, padding: 12, marginTop: 12 },
-  tile: { backgroundColor: '#241832', borderColor: '#795395', borderWidth: 1, borderRadius: 12, padding: 8 },
+  tile: { backgroundColor: '#241832', borderColor: adminBrand.border, borderWidth: 1, borderRadius: 12, padding: 8 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   title: { color: c.text, fontSize: 18, fontWeight: '700', flexShrink: 1 },
   copy: { color: c.muted, fontSize: 13, lineHeight: 18 },
-  badge: { color: '#f1dbff', backgroundColor: '#36224c', borderWidth: 1, borderColor: '#a779bd',
+  badge: { color: '#f1dbff', backgroundColor: '#36224c', borderWidth: 1, borderColor: adminBrand.border,
     borderRadius: 14, overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 4,
     alignSelf: 'flex-start', fontSize: 12, fontWeight: '600' },
 });

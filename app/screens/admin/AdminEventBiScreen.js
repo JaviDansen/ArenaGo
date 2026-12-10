@@ -8,7 +8,7 @@ import AdminNotice from './components/AdminNotice';
 import AdminPhaseBadge from './components/AdminPhaseBadge';
 import AdminRatings, { AdminDuration } from './components/AdminRatings';
 import AdminScreen from './components/AdminScreen';
-import { adminColors } from './components/adminTheme';
+import { adminColors } from './components/AdminAccentTheme';
 import { useAdminDemo } from './AdminDemoContext';
 import { ADMIN_BI_STAGE_LABELS, ADMIN_CLOSURE_LABELS, getClosureReason, getEventBi } from './adminInsights';
 import { formatInstantWithZone } from './adminTime';

@@ -5,7 +5,7 @@ import AdminCard from './components/AdminCard';
 import AdminDemoTools from './components/AdminDemoTools';
 import AdminMissing from './components/AdminMissing';
 import AdminScreen from './components/AdminScreen';
-import { adminColors } from './components/adminTheme';
+import { adminColors } from './components/AdminAccentTheme';
 import { useAdminDemo } from './AdminDemoContext';
 import { getPanelSummary } from './adminDemoState';
 

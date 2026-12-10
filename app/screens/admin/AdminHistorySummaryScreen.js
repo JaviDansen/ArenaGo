@@ -1,7 +1,8 @@
+import { liveColors as adminBrand } from './components/AdminLiveUI';
 import AdminAudience from './components/AdminAudience';
 import AdminHistoryComments from './components/AdminHistoryComments';
-import { useMemo } from 'react';
-import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { formatAdminDate } from '../../services/adminEventsService';
 import { getAdminHistorySummary } from '../../services/adminHistoryService';
 import { AdminBiRanking, AdminBiRatings, formatBiRating } from './components/AdminBiResults';
@@ -9,12 +10,12 @@ import AdminButton from './components/AdminButton';
 import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminNotice from './components/AdminNotice';
 import { HistoryBadge, HistoryDetailLink, HistoryHeading, HistoryMetric, historyStyles as hs } from './components/AdminHistoryUI';
-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 import useAdminHistory from './useAdminHistory';
 import { formatAdminDuration } from './formatAdminDuration';
 
 const number = new Intl.NumberFormat('pt-BR');
-const durationLabel = 'Tempo médio da entrada até a última experiência concluída';
+const durationLabel = 'Tempo médio entre a entrada na arena e a última experiência concluída';
 
 export function scheduledDuration(seconds) {
   const days = Math.floor(seconds / 86400);
@@ -30,8 +31,15 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
   const eventId = route?.params?.eventId;
   const read = useMemo(() => client => getAdminHistorySummary(client, eventId), [eventId]);
   const state = useAdminHistory(navigation, read);
+  const { width, fontScale } = useWindowDimensions();
+  const [metricHeight, setMetricHeight] = useState(0);
+  useEffect(() => { setMetricHeight(0); }, [width, fontScale, eventId]);
   const data = state.data;
   const event = data?.event;
+  const population = data?.durationA.population;
+  const durationDescription = population == null
+    ? `${durationLabel}, sem dados de participação.`
+    : `${durationLabel}, considerando ${number.format(population)} ${population === 1 ? 'participação' : 'participações'}.`;
   const openDetails = section => navigation.navigate('AdminHistoryDetails', { eventId, section, timezone: event.timezone });
   const metrics = data && [
     ['users', 'Participações registradas', number.format(data.overview.participations)],
@@ -69,10 +77,11 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
         <HistoryHeading icon="chart">Resumo geral</HistoryHeading>
         <View style={styles.grid}>{metrics.map(([icon, label, value, detail]) =>
           <HistoryMetric key={label} icon={icon} label={label} value={value} detail={detail} centered
-            accessibilityLabel={label === 'Tempo médio' ? `${durationLabel}: ${value}. Indicador A, ${number.format(data.durationA.population)} participações elegíveis` : undefined}
-            style={styles.summaryMetric} />)}
+            accessibilityLabel={label === 'Tempo médio' ? `${value}. ${durationDescription}` : undefined}
+            onLayout={event => setMetricHeight(height => Math.max(height, event.nativeEvent.layout.height))}
+            style={[styles.summaryMetric, metricHeight > 0 && { minHeight: metricHeight }]} />)}
         </View>
-        <Text style={[hs.copy, styles.empty]}>{durationLabel} · Indicador A · {number.format(data.durationA.population)} participações elegíveis</Text>
+        <Text style={[hs.copy, styles.empty]}>{durationDescription}</Text>
         {data.overview.participations === 0 && <Text style={[hs.copy, styles.empty]}>Evento sem participações</Text>}
       </View>
       <AdminBiRanking ranking={data.ranking} title="Experiências concluídas" compact />
@@ -88,8 +97,8 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   timing: { gap: 12, marginTop: 0 },
   timeItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  scheduled: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderTopWidth: 1, borderTopColor: '#503463', paddingTop: 10 },
+  scheduled: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderTopWidth: 1, borderTopColor: adminBrand.border, paddingTop: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  summaryMetric: { flexBasis: '46%', minWidth: 130 },
+  summaryMetric: { flexGrow: 0, flexBasis: '48%', minWidth: 0 },
   empty: { marginTop: 8 },
 });

@@ -13,7 +13,7 @@ import AdminButton from './components/AdminButton';
 import AdminConfirmDialog from './components/AdminConfirmDialog';
 import { OperationCloseCard, OperationEventCard, OperationMetrics, OperationQueueCard } from './components/AdminOperationCards';
 import { ScheduleDateTime, SettingsField, SettingsSection } from './components/AdminScheduleFields';
-import { liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 
 function useOperationSnapshot(navigation, eventId, owner, session) {
   const auth = useAuth(), client = auth.httpClient;

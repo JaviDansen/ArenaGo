@@ -98,6 +98,12 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
   let exits = 0;
   const h = createHarness('screens/admin/AdminHomeScreen.js', { authContext: verifiedAdminAuth({ logout: () => exits++ }) });
   assert.ok(h.nodes.some(node => textOf(node).includes('Painel Administrativo')));
+  for (const label of ['Gerencie sua plataforma em um só lugar.', 'Ações rápidas', 'Configurações',
+    'Acompanhe e gerencie seus eventos ativos.', 'Acessar eventos', 'Novo evento', 'Experiências',
+    'Gerencie acessos administrativos.', 'Acesso exclusivo a administradores.']) {
+    assert.ok(hasText(h, label), label);
+  }
+  assert.ok(!hasText(h, 'ADMINISTRAÇÃO'));
   const logout = h.nodes.findIndex(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Sair da conta');
   const logo = h.nodes.findIndex(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO');
   assert.ok(logo >= 0 && logout > logo);
@@ -119,7 +125,7 @@ test('Home oferece navegação explícita, sem contadores ou formulários demo',
     assert.ok(!h.nodes.some(node => node.props.accessibilityLabel === label));
   }
   assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'Em breve'));
-  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso exclusivo a administradores autorizados.'));
+  const scroll = h.nodes.find(node => node.type === 'ScrollView' && textOf(node).includes('Acesso exclusivo a administradores.'));
   assert.ok(scroll);
   assert.notEqual(scroll.props.scrollEnabled, false);
   h.press('Sair da conta');

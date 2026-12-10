@@ -15,7 +15,7 @@ import AdminButton from './components/AdminButton';
 import AdminField from './components/AdminField';
 import AdminNotice from './components/AdminNotice';
 import AdminConfirmDialog from './components/AdminConfirmDialog';
-import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminLiveUI';
+import { AdminIcon, liveColors as c, liveStyles as s } from './components/AdminBrandUI';
 
 const accessMessage = 'A sessão não permite consultar permissões. Entre novamente.';
 const denied = error => [401, 403].includes(error?.status);

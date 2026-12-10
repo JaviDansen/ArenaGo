@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AdminIcon, liveColors as c } from './AdminLiveUI';
+import { AdminIcon, liveColors as c } from './AdminBrandUI';
 
 const tabs = [['Home', 'home'], ['Histórico', 'history'], ['BI', 'chart']];
 export default function AdminBottomBar({ active, onSelect, onLongPress }) {

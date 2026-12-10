@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 import { HistoryHeading, historyStyles as hs } from './AdminHistoryUI';
-import { liveColors as c } from './AdminLiveUI';
+import { liveColors as c } from './AdminBrandUI';
 
 const reasons = { NO_HISTORY: 'Indisponível por falta de histórico adequado.', INSUFFICIENT_SAMPLE: 'Amostra insuficiente para divulgação.',
   INCOMPATIBLE_VERSION: 'Versões de questionário incompatíveis.' };

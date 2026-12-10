@@ -1,8 +1,9 @@
+import { liveColors as adminBrand } from './AdminLiveUI';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatAdminDate } from '../../../services/adminEventsService';
 import { adminEventAreas, adminReadinessRequirements } from '../adminEventManagement';
 import { AdminEventPhaseBadge } from './AdminEventSummary';
-import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminLiveUI';
+import { AdminIcon, AdminIconTile, liveColors as c, liveStyles as s } from './AdminBrandUI';
 
 export default function AdminSelectedEvent({ event, readiness, expanded, onToggle, onArea }) {
   return <View style={s.card}>
@@ -50,5 +51,5 @@ const styles = StyleSheet.create({
   status: { flex: 1, color: c.text, fontSize: 15, fontWeight: '700' },
   action: { minHeight: 44, justifyContent: 'center', paddingVertical: 6 },
   link: { color: '#ddc4f2', fontSize: 13, fontWeight: '600', flexShrink: 1 },
-  requirement: { borderTopWidth: 1, borderColor: '#42304f', paddingVertical: 6 },
+  requirement: { borderTopWidth: 1, borderColor: adminBrand.border, paddingVertical: 6 },
 });

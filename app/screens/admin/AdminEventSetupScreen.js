@@ -13,7 +13,7 @@ import AdminLiveScreen from './components/AdminLiveScreen';
 import AdminButton from './components/AdminButton';
 import AdminNotice from './components/AdminNotice';
 import AdminConfirmDialog from './components/AdminConfirmDialog';
-import { liveStyles as s } from './components/AdminLiveUI';
+import { liveStyles as s } from './components/AdminBrandUI';
 import { DatesStep, EventReview, EventStaffStep, EventStructureStep, IdentityStep, stepTitles } from './components/AdminSetupSteps';
 
 function Progress({ step }) {
