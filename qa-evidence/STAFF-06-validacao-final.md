@@ -3,7 +3,7 @@
 Data: 2026-12-04
 Branch: `feature/staff-06-homologacao`
 HEAD local e remoto: `6914ad8e43aef2e838a253497438fcaec0047ae8`
-Relatório completo: [STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md](../docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md), seção 12.
+Relatório completo: [STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md](../docs/staff/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md), seção 12.
 
 ## Resultados
 

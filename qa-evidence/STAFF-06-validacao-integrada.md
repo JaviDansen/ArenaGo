@@ -21,4 +21,4 @@ Foram corrigidos os sete apontamentos em DTO de configuração, DTO de modelos, 
 
 Testes focados preparados em `admin-configuration.test.ts`, `admin-experience-templates.test.ts`, `admin-general-bi.test.ts` e `fixture-lock-transaction.test.ts`. A execução fica pendente no terminal em que `os.userInfo()` funcione. Não houve acesso a PostgreSQL ou Neon.
 
-O relatório [STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md](../docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md) contém a análise e o parecer. O arquivo local `staff06-app-integrado.tap` permanece fora do Git. Patches históricos preservados.
+O relatório [STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md](../docs/staff/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md) contém a análise e o parecer. O arquivo local `staff06-app-integrado.tap` permanece fora do Git. Patches históricos preservados.
