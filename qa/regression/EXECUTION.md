@@ -1,8 +1,10 @@
 # Execução independente — commit 77381cf
 
+> **Natureza histórica:** preservação integral dos resultados da campanha de origem; não representa nova execução, lista de defeitos atuais ou autorização para repetir testes. Consulte [QA consolidado](../../docs/qa/QA_ARENAGO.md) para a proveniência das campanhas posteriores.
+
 > Registro histórico da campanha original. A manutenção de 2026-11-12 contra
 > develop f9c9084 executou 51/51 testes nas referências develop e Admin, sem
-> falhas ou skips. Consulte [QA_RECOVERY_IMPLEMENTACAO.md](../../docs/QA_RECOVERY_IMPLEMENTACAO.md)
+> falhas ou skips. Consulte [QA_RECOVERY_IMPLEMENTACAO.md](../../docs/qa/QA_RECOVERY_IMPLEMENTACAO.md)
 > para comandos, diagnósticos, cobertura recuperada e evidências atuais.
 > SHA256SUMS.json permanece como registro histórico da organização original,
 > não como manifesto dos arquivos modificados nesta manutenção.
