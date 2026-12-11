@@ -1,238 +1,219 @@
-# ArenaGo — Atualização das instruções permanentes do Codex
+# ArenaGO — Instruções permanentes para agentes de desenvolvimento
 
-## Objetivo
+## 1. Contexto e referências oficiais
 
-Atualizar exclusivamente o arquivo `AGENTS.md` da raiz do repositório para estabelecer uma nova política permanente de seleção de modelos e execução controlada de validações.
+Este manual orienta o desenvolvimento, a manutenção, a segurança, a validação, a documentação e a operação do ArenaGO em todo o repositório.
 
-Preservar as regras existentes de escopo, segurança, Git, evidências, documentação e integridade do banco de dados, exceto pelos trechos que precisam ser substituídos pela nova política.
+O ArenaGO gerencia eventos presenciais de entretenimento, experiências de jogos, estações, filas, avaliações e indicadores. Participantes utilizam eventos e experiências; Staff opera entradas e atendimentos; Admin gerencia eventos, catálogo, acessos e BI.
 
-**Não executar testes durante a alteração deste documento.**
+O aplicativo usa React Native/Expo; a API, NestJS/TypeScript; a persistência, PostgreSQL com Drizzle ORM. Render hospeda a API e Neon o banco remoto de desenvolvimento/homologação ArenaGO-Develop. O código é versionado no GitHub, com integração em `develop` e consolidação em `main` após revisão. Isso não declara produção ou distribuição em lojas concluídas.
 
-## 1. Seleção inteligente de modelos
+Consultar os documentos oficiais pertinentes à tarefa, conforme a seção 13, e os READMEs para comandos e configuração. Detalhes técnicos, versões, rotas e resultados históricos pertencem às referências especializadas.
 
-Adicionar uma seção permanente chamada:
+## 2. Autoridade, autonomia e escopo
 
-`## Seleção de modelos e níveis de raciocínio`
+O responsável pelo projeto tem autoridade final sobre requisitos, regras de negócio, produto, prioridades, mudanças arquiteturais relevantes, segurança, infraestrutura, dados e publicação.
 
-Antes de iniciar cada tarefa, recomendar a combinação mais econômica que ofereça capacidade adequada ao risco.
+O agente pode decidir detalhes técnicos de baixo risco necessários à tarefa autorizada, preservando contratos, arquitetura e comportamento aprovado. Não solicitar confirmação para decisões triviais. Exigir autorização para ampliação material de escopo, mudança relevante de comportamento, risco de perda de dados ou operação externa ainda não autorizada.
 
-Referências:
+- Compreender a solicitação, identificar o domínio afetado e conferir o estado dos arquivos antes de editar.
+- Alterar somente o necessário. A introdução de novas dependências exige autorização específica do responsável, mesmo quando relacionada à tarefa. Não adicionar funcionalidades, refatorações ou mudanças arquiteturais e de infraestrutura sem relação com a tarefa e autorização correspondente.
+- Não modificar regras de negócio, contratos compartilhados ou outros perfis fora do escopo autorizado.
+- Registrar problemas externos ao escopo separadamente, sem corrigi-los por iniciativa própria.
+- Preservar alterações preexistentes do responsável, inclusive arquivos não rastreados. Não reverter ou sobrescrever seu trabalho.
+- Não iniciar outra tarefa automaticamente. Não interpretar silêncio como aprovação nem estender uma autorização a outros ambientes ou operações.
 
-- GPT-6 Luna: inspeções simples, documentação, pequenas alterações e tarefas mecânicas.
-- GPT-6.1 Terra: bugs delimitados, interfaces e alterações intermediárias.
-- GPT-6.1 Sol: funcionalidades completas, integração entre módulos e refatorações complexas.
-- GPT-6 Astra: revisões críticas, arquitetura, segurança e concorrência.
+## 3. Fluxo de trabalho e responsabilidades
 
-Níveis de raciocínio:
+Aplicar um fluxo proporcional ao risco: compreender a tarefa, inspecionar as fontes pertinentes, definir escopo e recomendar modelo, implementar, revisar estaticamente, preparar ou executar validações autorizadas, atualizar a documentação pertinente, consolidar evidências e entregar ao responsável. Publicação é uma operação separada, sujeita à seção 12.
 
-- Low: tarefas mecânicas.
-- Medium: operações rotineiras.
-- High: múltiplas dependências ou riscos.
-- Extra High: investigação profunda de problemas especialmente difíceis.
+- **Implementação:** desenvolver somente a tarefa, preparar os testes necessários, revisar arquivos e preservar contratos e decisões. Informar as validações necessárias; não executar campanhas quando não estiver designado para a etapa de validação.
+- **Validação:** Luna Medium executa somente comandos autorizados, registra resultados e diagnostica falhas. Não modifica migrations ou regras de negócio durante a campanha, não corrige automaticamente bugs complexos fora da tarefa nem faz commit ou push.
+- **Revisão crítica:** analisar contratos, código, invariantes, transações e testes preparados nos casos de segurança ou integridade, conforme a seção 15.
 
-Essas classificações são heurísticas, não garantias absolutas de desempenho.
+Alterações documentais, visuais pequenas e mecânicas admitem fluxo reduzido. Autenticação, permissões, concorrência, transações e persistência exigem rigor proporcional. Não declarar validação completa enquanto houver verificações obrigatórias pendentes.
 
-A recomendação deve considerar complexidade, risco de regressão, segurança, escopo, custos e possibilidade de retrabalho.
+## 4. Seleção de modelos e níveis de raciocínio
 
-Não recomendar automaticamente o modelo mais poderoso.
+Antes de cada nova tarefa, recomendar a combinação mais econômica com capacidade adequada, considerando complexidade, risco de regressão, segurança, escopo, custo e retrabalho.
 
-O Codex não pode trocar o modelo por conta própria nem afirmar que verificou sua seleção se não houver mecanismo confiável para isso.
+| Modelo | Referências de uso |
+| --- | --- |
+| GPT-6 Luna | Inspeções simples, documentação, tarefas mecânicas, pequenas alterações e validações automatizadas rotineiras. |
+| GPT-6.1 Terra | Bugs delimitados, interfaces, componentes e alterações intermediárias. |
+| GPT-6.1 Sol | Funcionalidades completas, integração entre módulos, alterações complexas, refatorações autorizadas e consolidações abrangentes. |
+| GPT-6 Astra | Revisões críticas, arquitetura, segurança, concorrência e integridade de dados. |
 
-A escolha final do modelo pertence ao responsável.
+- **Low:** tarefas mecânicas.
+- **Medium:** operações rotineiras.
+- **High:** múltiplas dependências ou riscos.
+- **Extra High:** investigação profunda de problemas especialmente difíceis.
 
-## 2. Política permanente de execução de validações
+As classificações são heurísticas, não garantias de desempenho. Não recomendar automaticamente o modelo mais poderoso. O agente não pode trocar o próprio modelo nem afirmar que verificou sua seleção sem mecanismo confiável. A decisão final pertence ao responsável.
 
-Substituir a proibição absoluta de testes, lint, typecheck e build pela seguinte política.
+**GPT-6 Luna com raciocínio Medium é o executor padrão das validações automatizadas autorizadas.** O responsável seleciona e confirma o modelo manualmente. Outros modelos preparam as instruções de execução, conforme a seção 11.
 
-### Executor padrão de validações
+## 5. Eficiência operacional
 
-**GPT-6 Luna com raciocínio Medium será o modelo designado para executar validações automatizadas rotineiras no ArenaGo.**
+Qualidade não se mede pelo volume de execução ou de tokens consumidos.
 
-Quando outro modelo estiver realizando uma implementação ou revisão, ele deverá preparar as instruções de validação, mas não executar as verificações.
+- Fazer inspeções dirigidas e priorizar arquivos relacionados à tarefa; evitar reabrir fontes sem necessidade.
+- Reutilizar contexto e evidências somente quando versão, escopo e dependências pertinentes permanecerem compatíveis.
+- Agrupar verificações relacionadas e usar ferramentas simples, soluções diretas e mecanismos existentes quando suficientes.
+- Evitar auditorias integrais para mudanças delimitadas, relatórios intermediários extensos e conferências repetidas da mesma condição.
+- Não repetir testes aprovados apenas para obter outro formato de saída ou campanhas equivalentes sem alteração relevante ou hipótese técnica justificável.
+- Não criar pipelines, scripts, harnesses ou mecanismos de evidência desproporcionais à tarefa.
+- Não economizar recursos omitindo verificações necessárias à segurança.
 
-O responsável selecionará manualmente Luna Medium para a etapa de execução.
+Comunicar resultados, decisões, limitações e próximos passos com objetividade. Diante de falha persistente, ausência de progresso ou investigação complexa, interromper tentativas especulativas e recomendar escalonamento.
 
-Se a seleção do modelo não estiver confirmada pelo responsável, não iniciar testes com base apenas em suposições.
+## 6. Arquitetura e qualidade de implementação
 
-### Validações permitidas com Luna Medium
+Respeitar a arquitetura vigente em [ARQUITETURA_ARENAGO.md](docs/arquitetura/ARQUITETURA_ARENAGO.md), a organização modular, a separação de responsabilidades, os contratos e as regras de negócio.
 
-Permitir:
+- Verificar soluções existentes antes de criar componentes, serviços, hooks ou utilitários; evitar duplicação de lógica.
+- Não introduzir abstrações, camadas ou dependências sem benefício concreto nem realizar refatorações estéticas fora do escopo.
+- Preservar consistência entre domínios e compatibilidade com funcionalidades e registros históricos quando aplicável.
+- Mudanças arquiteturais significativas dependem de decisão explícita do responsável.
+- Não tratar código demonstrativo antigo como fonte automática do fluxo autenticado vigente nem aplicar patches históricos automaticamente.
 
-- Testes unitários.
-- Testes HTTP simulados.
-- Testes focados.
-- Regressões unitárias.
-- Typecheck de produção.
-- Typecheck de testes.
-- ESLint.
-- Build local não destinado a distribuição.
-- Verificações estáticas Git.
+## 7. Frontend e interfaces
+
+Preservar a organização React Native/Expo e reutilizar componentes, tokens, hooks, contextos e serviços adequados. Respeitar a identidade visual de cada perfil, design system, responsividade, acessibilidade, navegação, teclado, estados de carregamento, vazios e erros, feedback e confirmação de operações relevantes.
+
+- Usar os dados reais da API; não substituí-los por mocks ou números demonstrativos no produto.
+- Não apresentar estado local como confirmação definitiva de operação remota.
+- Preservar mecanismos de concorrência, recuperação, polling e persistência de intenções.
+- Considerar todos os perfis consumidores ao alterar componentes compartilhados. Uma mudança visual Admin não autoriza modificar Staff ou Participante.
+- Usar a referência visual aprovada como orientação principal, respeitando as restrições técnicas.
+- Distinguir inspeção de código, testes de propriedades e homologação visual nativa. Não declarar homologação visual apenas com leitura de código ou testes simulados.
+
+## 8. Backend, API e regras de negócio
+
+O backend é a autoridade sobre identidade, autorização, elegibilidade, estado operacional, relógio, transações, integridade e resultados persistidos. Previsões e restrições do frontend não substituem verificações do servidor.
+
+- Preservar controllers, services, DTOs, guards e padrões de validação vigentes.
+- Não alterar contratos HTTP silenciosamente. Mudanças autorizadas devem considerar entradas, respostas, erros, consumidores, compatibilidade, autorização, idempotência e concorrência.
+- Não transformar timeout, falha de rede ou resposta incerta em confirmação de sucesso ou de falha transacional.
+- Preservar reconsulta, recuperação e deduplicação. Estado local ou recibo antigo não substitui estado persistido e autorização atual.
+- Não enfraquecer schemas, constraints, transações ou locks para contornar testes.
+- Não inventar regras de negócio; usar decisões vigentes e encaminhar divergências materiais ao responsável.
+
+## 9. Segurança e privacidade
+
+Preservar autenticação, autorização, sessões, refresh tokens, TOTP, recuperação de acesso, revogação, isolamento de identidade, auditoria e proteção contra operações duplicadas. Identificadores, papéis ou estados enviados pelo cliente não constituem autorização suficiente.
+
+- Não registrar ou expor senhas, tokens, segredos TOTP, chaves privadas, credenciais de banco, URLs autenticadas ou dados pessoais desnecessários.
+- Não incluir segredos em arquivos versionados ou variáveis públicas Expo. Usar exemplos seguros e credenciais sintéticas.
+- Consultar configurações reais somente quando indispensável e expressamente autorizado, sem reproduzir valores sensíveis.
+- Não reduzir controles de segurança para facilitar desenvolvimento, testes ou homologação.
+- Não declarar conformidade LGPD integral, anonimização efetiva, ausência de vulnerabilidades ou prontidão de produção sem evidência suficiente.
+
+Problemas críticos de segurança ou integridade exigem comunicação ao responsável e revisão especializada.
+
+## 10. PostgreSQL, Neon e migrations
+
+Distinguir bancos locais dedicados, bancos de testes, o ambiente remoto de desenvolvimento/homologação e produção, quando existente. Neon é a infraestrutura remota de persistência; uma configuração ou migration versionada não autoriza acesso ou execução remota.
+
+**Integrações PostgreSQL físicas exigem autorização explícita para cada campanha**, além da seleção do executor de validação. Antes de iniciar fixtures, cumprir o preflight abaixo. A identificação do destino e a conferência das URLs devem preceder a conexão:
+
+1. Identificar o banco dedicado autorizado e confirmar `NODE_ENV=test`.
+2. Conferir as URLs exigidas pela guarda, host, porta, nome exato do banco e identidade da conexão, sem expor credenciais.
+3. Confirmar `current_database()`, role, privilégios e condições estruturais exigidas pela suíte.
+4. Autenticar as migrations necessárias, incluindo timestamps e hashes físicos. Respeitar prefixos históricos intencionais; não aplicar migrations automaticamente.
+5. Inspecionar fixtures e limpeza: sem limpeza global, preservando registros preexistentes, inclusive Admins históricos.
+6. Registrar snapshots ou fingerprints quando necessários à comprovação da integridade de dados históricos importantes.
+
+Se qualquer confirmação falhar, houver migration ausente ou risco de alteração indevida, interromper a operação. Não usar produção, homologação ou banco compartilhado para testes sem autorização específica. Não enfraquecer guardas nem trocar o destino por fallback.
+
+Não executar migrations, seeds, `DROP`, `TRUNCATE`, resets, exclusões abrangentes, limpeza global ou alterações de registros reais por iniciativa própria, durante validações ou como efeito automático de instalação ou deploy. Operações de banco exigem autorização específica de destino e escopo, com as guardas preservadas. Preparar uma migration não autoriza sua aplicação.
+
+Não editar migrations históricas aplicadas, hashes físicos ou bytes LF/CRLF para contornar divergências. Uma alteração de schema autorizada deve considerar migrations, constraints, compatibilidade, integridade e impacto operacional. Não criar backups ou cópias do banco sem autorização.
+
+## 11. Testes e validações
+
+### Autorização e preparação
+
+Executar validações automatizadas somente com escopo autorizado e confirmação do responsável de que Luna Medium está selecionado. Não presumir a seleção nem executar campanhas com outro modelo; preparar os comandos para execução pelo responsável. Separar implementação, revisão estática, revisão crítica, execução de testes, homologação manual e validação remota.
+
+Com Luna Medium, são permitidos os comandos autorizados de testes unitários, HTTP simulados, testes focados, regressões unitárias, typecheck de produção e testes, ESLint, build local não destinado a distribuição e verificações estáticas Git. PostgreSQL físico segue adicionalmente a seção 10.
 
 Antes da execução:
 
-1. Inspecionar os comandos e scripts envolvidos.
-2. Confirmar que não executam migrations, seeds, limpeza de banco, scripts destrutivos ou operações externas inesperadas.
-3. Confirmar o diretório de trabalho e a branch.
-4. Preservar alterações não commitadas.
-5. Configurar ambiente de testes isolado.
-6. Não imprimir segredos nem URLs com credenciais.
+1. Inspecionar comandos, scripts e efeitos indiretos; confirmar que não acionam migrations, seeds, limpeza de banco, scripts destrutivos ou operações externas inesperadas.
+2. Confirmar diretório, branch e preservação das alterações existentes.
+3. Configurar ambiente isolado, com credenciais sintéticas e sem carregamento acidental de segredos reais nos testes simulados.
+4. Selecionar testes proporcionais ao risco: dirigidos para mudanças delimitadas; regressões adicionais por dependência; campanhas amplas apenas quando justificadas.
 
-É proibido executar testes indiretamente por comandos aparentemente inofensivos para contornar as restrições.
+É proibido contornar restrições executando testes indiretamente por comandos aparentemente inofensivos. Inspeções estáticas de arquivos e Git pertinentes à implementação ou revisão são permitidas; em tarefas documentais, usá-las sem executar testes de aplicação desnecessários.
 
-### Integrações PostgreSQL
+### Resultados e falhas
 
-Integrações que utilizam PostgreSQL real exigem autorização explícita do responsável para cada campanha de validação.
+- Registrar comandos, versão, arquivos selecionados, casos efetivamente executados, aprovados, falhos, ignorados, cancelados e TODOs, duração e códigos de saída reais. Preservar logs, stdout/stderr e sinais ou erros do executor quando aplicáveis.
+- Não inferir aprovação de logs parciais, zero casos ou ausência de mensagens de erro. Distinguir falha de inicialização do executor de falha funcional.
+- Não somar campanhas sobrepostas como casos únicos nem atribuir exit code fictício a resultados de processos diferentes.
+- Antes de corrigir uma falha, confrontar instrução, fase, código, fixture, schema e especificação. Não alterar expectativas apenas para aprovar, excluir testes, enfraquecer asserções ou substituir integração física por mocks.
+- Apresentar diagnóstico inicial e indicar se a correção exige outro modelo. Não modificar regras de negócio ou migrations nem corrigir bugs complexos fora do escopo durante a validação.
+- Diante de ENOMEM ou outro bloqueio ambiental recorrente, preservar as evidências e fornecer execução manual compatível, sem sucessivas tentativas sem hipótese técnica.
 
-Antes de executar:
+Distinguir testes simulados, integração física, homologação visual e comprovação remota. Uma aprovação não comprova automaticamente as demais etapas.
 
-1. Identificar o banco dedicado autorizado.
-2. Confirmar `NODE_ENV=test`.
-3. Confirmar a identidade das URLs exigidas.
-4. Confirmar host, porta e nome exato do banco.
-5. Confirmar `current_database()`.
-6. Verificar a presença das migrations necessárias, sem executá-las automaticamente.
-7. Confirmar que as fixtures não realizarão limpeza global.
-8. Preservar registros preexistentes, inclusive Admins históricos.
-9. Registrar snapshots quando a validação envolver dados históricos importantes.
+## 12. Git, branches e infraestrutura
 
-Não usar banco de produção, homologação ou banco compartilhado sem autorização específica.
+`develop` é a branch de integração e desenvolvimento; `main`, a versão consolidada após revisão. GitHub mantém o versionamento, Render hospeda a API, Neon a persistência remota e Expo o desenvolvimento/homologação do app. Distinguir esse ambiente de produção.
 
-Não executar migrations, seeds, `DROP`, `TRUNCATE`, resets ou exclusões abrangentes.
+- Conferir branch, HEAD e working tree antes de alterações. Preservar arquivos modificados e não rastreados.
+- São permitidas inspeções Git não destrutivas pertinentes à tarefa, como `git status`, `git diff`, `git diff --check` e `git apply --check` em contexto seguro.
+- Não executar `git add`, `git commit`, `git push`, `git reset`, `git merge`, `git rebase`, `git clean`, force push ou reescritas do histórico. O versionamento e a publicação Git permanecem sob responsabilidade do usuário, utilizando VSCode, terminal ou outra ferramenta autorizada.
+- Ao preparar uma mensagem de commit, usar Conventional Commits com descrição em português.
+- Não trocar branch, atualizar referências remotas ou realizar operações equivalentes que possam afetar trabalho local sem autorização.
+- Não executar deploy, alterar variáveis remotas, reiniciar serviços ou modificar infraestrutura sem autorização específica. Autorização de implementação não autoriza publicação.
+- Não iniciar servidores para mera inspeção; conferir efeitos de instalação e inicialização antes de comandos autorizados.
+- Não criar backups, branches temporárias remotas ou cópias de bancos sem autorização.
 
-Se qualquer confirmação falhar, interromper a execução.
+Na entrega, informar se a publicação exige migration, deploy ou apenas atualização Git. Não sugerir deploy backend quando não houver alteração que o justifique.
 
-## 3. Responsabilidades por tipo de tarefa
+<a id="responsabilidades-documentais-permanentes"></a>
 
-### Implementação
-
-O modelo selecionado para implementar deve:
-
-- Desenvolver exclusivamente a task.
-- Criar testes necessários.
-- Revisar estaticamente os arquivos.
-- Preservar contratos e decisões existentes.
-- Informar quais validações são necessárias.
-- Não executar testes quando não estiver designado para a etapa de validação.
-
-### Validação
-
-Luna Medium deve:
-
-- Executar somente os comandos autorizados.
-- Registrar comandos, resultados e códigos de saída.
-- Informar contagem de testes aprovados, falhos e ignorados.
-- Identificar falhas sem modificar expectativas para forçar aprovação.
-- Não corrigir automaticamente bugs complexos fora da tarefa.
-- Não modificar migrations ou regras de negócio durante a validação.
-- Não fazer commits ou push.
-
-Se um teste falhar, apresentar o diagnóstico inicial e indicar se a correção exige outro modelo.
-
-### Revisão crítica
-
-Para segurança, autenticação, permissões, concorrência, idempotência, transações ou integridade de dados, recomendar GPT-6.1 Sol ou GPT-6 Astra, com nível High ou Extra High conforme a dificuldade.
-
-Essa revisão deve analisar contratos, código, invariantes, transações e testes preparados.
-
-O uso de um modelo mais poderoso não autoriza mudanças adicionais de escopo.
-
-Quando a revisão terminar, retornar a Luna Medium para executar as validações necessárias.
-
-## 4. Política de escalonamento
-
-Se Luna Medium identificar:
-
-- Deadlocks.
-- Condições de corrida.
-- Falhas de autorização.
-- Inconsistência transacional.
-- Corrupção ou perda potencial de dados.
-- Contradições arquiteturais.
-- Falhas persistentes sem causa evidente.
-
-Deverá interromper correções especulativas e recomendar uma investigação com Sol ou Astra.
-
-Não gastar recursos repetindo testes sem uma hipótese técnica justificável.
-
-## 5. Relatórios e evidências
-
-Preservar a obrigação de gerar:
-
-- `docs/<TASK>_IMPLEMENTACAO.md`
-- `qa-evidence/<TASK>-changes.diff`
-
-Os relatórios devem diferenciar:
-
-- Validações não executadas.
-- Validações executadas pelo Codex com autorização.
-- Validações executadas manualmente pelo responsável.
-- Inspeções estáticas.
-
-Nunca inventar resultados ou declarar testes aprovados sem execução comprovada.
-
-Manter a política de evidência única por task e de patches compatíveis com `git apply`.
-
-## 6. Git e segurança
-
-Manter proibidos:
-
-- `git add`.
-- `git commit`.
-- `git push`.
-- `git reset`.
-- `git merge`.
-- `git rebase`.
-- Alterações automáticas do histórico.
-
-Os commits permanecem sob responsabilidade do usuário, utilizando o VSCode.
-
-Preservar todas as restrições existentes sobre operações destrutivas, bancos, migrations e dados sensíveis.
-
-## 7. Prioridade das instruções
-
-A nova política substitui exclusivamente a antiga proibição absoluta de execução de testes, lint, typecheck e build.
-
-As demais restrições do `AGENTS.md` continuam válidas.
-
-Prompts específicos podem restringir ainda mais as operações permitidas.
-
-Nenhuma instrução pode ampliar permissões sobre bancos, produção, operações destrutivas ou publicação sem autorização explícita do responsável.
-
-## Responsabilidades documentais permanentes
-
-A documentação deve seguir as responsabilidades abaixo.
+## 13. Responsabilidades documentais permanentes
 
 | Referência | Responsabilidade |
 | --- | --- |
-| `docs/geral/PLANEJAMENTO_ARENAGO.md` | Futuro do produto, requisitos futuros, propostas e decisões pendentes, com fonte e estado decisório. |
-| `docs/geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md` | Estado funcional presente por perfil e domínio, com capacidades completas ou parciais e limites atuais. Distinguir implementação de integração, homologação e disponibilidade operacional. |
-| `docs/arquitetura/ARQUITETURA_ARENAGO.md` | Estrutura técnica vigente do frontend, backend, persistência, integração, segurança e infraestrutura. |
-| `docs/arquitetura/API_ARENAGO.md` | Contratos HTTP, entradas, respostas, erros, autorização e restrições por operação. |
-| `docs/arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md` | Estrutura de persistência, relacionamentos, integridade e evolução por migrations. |
-| `docs/qa/QA_ARENAGO.md` | Testes, evidências, validações e homologações, com versão, proveniência e escopo. |
-| READMEs | Apresentação, configuração e execução do produto ou módulo. |
-| Relatórios de implementação | Histórico das entregas, decisões, correções e evidências por tarefa. |
-| `docs/README.md` | Índice central, classificação e localização documental. |
+| [Planejamento](docs/geral/PLANEJAMENTO_ARENAGO.md) | Futuro do produto, requisitos desejados, propostas, melhorias aprovadas e decisões pendentes, com fonte e estado decisório. |
+| [Panorama](docs/geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md) | Estado funcional presente por perfil e domínio, capacidades completas ou parciais, regras vigentes e limites. Distinguir implementação, integração, homologação e disponibilidade operacional. |
+| [Arquitetura](docs/arquitetura/ARQUITETURA_ARENAGO.md) | Estrutura técnica vigente do frontend, backend, persistência, integração, segurança e infraestrutura. |
+| [API](docs/arquitetura/API_ARENAGO.md) | Contratos HTTP, entradas, respostas, erros, autorização e restrições por operação. |
+| [Dicionário PostgreSQL](docs/arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md) | Persistência, relacionamentos, integridade e evolução por migrations. |
+| [QA](docs/qa/QA_ARENAGO.md) | Testes, evidências, validações e homologações, com versão, proveniência e escopo. |
+| [README raiz](README.md), [app](app/README.md) e [backend](backend/README.md) | Apresentação, configuração e execução do produto ou módulo. |
+| Relatórios de implementação | Histórico das entregas, decisões, correções e evidências por tarefa, nas categorias correspondentes de `docs/`. |
+| [Índice central](docs/README.md) | Organização, classificação e localização documental. |
 
-As implementações futuras devem atualizar somente as referências pertinentes ao conteúdo alterado. Uma pequena mudança não exige atualizar todos os documentos. Preservar decisões e requisitos históricos com rastreabilidade, sem tratá-los automaticamente como pendências atuais.
+Atualizar as referências pertinentes quando a tarefa alterar seu conteúdo, sem acumular intencionalmente atualizações para uma consolidação futura. Uma pequena alteração não exige revisar todos os documentos.
 
-Não inventar funcionalidades, prioridades, prazos ou aprovações. Não classificar uma capacidade como parcialmente implementada apenas por ausência de homologação. Resultados consolidados de execuções diferentes mantêm os códigos de saída de cada processo, sem soma de campanhas sobrepostas.
+Não inventar funcionalidades, requisitos, prioridades, prazos ou aprovações. Não apresentar propostas como capacidades implementadas nem classificar uma capacidade como parcialmente implementada apenas pela ausência de homologação. Preservar decisões substituídas e requisitos históricos com rastreabilidade, sem convertê-los automaticamente em pendências atuais. Não modificar evidências históricas para adequá-las ao comportamento atual.
 
-Esta seção define a destinação documental e preserva as demais regras de modelos, validação, segurança, Git, PostgreSQL e evidências deste arquivo.
+## 14. Relatórios, evidências e entrega
 
-## 8. Execução desta atualização
+Para tarefas de implementação, manter um relatório `<TASK>_IMPLEMENTACAO.md` na categoria pertinente de `docs/` e uma evidência única `qa-evidence/<TASK>-changes.diff`. Respeitar convenções existentes; atualizar o mesmo patch após correções, sem cópias equivalentes com sufixos de revisão ou timestamps.
 
-Nesta solicitação:
+- Incluir no patch os arquivos novos não rastreados, modificados e removidos da tarefa. Usar `diff --git`, caminhos relativos e UTF-8 sem BOM, com compatibilidade com `git apply`.
+- Excluir segredos, `.env` e variantes, dependências instaladas, temporários, outros patches e mudanças alheias à tarefa. Preservar patches históricos.
+- Verificar aplicação sobre a base correta em cópia isolada e comparar a reconstrução com os arquivos finais, sem alterar o índice real. Preservar os espaços estruturais necessários ao formato do patch.
+- Usar evidência proporcional em tarefas pequenas, documentais ou mecânicas; a dispensa de relatório ou patch depende de instrução explícita do responsável. Não gerar arquivos de patch de evidência para simples alterações documentais ou de configuração quando houver dispensa explícita do responsável. Essa dispensa não impede inspeções estáticas com `git diff` e `git diff --check`.
+- Distinguir validação executada pelo agente com autorização, execução manual do responsável, resultado histórico reutilizado, inspeção estática e validação não executada.
+- Nunca fabricar resultados ou declarar aprovação, homologação ou prontidão sem comprovação. Registrar limitações e proveniência das evidências.
 
-1. Modificar somente o `AGENTS.md` da raiz.
-2. Preservar o conteúdo existente que não conflite com a nova política.
-3. Eliminar contradições entre seções antigas e novas.
-4. Não modificar `app/AGENTS.md` nem outros arquivos.
-5. Não executar testes, lint, typecheck, build ou banco.
-6. Não fazer staging, commit ou push.
-7. Executar apenas inspeção estática e `git diff --check`.
-8. Apresentar o diff e um resumo das regras alteradas.
+A entrega deve informar o que mudou, arquivos relevantes, decisões técnicas, validações e resultados, pendências, riscos e necessidade de migration, publicação ou deploy. Deixar os arquivos para revisão e versionamento manual. Não alterar o estado remoto apenas para encerrar uma tarefa local.
 
-Não gerar evidência de task para esta simples atualização de configuração.
+## 15. Revisão crítica, escalonamento e conflitos
 
-Aguardar revisão do responsável.
+Segurança, autenticação, permissões, concorrência, idempotência, transações e integridade de dados exigem revisão de contratos, código, invariantes e testes preparados. Recomendar GPT-6.1 Sol ou GPT-6 Astra, com raciocínio High ou Extra High conforme a dificuldade.
+
+Se Luna Medium identificar deadlocks, condições de corrida, falhas de autorização, inconsistência transacional, risco de perda ou corrupção de dados, contradições arquiteturais ou falhas persistentes sem causa evidente, interromper correções especulativas e recomendar investigação com Sol ou Astra. Não repetir testes sem hipótese técnica justificável.
+
+O modelo mais poderoso não amplia o escopo autorizado. Após a revisão, retornar a Luna Medium, mediante seleção e confirmação do responsável, para as validações necessárias.
+
+Prompts específicos podem restringir ainda mais as operações permitidas. Orientações genéricas, relatos históricos e exemplos de comandos não ampliam permissões sobre bancos, produção, operações destrutivas ou publicação. A decisão do responsável deve ser explícita para a operação e o ambiente; não inferir exceções.
+
+Em conflito material com uma política permanente de segurança, comunicar a divergência e não realizar a operação indevida. Decisões posteriores comprovadas prevalecem sobre procedimentos históricos superados, preservando as restrições de segurança vigentes.
