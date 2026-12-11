@@ -33,7 +33,7 @@ Não foi calculado um percentual de conclusão. Sem uma lista fechada de critér
 ### Fontes e método
 
 - READMEs da [raiz](../../README.md), [aplicativo](../../app/README.md), [backend](../../backend/README.md) e [QA independente](../../qa/regression/README.md).
-- Decisões de produto consolidadas nas §§3.5–3.8 a partir do planejamento histórico; [arquitetura do backend](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) e relatórios por task de `docs/`, relacionados na seção 10.
+- Decisões de produto consolidadas nas §§3.5–3.8 a partir do planejamento histórico; [arquitetura do backend](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md) e relatórios por task de `docs/`, relacionados na seção 10.
 - O Panorama original cita o documento externo `DIAGNOSTICO_ARENAGO_PLANO_DEMONSTRACAO_2026-12-04.md`, de 13/11/2026. Esse arquivo não foi disponibilizado nesta revisão; seus relatos são preservados com atribuição ao Panorama recebido, sem alegar leitura independente ou executar instruções nele mencionadas.
 - O Panorama recebido registra campanha de integração AUTO-QUEUE-01 com 125 testes focados e 822 na suíte completa. O registro é preservado como evidência documental herdada; os logs/conversa de execução não foram disponibilizados nesta revisão. O relatório versionado AUTO-QUEUE comprova documentalmente outra campanha: 87 focados/464 frontend.
 - Inspeção estática pontual do histórico Git, configuração do app, serviços de participação, Home/Arena, provedor Admin, inventário de controllers e journal de migrations. Não foi uma auditoria linha a linha de todo o código ou uma revisão exaustiva de cada teste.
@@ -118,7 +118,7 @@ Campanhas diferentes não devem ser somadas. Testes preparados não são testes 
 
 O ArenaGo organiza eventos presenciais de games, com ingresso, experiências atendidas em estações, filas compartilhadas e avaliação da participação. O Participante acompanha sua jornada; Staff opera os eventos para os quais recebeu concessão; Admin global administra estrutura, permissões e análise agregada. O backend é a autoridade de identidade, posição, elegibilidade, relógio, conclusão e persistência. O estado local serve à interface e à recuperação, sem definir ordem global.
 
-As decisões aprovadas, consolidadas a partir do planejamento histórico, estão registradas nesta seção e na §3.6. A coluna de estado distingue implementação de integração e comprovação. Detalhes SQL, DTOs e campanhas permanecem na [Arquitetura, §§15–20 e 27](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) e nos relatórios indicados. Código divergente não revoga uma decisão.
+As decisões aprovadas, consolidadas a partir do planejamento histórico, estão registradas nesta seção e na §3.6. A coluna de estado distingue implementação de integração e comprovação. Detalhes SQL, DTOs e campanhas permanecem na [Arquitetura, §§15–20 e 27](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md) e nos relatórios indicados. Código divergente não revoga uma decisão.
 
 | Decisão | Regra preservada, incluindo condições e exceções | Estado e limite atual |
 | --- | --- | --- |
@@ -164,7 +164,7 @@ Esta matriz registra os complementos aprovados e suas condições, consolidados 
 
 ### 3.7 Identidade, segurança e requisitos de acesso preservados — DA-03
 
-Decisões de acesso consolidadas do planejamento histórico; implementação e limites em [Arquitetura §27.1](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md).
+Decisões de acesso consolidadas do planejamento histórico; implementação e limites em [Arquitetura §27.1](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md).
 
 - Cadastro público cria conta comum; Participante tem acesso inicial sem confirmação de e-mail. Conceder Staff/Admin exige e-mail verificado; mudança de e-mail privilegiado exige confirmar o novo endereço. O app atualmente edita nome, não e-mail/papéis.
 - Senha aprovada: mínimo de oito caracteres, sem composição obrigatória, bloqueio de senhas muito comuns/comprometidas e hash adaptativo. Cadastro atual limita 8–128 caracteres e usa Argon2id/política local; isso não certifica cobertura universal de senhas comprometidas. Transporte de verificação de e-mail via Resend existe; não equivale à recuperação de senha.
@@ -208,7 +208,7 @@ Avaliações editadas contribuem com a nota mais recente sem duplicar contagem. 
 | Descoberta Staff, entrada externa/callId, filas/estações, chamadas/conclusão/ausência/remoção, disponibilidade e pausa | Backend real integrado nos fluxos Staff. Consultas de histórico não habilitam reconciliação geral de intenção desconhecida. |
 | BI agregado e exportação | Visão geral e comparação implementadas e homologadas no escopo da ADMIN-11. A política e o procedimento de exclusão e anonimização integral continuam pendentes. |
 
-Inventário exato de métodos, DTOs e diferenças: [Arquitetura §27.1–2](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) e [README backend](../../backend/README.md). Registro dos módulos conferido em [AppModule](../../backend/src/app.module.ts); erros seguem Problem Details. Identidade nunca vem de parâmetros livres enviados pelo cliente.
+Inventário exato de métodos, DTOs e diferenças: [Arquitetura §27.1–2](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md) e [README backend](../../backend/README.md). Registro dos módulos conferido em [AppModule](../../backend/src/app.module.ts); erros seguem Problem Details. Identidade nunca vem de parâmetros livres enviados pelo cliente.
 
 **Modelo físico no checkout ADMIN-08:** 27 declarações de tabelas e nove migrations no [journal](../../backend/drizzle/meta/_journal.json). A fundação 0001–0005 cobre identidade/perfil, eventos/código imutável, credenciais/papéis/auditoria, estrutura/participações/filas/atendimentos/avaliações/snapshots e idempotência. A 0006 acrescenta desafios Admin/2FA e antirreuso TOTP; 0007 prepara campos de origem/retenção e epochs Staff, ainda desativados; 0008 persiste chamadas externas, unicidades e proteção de terminais; 0009 acrescenta modelos de experiências, vínculos e proteções estruturais. Versões, SQL, snapshots e journal formam um único histórico; sua presença não prova aplicação num destino.
 
@@ -375,7 +375,7 @@ Para cada nova entrega, registrar: funcionalidade, estado anterior e novo, SHA/b
 | Grupo | Fontes principais | Uso neste panorama |
 | --- | --- | --- |
 | Visão consolidada | [README raiz](../../README.md), [app](../../app/README.md), [backend](../../backend/README.md), [QA](../../qa/regression/README.md) | Organização, integrações, ambiente, limites e campanhas históricas |
-| Contratos e decisões | §§3.5–3.8 deste Panorama e [Arquitetura](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md), especialmente consolidação §27 | Decisões, contratos e divergências; distinguir propostas antigas de entregas posteriores |
+| Contratos e decisões | §§3.5–3.8 deste Panorama e [Arquitetura](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md), especialmente consolidação §27 | Decisões, contratos e divergências; distinguir propostas antigas de entregas posteriores |
 | Identidade/Admin | [Sessão estável](../seguranca/AUTH_STABLE_SESSION_BINDING_IMPLEMENTACAO.md), [TOTP Expo](../seguranca/EXPO_ADMIN_TOTP_IMPLEMENTACAO.md), [T6.1B2](../seguranca/T6_1_B2_IMPLEMENTACAO.md), [T6.1C](../seguranca/T6_1_C_IMPLEMENTACAO.md), [T6.1D](../seguranca/T6_1_D_IMPLEMENTACAO.md), [Admin autenticado](../admin/ADMIN_AUTHENTICATED_NAVIGATION_IMPLEMENTACAO.md), [Admin final](../admin/ADMIN_FINAL_IMPLEMENTACAO.md) | Acesso real, operações demonstrativas, limites de onboarding e recuperação |
 | Participante | [Etapa 1](../infraestrutura/EXPO_BACKEND_ETAPA1_IMPLEMENTACAO.md), [Etapa 2](../participante/EXPO_BACKEND_ETAPA2_IMPLEMENTACAO.md), [Etapa 3](../participante/EXPO_BACKEND_ETAPA3_IMPLEMENTACAO.md), [Etapa 4](../participante/EXPO_BACKEND_ETAPA4_IMPLEMENTACAO.md), [QR](../participante/ENTRY_QR_01_IMPLEMENTACAO.md), [Perfil](../participante/PROFILE_REAL_STATISTICS_IMPLEMENTACAO.md), [Avaliação](../participante/EXPO_PARTICIPACAO_FINALIZACAO_AVALIACAO_IMPLEMENTACAO.md), [C-04/D09](../participante/RETURN_AFTER_CLOSURE_C04_D09_IMPLEMENTACAO.md), [AUTO-QUEUE](../participante/AUTO_QUEUE_01_IMPLEMENTACAO.md) | Evolução da integração, campanhas e homologações |
 | Visual | [UI Participante](../participante/UI_PARTICIPANT_INTEGRATION_IMPLEMENTACAO.md), [Splash](../geral/SPLASH_01_IMPLEMENTACAO.md), [SDK58](../infraestrutura/EXPO_SDK_58_MIGRACAO.md) | Implementação visual, validação e distribuição ainda distinta de exportação |

@@ -7,10 +7,10 @@ Referência: 10/12/2026, baseline develop `18bb819751aa473aa37bffea4542cdfc57a14
 | Documento | Consulta |
 | --- | --- |
 | [Panorama](geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md) | Produto, jornadas completas, estado atual e limites |
-| [Arquitetura backend](arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) | Domínios, segurança, transações, estados e BI |
+| [Arquitetura da plataforma](arquitetura/ARQUITETURA_ARENAGO.md) | Frontend, backend, persistência, integração, segurança e infraestrutura |
 | [API](arquitetura/API_ARENAGO.md) | 97 rotas, guardas declaradas, handlers e DTOs de entrada/saída |
 | [Dicionário PostgreSQL](arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md) | 28 tabelas completas e 14 migrations, constraints/índices/objetos SQL |
-| [Planejamento reconciliado](geral/PLANEJAMENTO_ARENAGO.md) | Requisitos aprovados, substituídos e decisões abertas; sem novo roadmap |
+| [Planejamento](geral/PLANEJAMENTO_ARENAGO.md) | Futuro do produto, requisitos futuros e decisões pendentes com origem identificada |
 | [QA consolidado](qa/QA_ARENAGO.md) | Evidências por versão, sobreposições, homologação e limites |
 | [Raiz](../README.md), [app](../app/README.md), [backend](../backend/README.md) | Instalação, configuração, comandos e links especializados |
 | [QA independente](../qa/regression/README.md) | Finalidade e limites da suíte separada |
@@ -32,7 +32,7 @@ A reorganização de 10/12/2026 moveu **128 documentos**, preservando os 143 doc
 | [qa/](qa/) | 4 | QA consolidado e regressões transversais |
 | [refinamentos/](refinamentos/) | 5 | REFINAMENTO-01/02/03, R1 e R2 |
 | [historico/](historico/) | 3 | Documentos substituídos e planejamento original preservado |
-| [consolidacoes/](consolidacoes/) | 4 | Relatórios de consolidação e reorganização documental |
+| [consolidacoes/](consolidacoes/) | 5 | Relatórios de consolidação, auditoria e reorganização documental |
 
 O README central é o 131º arquivo em docs/. A documentação prática da raiz, app, backend e qa/regression permanece junto dos respectivos módulos; AGENTS e app/CLAUDE são instruções locais, não foram movidos. As cinco evidências Markdown de qa-evidence permanecem nos seus caminhos imutáveis. Não foram necessários README adicionais por pasta: este índice mantém as referências principais primeiro e a classificação individual completa abaixo.
 
@@ -40,11 +40,11 @@ Relatórios E07/E08 foram classificados pela operação principal; T6 e roteamen
 
 ## Histórico e critérios de prevalência
 
-O código atual define o que está implementado. Planejamento define intenção aprovada; relatórios/testes registram prova somente de seu recorte. Panorama/Arquitetura antigos foram preservados em [Panorama anterior](historico/PANORAMA_ANTES_CONSOLIDACAO_2026_12_10.md) e [Arquitetura anterior](historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md), com corpo e decisões mantidos. Contratos v0.x, Admin Heliom demonstrativo e nove migrations são estados históricos, não instruções atuais. O [planejamento original](historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md) já era histórico e permanece intacto.
+O código atual define o que está implementado. O Planejamento identifica o futuro e suas decisões, o Panorama descreve o produto presente e a Arquitetura explica sua estrutura técnica. QA e relatórios registram provas por escopo e versão. Panorama/Arquitetura antigos foram preservados em [Panorama anterior](historico/PANORAMA_ANTES_CONSOLIDACAO_2026_12_10.md) e [Arquitetura anterior](historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md), com corpo e decisões mantidos. Contratos v0.x, Admin Heliom demonstrativo e nove migrations são estados históricos, não instruções atuais. O [planejamento original](historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md) já era histórico e permanece intacto.
 
 A classificação abaixo é individual por caminho: responsabilidade/relevância, atualidade/natureza e fronteira de sobreposição. Relatórios históricos retêm resultados, erros e pendências da versão original; cabeçalhos consolidados dos refinamentos identificam os estados substituídos. Configurações de agentes são inventariadas, sem edição. Documentos criados nesta consolidação aparecem após o inventário original.
 
-## Inventário completo da baseline
+## Inventário documental com atualização da auditoria
 
 | Documento | Responsabilidade/relevância | Atualidade/natureza | Sobreposição e uso |
 | --- | --- | --- | --- |
@@ -73,12 +73,12 @@ A classificação abaixo é individual por caminho: responsabilidade/relevância
 | [docs/admin/ADMIN_AUTHENTICATED_NAVIGATION_IMPLEMENTACAO.md](admin/ADMIN_AUTHENTICATED_NAVIGATION_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/admin/ADMIN_F1_FIX_01_IMPLEMENTACAO.md](admin/ADMIN_F1_FIX_01_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/admin/ADMIN_FINAL_IMPLEMENTACAO.md](admin/ADMIN_FINAL_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
-| [docs/arquitetura/ARQUITETURA_BACKEND_ARENAGO.md](arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) | Arquitetura, invariantes e integração | Atualizada; referência vigente | Complementada por API e dicionário |
+| [docs/arquitetura/ARQUITETURA_ARENAGO.md](arquitetura/ARQUITETURA_ARENAGO.md) | Arquitetura, invariantes e integração | Atualizada; referência vigente | Complementada por API e dicionário |
 | [docs/seguranca/AUTH_STABLE_SESSION_BINDING_IMPLEMENTACAO.md](seguranca/AUTH_STABLE_SESSION_BINDING_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/participante/AUTO_QUEUE_01_IMPLEMENTACAO.md](participante/AUTO_QUEUE_01_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/geral/BRAND_01_IMPLEMENTACAO.md](geral/BRAND_01_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/consolidacoes/CONSOLIDACAO_PANORAMA_IMPLEMENTACAO.md](consolidacoes/CONSOLIDACAO_PANORAMA_IMPLEMENTACAO.md) | Registro de revisão documental anterior | Histórica; preservada | Novas referências substituem estados antigos |
-| [docs/historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md](historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md) | Planejamento e decisões de produto originais | Histórica; preservada | Reconciliada em PLANEJAMENTO_ARENAGO |
+| [docs/historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md](historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md) | Planejamento e decisões de produto originais | Histórica; preservada | Matriz reconciliada no apêndice da CONSOLIDACAO_DOCUMENTAL_01_IMPLEMENTACAO |
 | [docs/admin/E05_IMPLEMENTACAO.md](admin/E05_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/participante/E06_IMPLEMENTACAO.md](participante/E06_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
 | [docs/participante/E07_1_IMPLEMENTACAO.md](participante/E07_1_IMPLEMENTACAO.md) | Entrega de módulo/task; decisões e evidências do escopo nomeado | Histórica; preservada | Use fonte atual para estado e este relatório para proveniência |
@@ -183,10 +183,17 @@ A classificação abaixo é individual por caminho: responsabilidade/relevância
 | [qa-evidence/STAFF_TERMINAL_CUTOFF_FIX-validacao-local-2026-11-10.md](../qa-evidence/STAFF_TERMINAL_CUTOFF_FIX-validacao-local-2026-11-10.md) | Resultado de campanha e preservação de evidência | Histórica; preservada | Não é comando operacional nem aprovação atual global |
 | [qa/regression/EXECUTION.md](../qa/regression/EXECUTION.md) | Resultados da campanha independente de origem | Histórica; aviso atualizado | Não somar a outras campanhas |
 | [qa/regression/README.md](../qa/regression/README.md) | Uso e limites da suíte independente | Atualizada; operacional com corpo histórico | Não confundir RED original com defeito atual |
+| [docs/consolidacoes/AUDITORIA_DOCUMENTAL_01.md](consolidacoes/AUDITORIA_DOCUMENTAL_01.md) | Parecer original, resolução dos nove achados e fechamento documental | Auditoria e correções autorizadas | Preserva histórico e limites de evidência |
 
 ## Documentos criados nesta consolidação
 
-Além deste índice: API_ARENAGO.md e DICIONARIO_POSTGRESQL_ARENAGO.md separam os inventários extensos da explicação arquitetural; PLANEJAMENTO_ARENAGO.md reconcilia decisões porque esse caminho não existia na baseline; QA_ARENAGO.md reúne evidência sem duplicar relatórios; os dois arquivos de historico preservam os originais substituídos; [relatório da tarefa](consolidacoes/CONSOLIDACAO_DOCUMENTAL_01_IMPLEMENTACAO.md) registra método e integridade. O patch próprio em qa-evidence não altera cumulativos anteriores.
+Além deste índice: API_ARENAGO.md e DICIONARIO_POSTGRESQL_ARENAGO.md separam os inventários extensos da explicação arquitetural; PLANEJAMENTO_ARENAGO.md passou a representar somente o futuro do produto, com a matriz reconciliada preservada no apêndice da consolidação anterior; QA_ARENAGO.md reúne evidência sem duplicar relatórios; os dois arquivos de historico preservam os originais substituídos; [relatório da tarefa](consolidacoes/CONSOLIDACAO_DOCUMENTAL_01_IMPLEMENTACAO.md) registra método e integridade. O patch próprio em qa-evidence não altera cumulativos anteriores.
+
+## Encerramento da AUDITORIA-DOCUMENTAL-01
+
+A auditoria preservou os 143 documentos anteriores e acrescentou um relatório. O acervo desta rodada contém 144 documentos Markdown, sendo 132 em docs/ e 12 fora. A organização das categorias foi mantida. A tabela de categorias acima já inclui esse acréscimo em consolidacoes/. As contagens 135 da baseline e 143/131 da reorganização registram aquelas versões.
+
+O [relatório de auditoria e resolução](consolidacoes/AUDITORIA_DOCUMENTAL_01.md) conserva o parecer original, AD-01–AD-09, alterações e limitações. A [matriz histórica reconciliada](consolidacoes/CONSOLIDACAO_DOCUMENTAL_01_IMPLEMENTACAO.md#apêndice--rastreabilidade-histórica-preservada-em-10122026) contém D01–D11, C-01–C-15, DA-01–DA-03 e RA-01. O nome histórico ARQUITETURA_BACKEND_ARENAGO.md em listas de arquivos alterados e patches registra a versão de origem. Links de consulta atual levam à Arquitetura da plataforma, e citações de capítulos antigos levam ao arquivo histórico.
 
 ## Regras para manutenção
 

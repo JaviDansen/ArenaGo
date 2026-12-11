@@ -8,7 +8,7 @@
 
 Branch `main`; HEAD `ae2ba16b289daeff21fa09db7ca95613d6d79a6e`; `git status --short --branch` inicial: `## main...origin/main`, sem alterações. Este relatório não existia e foi criado no começo da auditoria. Nenhum código, teste ou configuração foi modificado.
 
-Fontes documentais consultadas: `AGENTS.md`, `docs/geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md` (§3.4), `docs/arquitetura/ARQUITETURA_BACKEND_ARENAGO.md` (§§17–20, 27), `docs/admin/ADMIN_FINAL_IMPLEMENTACAO.md`, `docs/admin/ADMIN_AUTHENTICATED_NAVIGATION_IMPLEMENTACAO.md`, `docs/seguranca/EXPO_ADMIN_TOTP_IMPLEMENTACAO.md`, `docs/seguranca/ROLE_ROUTING_STAFF_INTEGRATION_IMPLEMENTACAO.md` e `docs/seguranca/AUTH_STABLE_SESSION_BINDING_IMPLEMENTACAO.md`. São evidência histórica; implementação foi conferida no código citado abaixo. `docs/geral/PLANEJAMENTO_ARENAGO.md`, `ARENAGO_RASCUNHO_ESCOPO_V0_5.md`, `app/AGENTS.md` e os PNGs indicados para ADMIN-01 não foram encontrados no repositório.
+Fontes documentais consultadas: `AGENTS.md`, [Panorama consultado à época](../historico/PANORAMA_ANTES_CONSOLIDACAO_2026_12_10.md) (§3.4), [Arquitetura consultada à época](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md) (§§17–20, 27), `docs/admin/ADMIN_FINAL_IMPLEMENTACAO.md`, `docs/admin/ADMIN_AUTHENTICATED_NAVIGATION_IMPLEMENTACAO.md`, `docs/seguranca/EXPO_ADMIN_TOTP_IMPLEMENTACAO.md`, `docs/seguranca/ROLE_ROUTING_STAFF_INTEGRATION_IMPLEMENTACAO.md` e `docs/seguranca/AUTH_STABLE_SESSION_BINDING_IMPLEMENTACAO.md`. São evidência histórica; implementação foi conferida no código citado abaixo. `docs/geral/PLANEJAMENTO_ARENAGO.md`, `ARENAGO_RASCUNHO_ESCOPO_V0_5.md`, `app/AGENTS.md` e os PNGs indicados para ADMIN-01 não foram encontrados no repositório.
 
 ## 3. Inventário do frontend Admin
 

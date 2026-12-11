@@ -10,7 +10,7 @@ Branch `feature/admin-event-operations`, base local e remota confirmada em `95a5
 - Guardar uma intenção de operação por evento no escopo autenticado e preservar a chave e o corpo para recuperação explícita. A consulta real mostra a situação atual; coincidência de estado sozinha não confirma autoria de uma operação incerta.
 - O backend ainda recusa outra intenção de fechamento após o início do controlado. Antecipação, mudança de prazo e reabertura ficam fora da ADMIN-07.
 
-Referências lidas: [panorama e decisões](../geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md), [arquitetura D06/D07/D09](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) e controllers/DTOs em `backend/src/events`.
+Referências lidas: [panorama e decisões](../historico/PANORAMA_ANTES_CONSOLIDACAO_2026_12_10.md), [arquitetura D06/D07/D09](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md) e controllers/DTOs em `backend/src/events`.
 
 ## Implementação e contratos
 
