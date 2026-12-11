@@ -1,74 +1,67 @@
-# ArenaGO — reconciliação das decisões de produto
+# ArenaGO — planejamento da evolução do produto
 
-Referência: 10/12/2026, `develop`, commit `18bb819751aa473aa37bffea4542cdfc57a14410`. Este documento reconcilia requisitos existentes; não cria roadmap ou autorização de execução. O planejamento original foi anteriormente incorporado ao Panorama e preservado em [DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md](../historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md). Não havia um arquivo versionado com este nome na baseline.
+Referência de revisão em 10/12/2026, branch `develop`, base `f063722`. Este documento reúne requisitos futuros e decisões ainda abertas registrados nas fontes existentes. A autorização desta revisão é exclusivamente documental.
 
-## Responsabilidades das fontes
+## Visão de evolução e classificação
 
-O [Panorama](PANORAMA_ARENAGO_IMPLEMENTACAO.md) descreve o produto atual. A [Arquitetura](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) descreve implementação e contratos. O planejamento histórico mantém as decisões D01–D11, C-01–C-15, DA-01–DA-03 e RA-01. Quando uma decisão foi substituída, a tabela abaixo identifica a regra vigente e sua evidência. Datas e pendências em relatórios antigos valem para as versões de cada campanha.
+A evolução registrada concentra-se em privacidade e recuperação de acesso, distribuição do aplicativo e preparação operacional. As capacidades já entregues são descritas no [Panorama](PANORAMA_ARENAGO_IMPLEMENTACAO.md). A [Arquitetura](../arquitetura/ARQUITETURA_ARENAGO.md) explica a estrutura vigente, e o [QA](../qa/QA_ARENAGO.md) conserva comprovações e limitações de validação.
 
-## Requisitos reconciliados
-
-| Requisito ou decisão | Estado atual | Fonte de implementação/evidência |
-| --- | --- | --- |
-| DA-01/DA-02: monólito modular NestJS, TypeScript, PostgreSQL e Drizzle | Implementado; sem exigência de microsserviços, Fastify ou Redis | `backend/src/app.module.ts`, [Arquitetura](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) |
-| Identidade real, precedência Admin > Staff > Participante e sessão única | Implementado; precedência visual não concede autorização | [Sessão](../seguranca/AUTH_STABLE_SESSION_BINDING_IMPLEMENTACAO.md), `app/screens/auth/AuthSessionGate.js` |
-| Cadastro, confirmação de e-mail e recuperação DA-03 | Implementados, incluindo redefinição e revogação de sessões. Entrega depende do transporte de e-mail configurado | [PARTICIPANTE-03](../participante/PARTICIPANTE_03_IMPLEMENTACAO.md), `backend/src/auth/password-reset.controller.ts` |
-| Admin com TOTP; bootstrap restrito; convite de outros administradores | Implementados; o onboarding deixou de ser exclusivo do primeiro Admin | [ADMIN-12](../admin/ADMIN_12_IMPLEMENTACAO.md), `backend/src/auth/totp-enrollment.controller.ts` |
-| Recuperação/reset geral de TOTP e contingência sem segundo Admin | Não comprovados como fluxo geral entregue. Códigos de recuperação existem; não equivalem a reset administrativo | Planejamento histórico, módulos Auth e ADMIN-12 |
-| Dois administradores aptos antes de evento real | Diretriz de operação; proteção contra retirar o último apto não garante automaticamente dois | [T6.1-D](../seguranca/T6_1_D_IMPLEMENTACAO.md) |
-| Questionário e jogos; snapshot por participação | Implementados; alteração de perfil não reescreve snapshots | Schemas, `profile-questionnaire.service.ts`, relatórios Participante |
-| Código/QR, fila externa, chamada e entrada efetiva | Integrados à API; cadastro na fila não é entrada na Arena | [Controle de entrada](../staff/STAFF_ENTRY_CALL_FLOW_IMPLEMENTACAO.md) |
-| Fila interna FIFO e atendimento por estação; desistência C-15 | Implementados; desistir da fila não finaliza a participação | Relatórios E07/E08, serviços de fila e ciclo de vida |
-| Encerramento imediato/controlado, scheduler e prazos | Implementados; encerramento lógico não mede saída física | `backend/src/events/event-closure.policy.ts`, E08.6–E08.8 |
-| Histórico/avaliação, edição e primeiro comentário tardio D08 | Integrados e homologados nos escopos registrados | PARTICIPANTE-03, REFINAMENTO-01/02 |
-| Gestão administrativa real de eventos, estrutura, Staff e operação | Implementada; classificação antiga de 14 telas demonstrativas foi superada | ADMIN-01–12, REFINAMENTO-03 |
-| Catálogo obrigatório para novas experiências | Implementado via `templateId`; leitura/operação de legados sem vínculo preservada | REFINAMENTO-03 T03/T04 |
-| Fotografias de eventos | Removidas do escopo por decisão posterior. Somente ícone opcional e localização textual; sem upload ou serviço de imagem | REFINAMENTO-03 T03 |
-| Estações padrão de modelos | Implementadas em `default_stations`, migration 0014. Copiadas na criação de experiência, sem sincronização destrutiva posterior | REFINAMENTO-03-R1 |
-| Remoção de estações antes do início/sem inscrições | Regra substituída na R2.13: permitida até primeira entrada persistida de qualquer participação do evento, respeitando encerramento, prazo e histórico da estação | `backend/src/events/admin-station-removal.ts`, REFINAMENTO-03-R2 |
-| Edição unificada de nome/ícone/localização | Implementada em um PATCH. Todos bloqueados após participação registrada; não só o nome. Sem `expectedUpdatedAt` nesse contrato | REFINAMENTO-03-R2 R2.19 |
-| BI individual/consolidado e perfis demográficos | Implementados com bases distintas, snapshots e versões; não usar população de duração como usuários distintos | REFINAMENTO-03 T02/T05/T06, ADMIN-09–11 |
-| RA-01: exportar resultados | PDF e CSV agregados implementados; Drive/XLSX não fazem parte da entrega | ADMIN-11 |
-| Push de chamadas | Infraestrutura e opt-in implementados; provider `none` padrão. Distribuição nativa/credenciais e entrega física não inferidas de testes | PARTICIPANTE-02 e configuração push |
-| Identidade visual dos três perfis | Refinamentos 01/02/03 e R1/R2 entregues; homologação visual final R2 aceita pelo responsável em 10/12/2026 | [Relatório R2](../refinamentos/REFINAMENTO_03_R2_IMPLEMENTACAO.md) |
-
-## Decisões e comprovações ainda abertas
-
-Permanecem sem resolução documental suficiente: política integral de privacidade/retenção/anonimização e tratamento de menores; contingência e recuperação geral de TOTP; distribuição nativa e instalação do candidato final; capacidade operacional/carga, observabilidade e recuperação de desastre; comprovação atual da topologia de proxy confiável; prova independente de teste remoto autenticado após a publicação final. Não há autorização para implementar essas frentes nesta consolidação.
-
-O [registro anterior do Panorama](../historico/PANORAMA_ANTES_CONSOLIDACAO_2026_12_10.md) preserva a transcrição detalhada das decisões e o estado antigo, inclusive afirmações hoje superadas. A aceitação dos refinamentos não certifica prontidão de produção nem conformidade LGPD integral.
-
-## Rastreabilidade D01–D11 e C-01–C-15
-
-As descrições integrais originais permanecem no planejamento histórico; esta matriz atualiza sua situação sem criar requisitos.
-
-| ID | Regra e reconciliação atual |
+| Classificação | Uso |
 | --- | --- |
-| D01 | Fila FIFO por experiência, múltiplas estações e resolução de chamada: implementado. Sem prioridade especial/transferência arbitrária. |
-| D02 | Sair da espera externa cancela e perde posição; novo ingresso é nova participação: implementado. |
-| D03 | Uma participação corrente; finalizar Arena e desistir só da fila são comandos distintos: implementado; avaliar exige conclusão Staff. |
-| D04 | Admin global, Staff por evento, papéis acumuláveis: implementado com gestão real. Jogar como participante a partir de conta Admin continua sem decisão de produto comprovada; navegação exclusiva não resolve essa intenção. |
-| D05 | Conclusão/ausência manual e reinserção apenas antes do corte: implementado; ausência não é resultado técnico separado. |
-| D06 | Desligar fila externa libera aguardando; religar afeta novas participações: implementado; regras de chamadas pendentes são transacionais. |
-| D07 | Cortes oficial/operacional, margem 0–60 min, sem reabertura: implementado. Evidência não certifica presença física até o horário lógico. |
-| D08 | Uma avaliação elegível por participação; envio 30d, edição 7d, primeiro comentário tardio até 30d do envio: integrado. |
-| D09 | Fechamento imediato/controlado e auditoria implementados. A intenção histórica de antecipar novamente um encerramento controlado já solicitado não é aceita como novo comando: AdminCloseService trata closure existente como event_already_closed. Divergência mantida para decisão, sem alterar código. |
-| D10 | Snapshots e BI agregado implementados; exclusão/anonimização/retenção integral e menores sem comprovação completa. |
-| D11 | Avisos no app/polling/vibração implementados; push posteriormente implementado opcionalmente, com entrega/distribuição próprias. |
-| C-01 | Ausência após corte não reinsere: preservado. |
-| C-02 | Margem opcional 0–60 min: preservada; não presumir sempre 1h. |
-| C-03 | Fechamento imediato encerra pendências e preserva conclusões: implementado. |
-| C-04 | Retorno e avaliação elegível com Avaliar mais tarde: integrado; ressalvas físicas históricas mantidas. |
-| C-05 | Readiness dinâmica antes de abrir/admitir; não exige Staff conectado: integrada ao Admin real e servidor. |
-| C-06 | Conta precede questionário; questionário incompleto encaminha ao fluxo correspondente: implementado. |
-| C-07 | Histórico individual só pode ter retenção anônima mediante validação real: política completa pendente. |
-| C-08 | FIFO/atomicidade/idempotência/relógio servidor: implementados; não inferir garantia universal de concorrência dos mocks. |
-| C-09 | Perfil mutável, versão e snapshot por participação; pendência derivada: implementado. |
-| C-10 | Código imutável/único histórico e normalização: implementado no contrato. CHECK SQL de upper/btrim não cobre toda a gramática JavaScript; diferença já registrada, sem migration nova nesta tarefa. |
-| C-11 | Refresh consumido reapresentado revoga sessão, sem alterar participação: preservado. |
-| C-12 | Fechamento controlado finaliza espera externa e mantém apenas operação interna elegível até prazo: implementado. |
-| C-13 | Configuração preserva restrições por operação. O código atual permite criar/renomear estação sob suas guardas próprias; experiências e metadata continuam bloqueadas por participação. Remoção de estação foi substituída expressamente na R2.13 pela primeira entrada persistida, respeitando histórico/encerramento/prazos. Não aplicar uma proibição genérica anterior a todas as operações. |
-| C-14 | Perda de capacidade bloqueia novas admissões, sem fabricar ausência/fechamento ou destruir posições: preservado. |
-| C-15 | Retirada interna mantém participação ativa, resolve chamada/ponteiros atomicamente e não autoriza reingresso após corte: integrado. |
+| Requisito aprovado a detalhar | Há uma decisão de produto registrada, com especificação ou execução futura ainda necessária. |
+| Proposta aguardando decisão | Existe uma intenção documentada cuja aceitação ou alcance permanece aberto. |
+| Em planejamento | Há trabalho de planejamento explicitamente registrado. |
+| Em implementação | Há execução atual comprovada para o item futuro. |
+| Questão de prontidão ou comprovação | A fonte registra uma condição operacional ou uma evidência faltante. Sua presença não autoriza uma nova funcionalidade. |
 
-Além das pendências operacionais acima, D04, D09 e C-10 mantêm limites/decisões específicos que não foram resolvidos por esta atualização documental. Ver a [Arquitetura](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md) e os serviços linkados antes de interpretar o desenho antigo como contrato atual.
+Esta revisão não atribui prioridades, prazos ou responsáveis. As fontes consultadas não comprovam novos itens futuros em implementação. As anotações de implementação futura nos documentos antigos devem ser lidas junto da reconciliação, pois várias entregas ocorreram posteriormente.
+
+## Participante
+
+D10 e C-07 registram o requisito de tratamento de exclusão de conta e de contribuições estatísticas seguras, subordinado à definição de retenção, anonimização e direitos dos titulares. O fluxo integral permanece a detalhar e validar. O desenho deverá considerar participação e sessões, conforme a decisão já registrada na seção de segurança abaixo.
+
+A disponibilização de notificações de chamadas em aparelhos distribuídos depende da frente de distribuição e configuração operacional. A infraestrutura de push já entregue é descrita no Panorama. As fontes não registram outra nova funcionalidade específica do Participante aprovada e ainda pendente nesta revisão.
+
+## Staff
+
+O desenho de origem e retenção de intenções registra decisões e limites para recuperação segura e eventual expurgo. Qualquer evolução deverá seguir o [desenho especializado](../staff/STAFF_IDEMPOTENCY_ORIGIN_RETENTION_DESIGN.md) e a validação de sua implementação efetiva. A existência de uma lacuna de comprovação não constitui aprovação para refazer a infraestrutura.
+
+Não foram identificados outros requisitos futuros formalmente registrados para novas telas ou operações Staff nas fontes reconciliadas.
+
+## Admin
+
+| ID e classificação | Decisão pendente | Fonte e limite |
+| --- | --- | --- |
+| D04 — proposta aguardando decisão | Definir se e como uma conta Admin poderá jogar como Participante. | Papéis acumuláveis e precedência visual existem, mas não resolvem essa intenção de produto. |
+| D09 — proposta aguardando decisão | Resolver a intenção histórica de antecipar novamente um encerramento controlado já solicitado. | A regra vigente trata fechamento existente como `event_already_closed`. Esta questão não autoriza novo comando nem mudança da regra. |
+| Recuperação geral de TOTP — questão de segurança a especificar | Definir recuperação/reset e contingência quando os mecanismos disponíveis não bastarem. | Convite de ativação e códigos de recuperação não comprovam um fluxo geral de reset entregue. |
+
+Não há nova implementação de fotografias planejada. Sua remoção do escopo foi uma decisão explícita, preservada no registro histórico. A entrega atual contém ícone opcional e localização textual.
+
+## Segurança e privacidade
+
+D10 e C-07 aprovam a diretriz de preservar apenas contribuições estatísticas efetivamente seguras quando aplicável e de tratar os dados identificáveis conforme sua finalidade. Permanecem em aberto bases legais, prazos, responsabilidades, direitos dos titulares, proteção de menores, exclusão, retenção, anonimização validada e tratamento de comentários e pequenos grupos. Esses pontos exigem especificação própria antes de concluir o fluxo integral.
+
+O planejamento histórico registra a diretriz de pelo menos dois administradores aptos para operação real. A proteção técnica do último Admin não substitui essa preparação. Recuperação geral de TOTP e contingência exigem definição dos procedimentos aplicáveis. Fontes em [D10/C-07 e diretrizes de segurança](../historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md#9-registro-de-decisões-de-negócio--d01-a-d11-e-c-01-a-c-15) e [T6.1-D](../seguranca/T6_1_D_IMPLEMENTACAO.md).
+
+## Infraestrutura e capacidade operacional
+
+As fontes registram necessidades de comprovação de capacidade/carga, observabilidade, recuperação de desastre e topologia efetiva de proxy confiável. São condições de prontidão operacional a especificar ou comprovar, sem decisão registrada nesta revisão sobre novos serviços, ferramentas ou fornecedores.
+
+O percurso remoto autenticado após a publicação final continua como questão de comprovação em [QA](../qa/QA_ARENAGO.md#estado-remoto-e-produção). A existência de Render/Neon no ambiente de desenvolvimento está descrita no Panorama e na Arquitetura.
+
+C-10 registra a diferença entre a gramática canônica de código de ingresso e o CHECK SQL parcial. Uma eventual restrição adicional requer avaliação dos dados e decisão própria. Não há migration autorizada por esta revisão.
+
+## Distribuição e disponibilização
+
+Distribuição nativa, assinatura, publicação em lojas, instalação do candidato final e entrega física de push ainda dependem de configuração, decisões e evidências específicas. O planejamento histórico permite a evolução de avisos para push, e a implementação posterior de transporte não comprova essas etapas de disponibilização. Nenhuma data de produção ou de loja está definida neste documento.
+
+## Melhorias aprovadas e propostas
+
+Os requisitos aprovados a detalhar são os de privacidade D10/C-07 e as diretrizes operacionais citadas. D04 e D09 permanecem decisões abertas. Não foram identificadas outras melhorias futuras aprovadas, propostas ainda não aprovadas ou trabalhos em planejamento com detalhamento comprovado que devam ser adicionados nesta rodada.
+
+## Rastreabilidade das decisões
+
+A matriz completa D01–D11, C-01–C-15, DA-01–DA-03 e RA-01, com formulações históricas, reconciliação e evidências posteriores, foi preservada no [apêndice datado da consolidação documental](../consolidacoes/CONSOLIDACAO_DOCUMENTAL_01_IMPLEMENTACAO.md#apêndice--rastreabilidade-histórica-preservada-em-10122026). O [planejamento histórico integral](../historico/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md) permanece disponível.
+
+O ingresso de novo item neste planejamento exige fonte e estado decisório identificáveis. Limitações técnicas e evidências ausentes permanecem nas referências correspondentes até que uma decisão de evolução esteja registrada.

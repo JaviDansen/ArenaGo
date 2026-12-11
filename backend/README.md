@@ -1,14 +1,22 @@
 # ArenaGO — backend NestJS
 
-Referência estática: 10/12/2026, `develop`, commit `18bb819`. API real sob `/api/v1`, NestJS `12.1.3`, TypeScript `6.0.3`, Node `>=24.15.0`, PostgreSQL/pg e Drizzle. Veja [Arquitetura](../docs/arquitetura/ARQUITETURA_BACKEND_ARENAGO.md), [97 rotas/DTOs](../docs/arquitetura/API_ARENAGO.md) e [28 tabelas/14 migrations](../docs/arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md). Os contratos atuais substituem propostas antigas.
+API NestJS do ArenaGO, sob `/api/v1`, com Node `>=24.15.0`, TypeScript `6.0.3`, PostgreSQL/pg e Drizzle ORM. O código é versionado no GitHub; `develop` integra o trabalho e `main` é sincronizada após revisão e aprovação do responsável.
+
+## Infraestrutura remota
+
+O ambiente **ArenaGO-Develop**, usado para desenvolvimento e homologação, tem a API hospedada no Render e o PostgreSQL no Neon. A URL base pública da API é `https://arenago-develop.onrender.com`; o prefixo HTTP é `/api/v1`. O estado de publicação e migrations remotas é específico desse ambiente. Isso não declara a infraestrutura de produção implantada ou homologada.
+
+O aplicativo Expo pode consumir essa API sem executar um backend ou PostgreSQL no computador do usuário. A configuração do cliente está em [`app/README.md`](../app/README.md). O ambiente local descrito abaixo é uma alternativa para desenvolvimento e testes isolados, não um pré-requisito para usar o app conectado ao ArenaGO-Develop.
+
+Consulte [Arquitetura](../docs/arquitetura/ARQUITETURA_ARENAGO.md), [rotas e DTOs](../docs/arquitetura/API_ARENAGO.md) e [tabelas e migrations](../docs/arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md). Os contratos atuais substituem propostas antigas.
 
 ## Organização
 
 `src/auth` cuida de identidade/sessões/TOTP/papéis/recuperação; `profile` e `games`, questionário e catálogo; `participations`, admissão/entrada/ciclo de vida; `events`, configuração Admin, operação Staff, filas, encerramento e BI; `evaluations`, leitura/escrita; `push-notifications` e `staff-notifications`, instalações e transporte; `database/schema`, modelo Drizzle. AppModule registra os módulos e Problem Details global. `drizzle/` mantém SQL/journal/snapshots; `test/unit` inclui HTTP simulado e `test/integration` contém campanhas PostgreSQL com destinos distintos.
 
-## Ambiente local
+## Desenvolvimento local opcional
 
-Use Node/npm, PostgreSQL dedicado e configuração própria. `npm.cmd ci` em `backend/` instala a partir do lockfile; não aplica migrations. `.env.example` é uma lista inicial parcial. Não leia/copiei URLs autenticadas de outro ambiente nem publique configuração privada.
+Use Node/npm, um PostgreSQL dedicado e configuração própria apenas quando o trabalho exigir execução local ou testes isolados. Isso não é necessário para o app usar a API remota ArenaGO-Develop. `npm.cmd ci` em `backend/` instala a partir do lockfile; não aplica migrations. `.env.example` é uma lista inicial parcial. Não reutilize URLs autenticadas de outro ambiente nem publique configuração privada.
 
 | Nome | Finalidade e requisitos |
 | --- | --- |
@@ -51,9 +59,9 @@ Procedimento de aplicação somente mediante autorização específica: identifi
 
 Em banco novo e dedicado explicitamente autorizado, os comandos existentes são `npm.cmd run db:check` e `npm.cmd run db:migrate`; `npm.cmd run db:seed` é operação separada que também exige inspeção e autorização. A R2.13 não criou migration: usa arena_entered_at existente. O desenvolvimento remoto foi informado com 14 migrations aplicadas; não consultar ou reaplicar automaticamente.
 
-## Executar o serviço
+## Executar o serviço local
 
-Após configuração e schema autorizados, em `backend/`:
+Após configurar um banco local dedicado e preparar seu schema pelo procedimento autorizado, em `backend/`:
 
 ```powershell
 npm.cmd run start:dev
@@ -89,6 +97,6 @@ No PATCH de evento, nome/ícone/localização são atômicos, mas sem expectedUp
 
 ## Publicação e limites
 
-Backend informado no Render ArenaGO-Develop: commit e6fea4662b5f9edc43b300ee83b16fb090c45e61; código final frontend 18bb819 não requer novo build/deploy do serviço. Endpoint público e deploy informados estão no [Panorama](../docs/geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md). Não há nova validação autenticada remota independente nesta revisão nem comprovação de auto-deploy por configuração versionada. Neon/Render só podem ser acessados sob autorização própria; não copiar URLs de conexão para documentos.
+Backend informado no Render ArenaGO-Develop: commit e6fea4662b5f9edc43b300ee83b16fb090c45e61; código final frontend 18bb819 não requer novo build/deploy do serviço. Endpoint público, deploy e proveniência estão no [QA](../docs/qa/QA_ARENAGO.md#estado-remoto-e-produção). Não há nova validação autenticada remota independente nesta revisão nem comprovação de auto-deploy por configuração versionada. Neon/Render só podem ser acessados sob autorização própria; não copiar URLs de conexão para documentos.
 
 Prontidão de produção, política LGPD integral, topologia de proxy, recuperação TOTP geral, carga/monitoramento e retenção de intenções Staff têm limitações. Consulte [QA](../docs/qa/QA_ARENAGO.md) para não confundir campanhas específicas com certificação completa.

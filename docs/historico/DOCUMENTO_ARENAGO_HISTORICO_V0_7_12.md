@@ -2,7 +2,7 @@
 
 **Versão:** v0.7.12 — atualização da retomada C-04/D09 na develop (13/11/2026).
 **Natureza:** atualização de implementação e rastreabilidade; nenhuma decisão de produto nova.
-**Referência técnica:** [Arquitetura Backend v0.6.19](../arquitetura/ARQUITETURA_BACKEND_ARENAGO.md), especialmente §27.
+**Referência técnica:** [Arquitetura Backend v0.6.19](../historico/ARQUITETURA_ANTES_CONSOLIDACAO_2026_12_10.md), especialmente §27.
 
 ## Estado consolidado — novembro de 2026
 

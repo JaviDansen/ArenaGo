@@ -36,7 +36,7 @@ Referência: 10/12/2026, `develop` em 18bb819. Esta consolidação é documental
 | R2 campanha anterior | Frontend 66/66 | Preservado como campanha anterior, sem soma ao conjunto recente afetado. |
 | R2.18–21 primeira validação | 49/50, exit 1 | Expectativa antiga de localização editável após EVENT_CONFIGURATION_LOCKED. Histórico não apagado. |
 | R2.19 revalidação | adminEventSettings 11/11, exit 0 | Substitui o resultado 9/10 anterior; preserva o teste legado corrigido e acrescenta dois ramos de prazo dentro de um novo caso. |
-| R2.18–21 último resultado por arquivo | adminBi 21/21, settings 11/11, generalBi 19/19: **51/51** | Conjunto sem sobreposição por arquivo; não é campanha única reexecutada nem 51 adicionados a 66. |
+| R2.18–21 último resultado por arquivo | adminBi 21/21, settings 11/11, generalBi 19/19: **51/51** | Consolidação dos últimos resultados por arquivo. Os processos têm exit codes próprios. Não se atribui exit code único ao conjunto nem se adicionam esses casos aos 66 anteriores. |
 | R2.13 backend | Unitário 4/4, exit 0 | Execução manual informada pelo responsável. |
 | R2.13 PostgreSQL | 13/13, exit 0, preservação confirmada | `%TEMP%\arenago-ref03-r213-af24624798ef44a281eee9b7e8b19982`; duas ordens de lock entre entrada/remoção e preservação do catálogo no escopo da suíte. |
 
@@ -56,7 +56,7 @@ REF02 Android: experimento R4-A.1 demonstrou remontagem, sem reproduzir loop. In
 
 AUD-01/AUD-05 apresentou intermitência na base e no checkout; experimentos de harness/teste não provaram causalidade Admin. A etapa STAFF-R1/V1 posterior identificou sequência de sincronização no teste e preparou/verificou cenários determinísticos sem afrouxar ocultação de dados pessoais. Os resultados e limites da campanha posterior estão no [REF03](../refinamentos/REFINAMENTO_03_IMPLEMENTACAO.md); a história anterior não deve ser apagada nem generalizada para todas as autorizações.
 
-T07 física: detector de credenciais produziu falso positivo e o estado formal BLOCKED original permanece histórico; a aprovação técnica reconciliada exige as evidências adicionais, não ignorar o bloqueio. Quatro suítes físicas históricas foram listadas para manutenção (admin-configuration, admin-experience-templates, experiences-http, experiences). Aprovações unitárias homônimas não as substituem. Fixtures temporárias podem não reproduzir todos os triggers/FKs públicos; fingerprints medem checkpoints, não todo intervalo. A R1 subsequente possui seu próprio histórico parcial de configuração.
+T07 física: detector de credenciais produziu falso positivo e o estado formal BLOCKED original permanece histórico; a aprovação técnica reconciliada exige as evidências adicionais, não ignorar o bloqueio. Quatro suítes físicas históricas foram listadas para manutenção (admin-configuration, admin-experience-templates, experiences-http, experiences). Aprovações unitárias homônimas não as substituem. Fixtures temporárias podem não reproduzir todos os triggers/FKs públicos; fingerprints medem checkpoints, não todo intervalo. A R1 subsequente registra a campanha de configuração anterior 187/188 e a reexecução integral aprovada 188/188 com preservação. Essa aprovação resolve a pendência daquela lane. Os demais limites das suítes e fixtures da T07 conservam seus escopos históricos.
 
 Os erros uv_os_get_passwd/uv_os_homedir ENOMEM no tsx ocorreram antes dos casos em execuções Codex. Isso é bloqueio ambiental, não teste aprovado/reprovado funcionalmente. Comando manual fora do ambiente resolveu campanhas específicas; não presumir que futuras inicializações terão a mesma causa nem repetir automaticamente.
 
@@ -71,3 +71,9 @@ Uma reexecução integral de arquivo substitui seu resultado anterior no consoli
 ## Estado remoto e produção
 
 O responsável confirmou homologação e publicação frontend final 18bb819 e backend e6fea46 no Render. A inspeção local sustenta os commits e que o último não altera backend. Estado live do deploy e migrations remotas são relatos do responsável; não foram consultados nesta task. Falta nova comprovação independente de teste remoto autenticado após publicação. Não há declaração de produção, LGPD integral ou ausência de vulnerabilidades. Auditorias de dependências antigas não constituem auditoria renovada.
+
+### Publicação informada e procedência preservada
+
+O responsável informou serviço ArenaGO-Develop no Render, backend e6fea4662b5f9edc43b300ee83b16fb090c45e61, deploy dep-dcdgvufb9u1s73beaa4g live em 10/12/2026 às 17:48:52, horário de Brasília, e Neon de desenvolvimento com migrations 0001–0014. A origem pública informada é https://arenago-develop.onrender.com, com prefixo /api/v1. O commit 18bb819 de fechamento alterou frontend/testes frontend/documentação. Os ajustes finais R2.18–21 não exigem nova migration nem deploy backend. A homologação visual final R2 foi aprovada pelo responsável em 10/12/2026. A conferência documental destes registros conserva a origem informada e não acrescenta consulta remota autenticada.
+
+As contagens de artefatos são históricas e dependem da versão. A consolidação documental preservou 597/597 arquivos locais de backend/dist. As contagens 577/591/594 pertencem às campanhas anteriores. A arquitetura de runtime e os comandos ficam nas respectivas referências técnicas.

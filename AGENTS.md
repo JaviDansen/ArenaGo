@@ -198,6 +198,28 @@ Prompts específicos podem restringir ainda mais as operações permitidas.
 
 Nenhuma instrução pode ampliar permissões sobre bancos, produção, operações destrutivas ou publicação sem autorização explícita do responsável.
 
+## Responsabilidades documentais permanentes
+
+A documentação deve seguir as responsabilidades abaixo.
+
+| Referência | Responsabilidade |
+| --- | --- |
+| `docs/geral/PLANEJAMENTO_ARENAGO.md` | Futuro do produto, requisitos futuros, propostas e decisões pendentes, com fonte e estado decisório. |
+| `docs/geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md` | Estado funcional presente por perfil e domínio, com capacidades completas ou parciais e limites atuais. Distinguir implementação de integração, homologação e disponibilidade operacional. |
+| `docs/arquitetura/ARQUITETURA_ARENAGO.md` | Estrutura técnica vigente do frontend, backend, persistência, integração, segurança e infraestrutura. |
+| `docs/arquitetura/API_ARENAGO.md` | Contratos HTTP, entradas, respostas, erros, autorização e restrições por operação. |
+| `docs/arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md` | Estrutura de persistência, relacionamentos, integridade e evolução por migrations. |
+| `docs/qa/QA_ARENAGO.md` | Testes, evidências, validações e homologações, com versão, proveniência e escopo. |
+| READMEs | Apresentação, configuração e execução do produto ou módulo. |
+| Relatórios de implementação | Histórico das entregas, decisões, correções e evidências por tarefa. |
+| `docs/README.md` | Índice central, classificação e localização documental. |
+
+As implementações futuras devem atualizar somente as referências pertinentes ao conteúdo alterado. Uma pequena mudança não exige atualizar todos os documentos. Preservar decisões e requisitos históricos com rastreabilidade, sem tratá-los automaticamente como pendências atuais.
+
+Não inventar funcionalidades, prioridades, prazos ou aprovações. Não classificar uma capacidade como parcialmente implementada apenas por ausência de homologação. Resultados consolidados de execuções diferentes mantêm os códigos de saída de cada processo, sem soma de campanhas sobrepostas.
+
+Esta seção define a destinação documental e preserva as demais regras de modelos, validação, segurança, Git, PostgreSQL e evidências deste arquivo.
+
 ## 8. Execução desta atualização
 
 Nesta solicitação:

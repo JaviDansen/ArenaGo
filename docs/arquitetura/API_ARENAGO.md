@@ -6,7 +6,7 @@ Referência: 10/12/2026, commit `18bb819`. Inventário estático de **97 rotas**
 
 Requisições protegidas usam Bearer e sessão vigente. RequireSessionAuth/SessionAuthGuard abaixo são a camada HTTP; papéis, fator e concessão são revalidados pelos serviços. Ausência de decorador de papel não torna uma operação administrativa pública. Mutação idempotente exige Idempotency-Key quando o controller a valida; refresh tem protocolo próprio, não esse replay. Cabeçalhos no-store são listados quando declarados. Respostas de erro seguem Problem Details; detalhes de códigos estão nos mapeadores de problema e services. Schemas estritos e limites são os definidos no código linkado.
 
-Cada rota indica handler, argumentos do controller (inclusive Body/Query/Param), decoradores e validação local. Quando handler delega a helper comum, consultar a fonte do controller e os DTOs abaixo. Não substituir unknown de entrada por ausência de validação: parse/validate ocorre no corpo do método/helper. [Arquitetura](ARQUITETURA_BACKEND_ARENAGO.md) resume formatos de requisição/resposta e invariantes.
+Cada rota indica handler, argumentos do controller (inclusive Body/Query/Param), decoradores e validação local. Quando handler delega a helper comum, consultar a fonte do controller e os DTOs abaixo. Não substituir unknown de entrada por ausência de validação: parse/validate ocorre no corpo do método/helper. [Arquitetura](ARQUITETURA_ARENAGO.md) resume formatos de requisição/resposta e invariantes.
 
 ## AdminRoleManagementController
 
@@ -372,6 +372,9 @@ Handler: [backend/src/events/admin-configuration.controller.ts](../../backend/sr
 - Decoradores: `@Controller('admin/events')`; `@RequireSessionAuth()`; `@Patch(':eventId')`; `@HttpCode(200)`.
 - Validação/delegação: Consulte o handler e os serviços delegados na fonte; validação pode ocorrer no helper comum.
 
+- Corpo estrito de `updateEventBody` com `name?`, `iconKey?`, `location?` e `reason?`. Ao menos um dos três campos de informação é obrigatório. Nome até 180 caracteres, localização até 240 com normalização e branco convertido em null. Ícone e localização aceitam null.
+- Grava os campos modificados em um PATCH transacional e idempotente. Não recebe `expectedUpdatedAt`. Participação registrada bloqueia todos os três campos com 409 `EVENT_CONFIGURATION_LOCKED`. Prazo encerrado usa 409 `EVENT_OPERATION_ENDED`. Preserva os dados oficiais e exige reconciliação de resultado incerto antes de repetir.
+
 ### POST /api/v1/admin/events/:eventId/experiences
 
 Handler: [backend/src/events/admin-configuration.controller.ts](../../backend/src/events/admin-configuration.controller.ts#L88) — `createExperience`.
@@ -424,6 +427,9 @@ Handler: [backend/src/events/admin-experience-templates.controller.ts](../../bac
 - Decoradores: `@Controller("admin/experience-templates")`; `@RequireSessionAuth()`; `@Get()`; `@Header("Cache-Control", "no-store")`.
 - Validação/delegação: `templateQuery.safeParse(query)`
 
+- Query estrita `templateQuery` com `status=active|archived` (padrão active), `search?`, `limit?` e `cursor?`. Pesquisa com trim, até 160 pontos de código e sem controles ou surrogate isolado. Limite padrão 20, máximo 50.
+- Resposta com `items`, `nextCursor` e `counts: { active, archived }`. Não recebe categoria. Query inválida retorna 400 `VALIDATION_ERROR`. Exige autorização administrativa de leitura.
+
 ### GET /api/v1/admin/experience-templates/:id
 
 Handler: [backend/src/events/admin-experience-templates.controller.ts](../../backend/src/events/admin-experience-templates.controller.ts#L32) — `detail`.
@@ -431,6 +437,8 @@ Handler: [backend/src/events/admin-experience-templates.controller.ts](../../bac
 - Parâmetros: `@CurrentUserId() userId: string`; `@CurrentUser("sessionId") sessionId: string`; `@Param() params: unknown`.
 - Decoradores: `@Controller("admin/experience-templates")`; `@RequireSessionAuth()`; `@Get(":id")`; `@Header("Cache-Control", "no-store")`.
 - Validação/delegação: `validateOperationParams(templateParams, params)`
+
+- `id` UUID. Resposta `{ template }` com os campos de `templateView`, inclusive `defaultStations` e `linkedEventCount`. Sessão e autorização Admin são revalidadas na leitura. Recurso ausente retorna 404 `RESOURCE_NOT_FOUND`.
 
 ### POST /api/v1/admin/experience-templates
 
@@ -440,6 +448,10 @@ Handler: [backend/src/events/admin-experience-templates.controller.ts](../../bac
 - Decoradores: `@Controller("admin/experience-templates")`; `@RequireSessionAuth()`; `@Post()`; `@HttpCode(201)`.
 - Validação/delegação: `validateOperationBody(createTemplateBody, body, request) })`
 
+- Corpo estrito de `createTemplateBody` com `name` e `iconKey` obrigatórios, `description` e `defaultStations` opcionais. Nome segue `configurationName(160)`. Descrição tem até 200 pontos de código, sem NUL ou surrogate isolado. Estações padrão têm labels normalizados de até 120 caracteres, distintos, até 100 itens.
+- Resposta HTTP 201 com `{ template }` validado por `templateResponse`. Inclui identificador, campos do modelo, `createdAt`, `updatedAt`, `archivedAt`, `linkedEventCount` e `defaultStations`.
+- Exige sessão Admin autorizada e um `Idempotency-Key` válido. Nome já usado retorna 409 `EXPERIENCE_TEMPLATE_NAME_ALREADY_USED`. Conflito de chave ou operação em curso retorna 409. Erros de entrada usam 400 `VALIDATION_ERROR`. Falhas de sessão/fator ou permissão usam os mapeamentos 401/403 de configuração.
+
 ### PATCH /api/v1/admin/experience-templates/:id
 
 Handler: [backend/src/events/admin-experience-templates.controller.ts](../../backend/src/events/admin-experience-templates.controller.ts#L46) — `edit`.
@@ -447,6 +459,10 @@ Handler: [backend/src/events/admin-experience-templates.controller.ts](../../bac
 - Parâmetros: `@CurrentUserId() userId: string`; `@CurrentUser("sessionId") sessionId: string`; `@Param() params: unknown`; `@Body() body: unknown`; `@Req() request: AuthenticatedRequest`.
 - Decoradores: `@Controller("admin/experience-templates")`; `@RequireSessionAuth()`; `@Patch(":id")`; `@HttpCode(200)`.
 - Validação/delegação: `validateOperationParams(templateParams, params)`; `validateOperationBody(editTemplateBody, body, request) })`
+
+- Parâmetro `id` UUID. Corpo estrito de `editTemplateBody` aceita apenas `name?`, `description?`, `iconKey?` e `defaultStations?`, com ao menos um informado. `description` aceita null para remoção. Aplicam-se os limites da criação.
+- Resposta HTTP 200 com `{ template }`. Exige sessão Admin e `Idempotency-Key`. O lock do modelo, revalidação de autorização, auditoria e resultado idempotente pertencem à transação.
+- `updatedAt` é informação de leitura. O corpo não recebe categoria nem `expectedUpdatedAt`, e não realiza comparação otimista de versão. Modelo inexistente retorna 404 `RESOURCE_NOT_FOUND`. Nome usado retorna 409 `EXPERIENCE_TEMPLATE_NAME_ALREADY_USED`. Entrada inválida, autorização e conflitos de idempotência seguem o mapeamento da criação.
 
 ### POST /api/v1/admin/experience-templates/:id/archive
 
@@ -456,6 +472,9 @@ Handler: [backend/src/events/admin-experience-templates.controller.ts](../../bac
 - Decoradores: `@Controller("admin/experience-templates")`; `@RequireSessionAuth()`; `@Post(":id/archive")`; `@HttpCode(200)`.
 - Validação/delegação: Consulte o handler e os serviços delegados na fonte; validação pode ocorrer no helper comum.
 
+- `id` UUID, corpo estrito `{ reason }` com justificativa obrigatória segundo `configurationUnicodeReason` e um `Idempotency-Key`. Resposta HTTP 200 com `{ template }`.
+- Arquivamento altera o modelo e preserva experiências e estações existentes. A transição não recebe versão esperada nem categoria. Ausência do recurso, autorização, corpo inválido e conflito de idempotência seguem o mapeador de configuração.
+
 ### POST /api/v1/admin/experience-templates/:id/reactivate
 
 Handler: [backend/src/events/admin-experience-templates.controller.ts](../../backend/src/events/admin-experience-templates.controller.ts#L61) — `reactivate`.
@@ -463,6 +482,9 @@ Handler: [backend/src/events/admin-experience-templates.controller.ts](../../bac
 - Parâmetros: `@CurrentUserId() userId: string`; `@CurrentUser("sessionId") sessionId: string`; `@Param() params: unknown`; `@Body() body: unknown`; `@Req() request: AuthenticatedRequest`.
 - Decoradores: `@Controller("admin/experience-templates")`; `@RequireSessionAuth()`; `@Post(":id/reactivate")`; `@HttpCode(200)`.
 - Validação/delegação: Consulte o handler e os serviços delegados na fonte; validação pode ocorrer no helper comum.
+
+- `id` UUID, corpo estrito `{ reason }` com justificativa obrigatória segundo `configurationUnicodeReason` e um `Idempotency-Key`. Resposta HTTP 200 com `{ template }`.
+- Reativação usa transação e idempotência, sem campo de versão esperada. Ausência do recurso, autorização, corpo inválido e conflitos seguem o mapeador de configuração.
 
 ## AdminExternalQueueController
 
@@ -515,6 +537,10 @@ Handler: [backend/src/events/admin-schedule.controller.ts](../../backend/src/eve
 - Parâmetros: `@CurrentUserId() userId: string`; `@CurrentUser("sessionId") sessionId: string`; `@Param() params: unknown`; `@Body() body: unknown`; `@Req() request: AuthenticatedRequest`.
 - Decoradores: `@Controller("admin/events/:eventId/schedule")`; `@RequireSessionAuth()`; `@Patch()`; `@HttpCode(HttpStatus.OK)`.
 - Validação/delegação: `validateOperationParams(adminScheduleParams, params)`; `validateOperationBody(adminScheduleBody, body, request)`; `validateOperationIdempotencyKey(request)`
+
+- Corpo estrito de `adminScheduleBody` com `officialEndsAt`, `operationalDeadlineAt` e `reason`, mais `startsAt?` e `expectedUpdatedAt?`.
+- `expectedUpdatedAt` exige UTC com seis casas decimais e é obrigatório ao alterar início ou enviar programação com precisão estendida, conforme refinement. O ramo sem esses campos preserva a compatibilidade prevista no DTO. A margem operacional deve ficar entre zero e 60 minutos.
+- O serviço compara a versão quando fornecida e revalida os cortes temporais. As condições de horário e participação permanecem próprias desse comando. Informações gerais e catálogo têm contratos distintos.
 
 ## ExperienceQueueControlController
 
@@ -732,6 +758,9 @@ Handler: [backend/src/participations/participant-admission.controller.ts](../../
 - Decoradores: `@Controller()`; `@RequireSessionAuth()`; `@Post("events/lookup")`; `@HttpCode(HttpStatus.OK)`.
 - Validação/delegação: `validateOperationBody(lookupBody, body, request)`
 
+- Corpo estrito `{ accessCode }` e sessão autenticada. Código é normalizado pela função canônica de ingresso. Resposta HTTP 200 com `event` (id, nome, fuso, horários e fila externa) e `eligibility: { eligible, blockingReasons }`.
+- Código inválido retorna 400 `VALIDATION_ERROR`, evento ausente retorna 404 `EVENT_NOT_FOUND`. Uma consulta bem-sucedida não garante a elegibilidade de uma criação futura, que é revalidada pelo POST de participação.
+
 ### POST /api/v1/participations
 
 Handler: [backend/src/participations/participant-admission.controller.ts](../../backend/src/participations/participant-admission.controller.ts#L101) — `join`.
@@ -739,6 +768,10 @@ Handler: [backend/src/participations/participant-admission.controller.ts](../../
 - Parâmetros: `@CurrentUserId() userId: string`; `@Body() body: unknown`; `@Req() request: AuthenticatedRequest`.
 - Decoradores: `@Controller()`; `@RequireSessionAuth()`; `@Post("participations")`; `@HttpCode(HttpStatus.CREATED)`.
 - Validação/delegação: `validateOperationBody(joinBody, body, request)`; `validateOperationIdempotencyKey(request)`
+
+- Corpo JSON estrito `{ eventId }` com UUID, sessão autenticada e um `Idempotency-Key`. O servidor reavalia elegibilidade e cria ou reconcilia a participação. Resposta HTTP 201 com `{ participationId }`, inclusive no replay concluído válido.
+- Bloqueios priorizados pelo controller são 404 `EVENT_NOT_FOUND`, 401 `USER_NOT_FOUND`, 403 `USER_INACTIVE`, **422 `PROFILE_INCOMPLETE`** e 409 para participação corrente, evento ainda não iniciado, inscrições encerradas ou evento sem prontidão. A guarda de sessão pode recusar antes desses ramos.
+- Conflitos de idempotência usam 409 `IDEMPOTENCY_KEY_REUSED` ou `IDEMPOTENCY_IN_PROGRESS`. Intenção definitivamente abandonada usa 409 `ADMISSION_INTENT_ABANDONED`. Corpo, UUID ou chave inválidos usam 400 `VALIDATION_ERROR`. Resposta perdida exige consulta da intenção antes do reenvio.
 
 ### POST /api/v1/participations/admission-intents/lookup
 
@@ -820,13 +853,22 @@ Handler: [backend/src/participations/staff-entry.controller.ts](../../backend/sr
 - Decoradores: `@Controller("staff/events/:eventId/entry-control")`; `@UseGuards(StaffEntryNoStoreGuard, SessionAuthGuard)`; `@Post('call-next')`; `@HttpCode(200)`.
 - Validação/delegação: `validateOperationParams(eventParams, params)`; `validateOperationBody(emptyOperationBody, body, request, true)`; `validateOperationIdempotencyKey(request), expiresAt: this.policy.expiresAt() })`
 
+- `eventId` UUID, corpo vazio `{}` ou ausente, sessão Staff do evento e `Idempotency-Key`. Chama o primeiro elegível em FIFO e responde HTTP 200 no formato `entryCallResult`, também usado pela resolução abaixo.
+- Retorna 409 `ENTRY_CALL_PENDING` se já existe chamada, `ENTRY_QUEUE_EMPTY` se não há aguardando ou `EVENT_ENTRY_UNAVAILABLE` se ingresso não está permitido. Conflitos de chave usam `IDEMPOTENCY_REQUEST_CONFLICT` e `IDEMPOTENCY_IN_PROGRESS`.
+
 ### POST /api/v1/staff/events/:eventId/entry-control/calls/:callId/:action
 
 Handler: [backend/src/participations/staff-entry.controller.ts](../../backend/src/participations/staff-entry.controller.ts#L55) — `resolve`.
 
 - Parâmetros: `@CurrentUser() principal: AuthenticatedPrincipal`; `@Param() params: unknown`; `@Body() body: unknown`; `@Req() request: AuthenticatedRequest`.
 - Decoradores: `@Controller("staff/events/:eventId/entry-control")`; `@UseGuards(StaffEntryNoStoreGuard, SessionAuthGuard)`; `@Post('calls/:callId/:action')`; `@HttpCode(200)`.
-- Validação/delegação: `validateOperationParams(eventParams.extend({ callId: operationUuid,`; `validateOperationBody(emptyOperationBody, body, request, true)`; `validateOperationIdempotencyKey(request), expiresAt: this.policy.expiresAt() })`
+- Validação/delegação valida eventId e callId como UUIDs e action com z.enum([confirm, absent, remove]). `validateOperationBody(emptyOperationBody, body, request, true)`; `validateOperationIdempotencyKey(request), expiresAt: this.policy.expiresAt() })`
+
+- `eventId` e `callId` UUIDs. **`action` aceita exclusivamente `confirm`, `absent` ou `remove`**. Corpo vazio `{}` ou ausente, com `Content-Type: application/json` quando houver corpo e um `Idempotency-Key` único, não vazio, sem controles e de até 128 caracteres.
+- HTTP 200 com `{ eventId, call, participation, requeued }`, validado por `entryCallResult`. `call` inclui id, participationId, status, calledAt e resolvedAt. `participation` inclui id, status, arenaEnteredAt, finishReason e externalQueueOrder. Ordens são strings ou null.
+- `confirm` registra entrada e ativa a participação sob os critérios atuais. `absent` reinsere somente antes do corte permitido, informando `requeued`. Após o corte, finaliza com o motivo próprio. `remove` cancela a espera com `staff_external_wait_removed`. Nenhuma dessas ações altera catálogo ou uma estação.
+- Validação usa 400 `VALIDATION_ERROR`. Sessão inválida usa 401. Acesso ao evento recusado ou chamada ausente usa 404 `RESOURCE_NOT_FOUND`. Chamada já resolvida usa 409 `ENTRY_CALL_NOT_PENDING`. Entrada indisponível usa 409 `EVENT_ENTRY_UNAVAILABLE`. Conflitos de chave usam 409 `IDEMPOTENCY_REQUEST_CONFLICT` ou `IDEMPOTENCY_IN_PROGRESS`.
+- A transação revalida autorização após locks e reserva idempotência por ação e chamada. Replay válido usa a mesma chave e corpo. Consultar o estado antes de repetir uma resposta incerta. Fontes em [StaffEntryCallService](../../backend/src/participations/staff-entry-call.service.ts) e [validação HTTP](../../backend/src/common/http/operation-validation.ts).
 
 ### PATCH /api/v1/staff/events/:eventId/entry-control
 
@@ -934,6 +976,6 @@ Os arquivos abaixo contêm os schemas vigentes (Zod), tipos e parsers. Os nomes 
 
 As respostas administrativas são validadas por configurationEventViewSchema, configurationExperienceViewSchema e configurationStationViewSchema, eventBiSchema e schemas de Histórico/BI Geral. O frontend faz parsing nos serviços correspondentes; campos opcionais recém-adicionados preservam respostas antigas quando o parser explicitamente o aceita. Não generalizar tolerância para corpos de escrita estritos.
 
-O endpoint PATCH /admin/events/:eventId aceita nome/ícone/localização em um comando e não aceita expectedUpdatedAt. PATCH de schedule e comandos de catálogo têm validação própria de versão. POST remove de estação não remove modelo nem experiências de outros eventos. GET de experiências Participante é diferente da projeção administrativa e não é o antigo GET /events/:eventId proposto.
+O endpoint PATCH /admin/events/:eventId aceita nome/ícone/localização em um comando e não aceita expectedUpdatedAt. PATCH de schedule valida expectedUpdatedAt nas condições de seu DTO. Comandos de catálogo não recebem versão esperada e utilizam lock/transação e idempotência. POST remove de estação não remove modelo nem experiências de outros eventos. GET de experiências Participante é diferente da projeção administrativa e não é o antigo GET /events/:eventId proposto.
 
-Falhas de entrada 400, sessão 401, concessão 403, recurso 404, conflito/elegibilidade 409, limitação 429 e indisponibilidade 503 são determinadas por domínio, sem enumerar dados protegidos indevidamente. O status isolado não prova resultado de uma operação cuja resposta se perdeu. Consulte [filtro](../../backend/src/common/errors/problem-details.filter.ts), [validação de operação](../../backend/src/common/http/operation-validation.ts) e mapeadores *.problem.ts. Não há promessa de que toda rota publique OpenAPI nem exemplo de erro único que substitua os mapeadores.
+Falhas de entrada 400, sessão 401, concessão 403, recurso 404, conflito/elegibilidade 409, perfil incompleto 422, limitação 429 e indisponibilidade 503 são determinadas por domínio, sem enumerar dados protegidos indevidamente. O status isolado não prova resultado de uma operação cuja resposta se perdeu. Consulte [filtro](../../backend/src/common/errors/problem-details.filter.ts), [validação de operação](../../backend/src/common/http/operation-validation.ts) e mapeadores *.problem.ts. Não há promessa de que toda rota publique OpenAPI nem exemplo de erro único que substitua os mapeadores.
