@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,6 +16,8 @@ import RealEvaluationScreen from './screens/participation/RealEvaluationScreen';
 import EventConfirmationScreen from './screens/event-entry/EventConfirmationScreen';
 import EventEntryScreen from './screens/event-entry/EventEntryScreen';
 import ForgotPasswordScreen from './screens/auth/ForgotPasswordScreen';
+import EmailVerificationScreen from './screens/auth/EmailVerificationScreen';
+import RealEvaluationEditScreen from './screens/participation/RealEvaluationEditScreen';
 import LoginScreen from './screens/auth/LoginScreen';
 import ParticipationDetailsScreen from './screens/participation/ParticipationRealDetailsScreen';
 import ProfileQuestionnaireScreen from './screens/profile/ProfileQuestionnaireScreen';
@@ -44,6 +46,14 @@ export function AppNavigation() {
     : initialRouteName === 'StaffPending' ? 'staff'
       : initialRouteName === 'IdentityRecovery' ? 'recovery'
       : isAuthenticated ? 'participant' : 'public';
+  const navigationRef = useRef(null);
+  const pendingPush = useRef(null);
+  const openPushCall = signal => {
+    if (roleArea !== 'participant' || !signal.isCurrent()) return;
+    if (!navigationRef.current?.isReady()) { pendingPush.current = signal; return; }
+    pendingPush.current = null;
+    navigationRef.current.navigate('MainTabs', { screen: 'Início' });
+  };
   const sessionKey = isAuthenticated
     ? `${roleArea}:${auth?.user?.id || ''}:${auth?.user?.sessionId || ''}:${auth?.getSessionEpoch?.() ?? ''}`
     : 'public';
@@ -55,9 +65,12 @@ export function AppNavigation() {
     { name: 'Cadastro', component: RegisterScreen },
     { name: 'ForgotPassword', component: ForgotPasswordScreen },
     { name: 'EsqueciSenha', component: ForgotPasswordScreen },
+    { name: 'EmailVerification', component: EmailVerificationScreen },
   ];
 
   const appScreens = [
+    { name: 'EmailVerification', component: EmailVerificationScreen },
+    { name: 'RealEvaluationEdit', component: RealEvaluationEditScreen },
     { name: 'ProfileQuestionnaire', component: ProfileQuestionnaireScreen },
     { name: 'Questionario', component: ProfileQuestionnaireScreen },
     { name: 'MainTabs', component: MainTabs },
@@ -76,7 +89,7 @@ export function AppNavigation() {
       component: ParticipationDetailsScreen,
       options: {
         ...participantHeaderOptions,
-        headerShown: true,
+        headerShown: false,
         title: 'Detalhes da participação',
       },
     },
@@ -85,7 +98,7 @@ export function AppNavigation() {
       component: EvaluationScreen,
       options: {
         ...participantHeaderOptions,
-        headerShown: true,
+        headerShown: false,
         headerBackVisible: false,
         title: 'Avaliação',
       },
@@ -97,7 +110,7 @@ export function AppNavigation() {
       component: RealEvaluationScreen,
       options: {
         ...participantHeaderOptions,
-        headerShown: true,
+        headerShown: false,
         title: 'Avaliar evento',
       },
     },
@@ -138,8 +151,10 @@ export function AppNavigation() {
       : availableScreens;
 
   return (
-    <ParticipationProvider key={sessionKey}>
-      <NavigationContainer key={sessionKey}>
+    <ParticipationProvider key={sessionKey} onOpenPushCall={openPushCall}>
+      <NavigationContainer key={sessionKey} ref={navigationRef} onReady={() => {
+        if (pendingPush.current) openPushCall(pendingPush.current);
+      }}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {orderedScreens.map(({ name, component, getComponent, options }) => (
             <Stack.Screen

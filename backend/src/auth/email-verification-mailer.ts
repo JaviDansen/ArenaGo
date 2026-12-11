@@ -78,19 +78,41 @@ export class ResendEmailVerificationMailer implements EmailDelivery {
 
   isAvailable(): boolean { return this.config !== null; }
 
-  async sendVerification(email: string, token: string): Promise<void> {
+  private async deliver(email: string, token: string, message: Omit<ResendRequest, "from" | "to">): Promise<void> {
     if (!this.config) throw new Error("Entrega de e-mail indisponível.");
     if (this.config.from.toLowerCase() === "onboarding@resend.dev" && email.toLowerCase() !== this.config.testRecipient) {
       throw new Error("Destinatário fora do modo de teste Resend.");
     }
+    const idempotencyKey = createHash("sha256").update(token, "utf8").digest("hex");
+    await this.transport(this.config.apiKey, { ...message, from: this.config.from, to: [email] }, idempotencyKey);
+  }
+
+  async sendVerification(email: string, token: string): Promise<void> {
+    if (!this.config) throw new Error("Entrega de e-mail indisponível.");
     const link = buildConfirmationLink(this.config.confirmationUrl, token);
     const htmlLink = escapeHtml(link);
-    const payload: ResendRequest = {
-      from: this.config.from, to: [email], subject: "Confirme seu e-mail no ArenaGo",
-      text: `Para confirmar seu e-mail, acesse: ${link}\n\nO link vence em 24 horas. Se você não solicitou esta mensagem, ignore-a.`,
-      html: `<p>Para confirmar seu e-mail no ArenaGo, use o link abaixo:</p><p><a href="${htmlLink}">Confirmar e-mail</a></p><p>O link vence em 24 horas. Se você não solicitou esta mensagem, ignore-a.</p>`,
-    };
-    const idempotencyKey = createHash("sha256").update(token, "utf8").digest("hex");
-    await this.transport(this.config.apiKey, payload, idempotencyKey);
+    await this.deliver(email, token, {
+      subject: "Confirme seu e-mail no ArenaGo",
+      text: `Para confirmar seu e-mail, acesse: ${link}\n\nNo aplicativo, abra Meu perfil > Confirmar e-mail e cole o link ou este código: ${token}\n\nO link vence em 24 horas. Se você não solicitou esta mensagem, ignore-a.`,
+      html: `<p>Para confirmar seu e-mail no ArenaGo, use o link abaixo:</p><p><a href="${htmlLink}">Confirmar e-mail</a></p><p>No aplicativo, abra Meu perfil &gt; Confirmar e-mail e cole o link ou este código: <code>${escapeHtml(token)}</code></p><p>O link vence em 24 horas. Se você não solicitou esta mensagem, ignore-a.</p>`,
+    });
+  }
+
+  async sendTotpInvitation(email: string, token: string): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("Formato de convite inválido.");
+    await this.deliver(email, token, {
+      subject: "Configure o segundo fator do ArenaGo",
+      text: `Entre no ArenaGo com sua senha e informe esta autorização na tela de configuração do TOTP: ${token}\n\nValidade de 30 minutos. Se não esperava este convite, ignore a mensagem.`,
+      html: `<p>Entre no ArenaGo com sua senha e informe esta autorização na tela de configuração do TOTP:</p><p><code>${token}</code></p><p>Validade de 30 minutos. Se não esperava este convite, ignore a mensagem.</p>`,
+    });
+  }
+
+  async sendPasswordReset(email: string, token: string): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("Formato de recuperação inválido.");
+    await this.deliver(email, token, {
+      subject: "Recupere sua senha no ArenaGo",
+      text: `No aplicativo ArenaGo, abra Esqueci minha senha e depois Já tenho um código. Informe este código: ${token}\n\nValidade de 30 minutos e uso único. Se não solicitou, ignore esta mensagem.`,
+      html: `<p>No aplicativo ArenaGo, abra <strong>Esqueci minha senha</strong> e depois <strong>Já tenho um código</strong>.</p><p>Informe este código: <code>${token}</code></p><p>Validade de 30 minutos e uso único. Se não solicitou, ignore esta mensagem.</p>`,
+    });
   }
 }

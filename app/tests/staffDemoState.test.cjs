@@ -219,12 +219,47 @@ const demoStaffScreens = [
   'components/StaffDemoTools.js', 'components/StaffHeader.js', 'components/StaffMissingSession.js',
   'components/StaffNotice.js', 'components/StaffScreen.js', 'components/staffTheme.js',
 ];
-const realStaffScreens = ['StaffEventsNavigator.js', 'StaffEntryControlRealScreen.js', 'StaffStationOperationalScreen.js', 'useStaffPolling.js'];
+const realStaffScreens = [
+  'StaffEventsNavigator.js',
+  'StaffEntryControlRealScreen.js',
+  'StaffStationOperationalScreen.js',
+  'components/StaffEntrySections.js',
+  'components/StaffLiveScreen.js',
+  'components/StaffRefreshContext.js',
+  'components/StaffStationSections.js',
+  'components/StaffSyncFeedback.js',
+  'components/staffDisabledButton.js',
+  'useStaffPolling.js',
+];
 
 test('estação operacional real não carrega estado demonstrativo', () => {
   const source = readFileSync(path.join(appDirectory, 'screens', 'staff', 'StaffStationOperationalScreen.js'), 'utf8');
   assert.match(source, /staffOperationsService/);
   assert.doesNotMatch(source, /staffDemoState|staffDemoData|StaffDemoContext|StaffStationScreen/);
+  const sectionsSource = readFileSync(
+    path.join(appDirectory, 'screens', 'staff', 'components', 'StaffStationSections.js'),
+    'utf8',
+  );
+  assert.doesNotMatch(sectionsSource, /staffDemoState|staffDemoData|StaffDemoContext|StaffStationScreen/);
+  const syncFeedbackSource = readFileSync(
+    path.join(appDirectory, 'screens', 'staff', 'components', 'StaffSyncFeedback.js'),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    syncFeedbackSource,
+    /staffDemoState|staffDemoData|StaffDemoContext|StaffStationScreen|StaffEntryControlScreen/,
+  );
+});
+
+test('controle de entrada real não carrega estado demonstrativo', () => {
+  const source = readFileSync(path.join(appDirectory, 'screens', 'staff', 'StaffEntryControlRealScreen.js'), 'utf8');
+  assert.match(source, /staffEntryService/);
+  assert.doesNotMatch(source, /staffDemoState|staffDemoData|StaffDemoContext|StaffEntryControlScreen/);
+  const sectionsSource = readFileSync(
+    path.join(appDirectory, 'screens', 'staff', 'components', 'StaffEntrySections.js'),
+    'utf8',
+  );
+  assert.doesNotMatch(sectionsSource, /staffDemoState|staffDemoData|StaffDemoContext|StaffEntryControlScreen/);
 });
 
 test('arquivos Staff são classificados como demonstração ou fluxo real', () => {

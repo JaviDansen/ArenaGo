@@ -37,6 +37,7 @@ export const sessions = pgTable(
   },
   (table) => [
     uniqueIndex("uq_sessions_one_unrevoked_user").on(table.userId).where(sql`${table.revokedAt} IS NULL`),
+    unique("uq_sessions_id_user").on(table.id, table.userId),
     foreignKey({ name: "fk_sessions_user", columns: [table.userId], foreignColumns: [users.id] }),
   ],
 );
@@ -180,6 +181,9 @@ export const totpActivationTokens = pgTable(
     userId: uuid("user_id").notNull(),
     tokenHash: char("token_hash", { length: 64 }).notNull(),
     issuedBy: uuid("issued_by"),
+    purpose: varchar("purpose", { length: 20 }).notNull().default("bootstrap"),
+    adminGrantId: uuid("admin_grant_id"),
+    challengeJti: uuid("challenge_jti"),
     expiresAt: instant("expires_at").notNull(),
     usedAt: instant("used_at"),
     revokedAt: instant("revoked_at"),
@@ -189,6 +193,14 @@ export const totpActivationTokens = pgTable(
     unique("uq_totp_activation_tokens_hash").on(table.tokenHash),
     foreignKey({ name: "fk_totp_activation_tokens_user", columns: [table.userId], foreignColumns: [users.id] }),
     foreignKey({ name: "fk_totp_activation_tokens_issuer", columns: [table.issuedBy], foreignColumns: [users.id] }).onDelete("set null"),
+    foreignKey({ name: "fk_totp_activation_tokens_admin_grant", columns: [table.adminGrantId], foreignColumns: [userRoles.id] }),
+    foreignKey({ name: "fk_totp_activation_tokens_challenge", columns: [table.challengeJti], foreignColumns: [adminTwoFactorChallenges.jti] }),
+    check("ck_totp_activation_tokens_purpose", sql`
+      (${table.purpose} = 'bootstrap' AND ${table.adminGrantId} IS NULL AND ${table.challengeJti} IS NULL)
+      OR (${table.purpose} = 'admin_enrollment' AND ${table.adminGrantId} IS NOT NULL
+          AND (${table.usedAt} IS NULL OR (${table.challengeJti} IS NOT NULL AND ${table.revokedAt} IS NULL)))`),
+    uniqueIndex("uq_totp_activation_tokens_pending_enrollment").on(table.userId)
+      .where(sql`${table.purpose} = 'admin_enrollment' AND ${table.usedAt} IS NULL AND ${table.revokedAt} IS NULL`),
   ],
 );
 

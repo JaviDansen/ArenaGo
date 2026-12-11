@@ -8,7 +8,7 @@ import AdminMissing from './components/AdminMissing';
 import AdminNotice from './components/AdminNotice';
 import AdminPhaseBadge from './components/AdminPhaseBadge';
 import AdminScreen from './components/AdminScreen';
-import { adminColors } from './components/adminTheme';
+import { adminColors } from './components/AdminAccentTheme';
 import { useAdminDemo } from './AdminDemoContext';
 import {
   describeEvent,

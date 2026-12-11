@@ -30,7 +30,7 @@ const base = `/api/v1/participations/${participationId}`;
 const joinPath = `${base}/queue-entries`, getPath = `${base}/queue`, withdrawPath = `${joinPath}/${queueEntryId}/withdraw`;
 const at = new Date("2026-11-03T12:00:00.000Z");
 const created: JoinExperienceQueueResult = { kind: "created", participationId, experienceId, queueEntryId, status: "waiting", queueOrder: "9007199254741001", enteredAt: at };
-const waiting: ParticipationQueueResult = { kind: "ok", participationId, observedAt: at, currentQueueEntry: {
+const waiting: ParticipationQueueResult = { kind: "ok", participationId, observedAt: at, recentResults: [], currentQueueEntry: {
   id: queueEntryId, experienceId, experienceName: "Experiência", queueOrder: "9007199254741001", status: "waiting", position: 2, serviceSession: null,
 } };
 const withdrawn: WithdrawExperienceQueueResult = { kind: "withdrawn", participationId, queueEntryId, experienceId, status: "closed", closedAt: at, serviceSession: null };
@@ -89,11 +89,13 @@ test("E08.2 HTTP GET mantém snapshot waiting, chamado e vazio sem mutação ou 
   reset(); const policy = app.get(ParticipantQueueIdempotencyPolicy), original = policy.expiresAt;
   policy.expiresAt = () => { throw new Error("GET não pode calcular TTL"); };
   try {
-    const called: ParticipationQueueResult = { kind: "ok", participationId, observedAt: at, currentQueueEntry: {
+    const called: ParticipationQueueResult = { kind: "ok", participationId, observedAt: at, recentResults: [], currentQueueEntry: {
       id: queueEntryId, experienceId, experienceName: "Experiência", queueOrder: "9007199254741001", status: "called", position: null,
       serviceSession: { id: id(6), status: "pending", calledAt: at, station: { id: id(7), label: "Estação" } },
     } };
-    for (const value of [waiting, called, { kind: "ok", participationId, observedAt: at, currentQueueEntry: null }] as const) {
+    const snapshots: ParticipationQueueResult[] = [waiting, called,
+      { kind: "ok", participationId, observedAt: at, recentResults: [], currentQueueEntry: null }];
+    for (const value of snapshots) {
       queueResult = value; const r = await get(); assert.equal(r.status, 200);
       const { kind: _kind, ...expected } = value; void _kind; assert.deepEqual(r.body, JSON.parse(JSON.stringify(expected)));
     }
@@ -106,6 +108,17 @@ test("E08.2 HTTP desistência identifica tentativa e serializa cancelamento sem 
   assert.equal(r.body.queueEntryId, queueEntryId); assert.equal(r.body.serviceSession.status, "canceled"); assert.equal(r.body.closedAt, at.toISOString());
   assert.equal(r.body.serviceSession.resolvedAt, at.toISOString()); assert.equal("kind" in r.body, false);
   assert.equal((mutations[0] as WithdrawExperienceQueueInput).queueEntryId, queueEntryId); assert.equal(mutations[0].userId, userId);
+});
+
+test("REF01 HTTP expõe somente os resultados oficiais e estação sem enviar uma mutação", async () => {
+  reset();
+  queueResult = { kind: "ok", participationId, observedAt: at, currentQueueEntry: null, recentResults: [
+    { queueEntryId, experienceId, experienceName: "VR", kind: "completed", stationLabel: "Estação A", requeuedEntryId: null },
+  ] };
+  const response = await get(); assert.equal(response.status, 200);
+  assert.deepEqual(response.body, JSON.parse(JSON.stringify({ participationId, observedAt: at,
+    currentQueueEntry: null, recentResults: queueResult.recentResults })));
+  assert.deepEqual(reads, [[userId, participationId]]); assert.equal(mutations.length, 0);
 });
 test("E08.2 HTTP replay preserva status original 201/200 e JSON", async () => {
   reset(); const join = await post(joinPath).send({ experienceId }), withdraw = await post(withdrawPath).send({});

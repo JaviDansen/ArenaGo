@@ -17,12 +17,16 @@ const native = { Pressable: 'Pressable', FlatList: 'FlatList', ScrollView: 'Scro
 const nav = calls => ({ navigate: (...args) => calls.push(args) });
 const button = (tree, label) => nodes(tree).find(node => node.type === 'Pressable' && textOf(node) === label);
 
-test('histórico real oferece Avaliar evento somente para avaliação pendente', () => {
+test('histórico agrupa pelo mês da entrada na Arena com fallback para ingresso e preserva avaliação/navegação', () => {
   const calls = [];
+  const later = { ...item, participationId: '33333333-3333-4333-8333-333333333333',
+    joinedAt: '2026-11-30T23:50:00.000000Z', arenaEnteredAt: '2026-12-01T00:10:00.000000Z' };
+  const earlier = { ...item, participationId: '44444444-4444-4444-8444-444444444444',
+    joinedAt: '2026-11-01T10:00:00.000000Z', arenaEnteredAt: null };
   const screen = loadModule('screens/participation/ParticipationsRealScreen.js', name => {
     if (name === 'react') return {
       useContext: () => ({ isAuthenticated: true, user: { id: USER }, httpClient: {}, getSessionEpoch: () => 1 }),
-      useRef: value => ({ current: value }), useState: () => [{ items: [item], nextCursor: null,
+      useRef: value => ({ current: value }), useState: () => [{ items: [later, item, earlier], nextCursor: 'page-2',
         status: 'ready', loadingMore: false, error: null }, () => {}], useCallback: fn => fn,
     };
     if (name === '@react-navigation/native') return { useFocusEffect: () => {} };
@@ -45,19 +49,29 @@ test('histórico real oferece Avaliar evento somente para avaliação pendente',
   }).exports.default;
   const tree = screen({ navigation: nav(calls) });
   const list = nodes(tree).find(node => node.type === 'FlatList');
-  const pendingRow = list.props.renderItem({ item: { ...item, id: ID } });
+  assert.deepEqual(Array.from(list.props.data, row => list.props.keyExtractor(row)), [later.participationId, ID, earlier.participationId]);
+  const [decemberRow, pendingRow, sameMonthRow] = Array.from(list.props.data, (item, index) => list.props.renderItem({ item, index }));
+  assert.match(textOf(decemberRow), /Dezembro de 2026/);
+  assert.doesNotMatch(textOf(decemberRow), /Novembro de 2026/);
+  assert.match(textOf(pendingRow), /Novembro de 2026/);
+  assert.doesNotMatch(textOf(sameMonthRow), /Novembro de 2026/);
+  const decemberCard = nodes(decemberRow).find(node => node.type === 'ParticipationCard');
+  assert.equal(decemberCard.props.participation.arenaEnteredAt, later.arenaEnteredAt);
+  assert.equal(decemberCard.props.participation.joinedAt, later.joinedAt);
+  assert.ok(button(list.props.ListFooterComponent, 'Carregar mais'));
   button(pendingRow, 'Avaliar evento').props.onPress();
   assert.equal(calls[0][0], 'RealEvaluation');
   assert.equal(calls[0][1].participationId, ID);
   assert.equal(calls[0][1].historyItem, item);
   const evaluatedRow = list.props.renderItem({ item: { ...item, id: ID,
-    evaluation: { eligible: true, submitted: true, pending: false } } });
+    evaluation: { eligible: true, submitted: true, pending: false } }, index: 1 });
   assert.equal(button(evaluatedRow, 'Avaliar evento'), undefined);
 });
 
 test('detalhes reais oferecem avaliação pendente e bloqueiam a já enviada', () => {
   const calls = [];
   const screen = loadModule('screens/participation/ParticipationRealDetailsScreen.js', name => {
+    if (name === '../../services/participationActionService') return { defaultParticipationActionStorage: { get: async () => null } };
     if (name === 'react') return {
       useContext: () => ({ isAuthenticated: true, user: { id: USER }, httpClient: {}, getSessionEpoch: () => 1 }),
       useEffect: () => {}, useState: initial => [initial, () => {}],
@@ -80,76 +94,41 @@ test('detalhes reais oferecem avaliação pendente e bloqueiam a já enviada', (
   assert.equal(button(submitted, 'Avaliar evento'), undefined);
 });
 
-test('Arena real exige confirmação e bloqueia duas finalizações simultâneas', async () => {
-  const alerts = [];
-  let finishes = 0, refreshes = 0, stateIndex = 0, releaseFinish;
-  const arena = { experiences: [], currentQueueEntry: null, pendingIntent: null };
-  const screen = loadModule('screens/arena/RealArenaScreen.js', name => {
-    if (name === 'react') return {
-      useEffect: effect => effect(),
-      useRef: value => ({ current: value }), useMemo: factory => factory(), useCallback: fn => fn,
-      useState(initial) {
-        const index = stateIndex++;
-        return [index === 0 ? arena : index === 2 ? false : initial, () => {}];
-      },
-    };
-    if (name === '@react-navigation/native') return { useFocusEffect: callback => callback() };
-    if (name === 'expo-crypto') return { randomUUID: () => '33333333-3333-4333-8333-333333333333' };
-    if (name === 'react-native') return { ...native, Alert: { alert: (...args) => alerts.push(args) } };
-    if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
-    if (name === '../../components/ui') return createParticipantUiStubs();
-    if (name === '../../theme') return createParticipantThemeStub();
-    if (name === '../../components/ScreenContainer') return { __esModule: true, default: 'ScreenContainer' };
-    if (name === '../../context/AuthContext') return { useAuth: () => ({ isAuthenticated: true, user: { id: USER }, httpClient: {}, getSessionEpoch: () => 1 }) };
-    if (name === '../../services/arenaQueueService') return {
-      createArenaQueueCoordinator: () => ({ read: async () => arena }), describeArenaError: () => 'erro',
-    };
-    if (name === '../../services/arenaQueueIntentStorage') return { defaultArenaQueueIntentStorage: {} };
-    if (name === '../../services/participationActionService') return {
-      createParticipationActionCoordinator: () => ({ finish: () => {
-        finishes += 1;
-        return new Promise(resolve => { releaseFinish = resolve; });
-      } }),
-      describeParticipationActionError: () => 'erro',
-    };
-    if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
-    return require(name);
-  }).exports.default;
-  const tree = screen({ participation: { id: ID, eventId: EVENT },
-    refreshParticipation: async () => { refreshes += 1; } });
-  const leave = button(tree, 'Sair da Arena');
-  assert.ok(leave);
-  assert.equal(finishes, 0);
-  leave.props.onPress();
-  assert.equal(alerts.length, 1);
-  assert.equal(finishes, 0);
-  const first = alerts[0][2][1].onPress();
-  const second = alerts[0][2][1].onPress();
-  assert.equal(finishes, 1);
-  releaseFinish();
-  await Promise.all([first, second]);
-  assert.equal(refreshes, 1);
+test('Arena real exige confirmação e bloqueia duas finalizações simultâneas', async t => {
+  let releaseFinish;
+  const h = await realArenaExitHarness(t, async () => null, () => new Promise(resolve => { releaseFinish = resolve; }));
+  try {
+    assert.deepEqual(h.events, []);
+    assert.ok(h.modal());
+    assert.deepEqual(h.modal().findAllByType('Pressable').map(n => n.props.children), ['Continuar na Arena', 'Sair da Arena']);
+    const first = h.confirm(), second = h.repeatConfirm();
+    assert.deepEqual(h.events, ['finish']);
+    releaseFinish();
+    await Promise.all([first, second]);
+    assert.deepEqual(h.events, ['finish', 'lookup', 'refresh']);
+  } finally { await h.dispose(); }
 });
 
-function realArenaExitHarness(lookup, waitForFinish = async () => {}) {
-  const alerts = [], events = [];
+async function realArenaExitHarness(t, lookup, waitForFinish = async () => {}) {
+  const { React, Renderer } = require('./helpers/visualR01Harness.cjs');
+  const events = [];
   const arena = { experiences: [], currentQueueEntry: null, pendingIntent: null };
-  let stateIndex = 0, epoch = 1, blur = () => {};
-  const screen = loadModule('screens/arena/RealArenaScreen.js', name => {
-    if (name === 'react') return {
-      useEffect: effect => effect(),
-      useRef: value => ({ current: value }), useMemo: factory => factory(), useCallback: fn => fn,
-      useState(initial) { const index = stateIndex++; return [index === 0 ? arena : index === 2 ? false : initial, () => {}]; },
-    };
-    if (name === '@react-navigation/native') return { useFocusEffect: callback => { blur = callback(); } };
+  let epoch = 1, blur = () => {}, tree;
+  const auth = { isAuthenticated: true, user: { id: USER }, httpClient: {}, getSessionEpoch: () => epoch };
+  const ui = Object.fromEntries(['AuthBackground', 'Card', 'LineIcon', 'Badge'].map(name => [name,
+    ({ children, ...props }) => React.createElement(name, props, children)]));
+  ui.Button = ({ title, onPress, disabled }) => React.createElement('Pressable', { onPress: disabled ? undefined : onPress, disabled }, title);
+  const loaded = loadModule('screens/arena/RealArenaScreen.js', name => {
+    if (name === 'react') return React;
+    if (name === '@react-navigation/native') return { useFocusEffect: callback => React.useEffect(() => {
+      const cleanup = callback(); blur = cleanup; return cleanup;
+    }, [callback]) };
     if (name === 'expo-crypto') return { randomUUID: () => '33333333-3333-4333-8333-333333333333' };
-    if (name === 'react-native') return { ...native, Alert: { alert: (...args) => alerts.push(args) } };
+    if (name === 'react-native') return { ...native, Modal: 'Modal', Image: 'Image' };
     if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
-    if (name === '../../components/ui') return createParticipantUiStubs();
+    if (name === '../../components/ui') return ui;
     if (name === '../../theme') return createParticipantThemeStub();
-    if (name === '../../context/AuthContext') return { useAuth: () => ({
-      isAuthenticated: true, user: { id: USER }, httpClient: {}, getSessionEpoch: () => epoch,
-    }) };
+    if (name === '../../context/AuthContext') return { useAuth: () => auth };
     if (name === '../../services/arenaQueueService') return {
       createArenaQueueCoordinator: () => ({ read: async () => arena }), describeArenaError: () => 'erro',
     };
@@ -163,35 +142,46 @@ function realArenaExitHarness(lookup, waitForFinish = async () => {}) {
       describeParticipationActionError: () => 'erro',
     };
     if (name === '../../services/participationHistoryService') return {
+      fetchCurrentArenaEventName: async () => 'Arena',
       fetchPendingEvaluationHistoryItem: async (...args) => { events.push('lookup'); return lookup(...args); },
     };
     return require(name);
-  }).exports.default;
-  const tree = screen({ participation: { id: ID, eventId: EVENT },
-    refreshParticipation: async () => { events.push('refresh'); },
-    onOpenEvaluation: value => { events.push(value); } });
-  button(tree, 'Sair da Arena').props.onPress();
-  return { events, confirm: alerts[0][2][1].onPress, blur: () => blur(), changeSession: () => { epoch += 1; } };
+  });
+  loaded.context.setInterval = () => 1;
+  loaded.context.clearInterval = () => {};
+  await Renderer.act(async () => { tree = Renderer.create(React.createElement(loaded.exports.default, {
+    participation: { id: ID, eventId: EVENT }, refreshParticipation: async () => { events.push('refresh'); },
+    onOpenEvaluation: value => { events.push(value); },
+  })); });
+  await Renderer.act(async () => tree.root.findAllByType('Pressable').find(n => n.props.children === 'Sair da Arena').props.onPress());
+  let disposed = false;
+  const dispose = async () => { if (!disposed) { disposed = true; await Renderer.act(async () => tree.unmount()); } };
+  t.after(dispose);
+  const modal = () => tree.root.findByType('Modal');
+  const confirm = modal().findAllByType('Pressable').find(n => n.props.children === 'Sair da Arena').props.onPress;
+  return { events, modal, repeatConfirm: confirm, confirm: () => Renderer.act(async () => confirm()),
+    blur: () => { blur(); }, changeSession: () => { epoch += 1; },
+    dispose };
 }
 
-test('saída real abre uma vez o item pendente e atualiza a participação', async () => {
-  const h = realArenaExitHarness(async () => item);
+test('saída real abre uma vez o item pendente e atualiza a participação', async t => {
+  const h = await realArenaExitHarness(t, async () => item);
   await h.confirm();
   await h.confirm();
   assert.deepEqual(h.events, ['finish', 'lookup', item, 'refresh']);
 });
 
-test('falha ou ausência de avaliação após saída atualiza sem repetir finish', async () => {
-  for (const lookup of [async () => null, async () => { throw new Error('rede'); }]) {
-    const h = realArenaExitHarness(lookup);
+test('falha ou ausência de avaliação após saída atualiza sem repetir finish', async t => {
+  for (const lookup of [async () => null, async t => { throw new Error('rede'); }]) {
+    const h = await realArenaExitHarness(t, lookup);
     await h.confirm();
     await h.confirm();
     assert.deepEqual(h.events, ['finish', 'lookup', 'refresh']);
   }
 });
 
-test('item de histórico de outro evento não abre avaliação', async () => {
-  const h = realArenaExitHarness(async () => ({ ...item, event: { ...item.event, id: USER } }));
+test('item de histórico de outro evento não abre avaliação', async t => {
+  const h = await realArenaExitHarness(t, async () => ({ ...item, event: { ...item.event, id: USER } }));
   await h.confirm();
   assert.deepEqual(h.events, ['finish', 'lookup', 'refresh']);
 });
@@ -226,9 +216,9 @@ test('avaliar mais tarde na rota real retorna à tela anterior', () => {
   assert.equal(backs, 1);
 });
 
-test('perda de foco durante consulta impede navegação e ainda atualiza a sessão original', async () => {
+test('perda de foco durante consulta impede navegação e ainda atualiza a sessão original', async t => {
   let release;
-  const h = realArenaExitHarness(() => new Promise(resolve => { release = resolve; }));
+  const h = await realArenaExitHarness(t, () => new Promise(resolve => { release = resolve; }));
   const result = h.confirm();
   await new Promise(resolve => setImmediate(resolve));
   h.blur();
@@ -237,9 +227,9 @@ test('perda de foco durante consulta impede navegação e ainda atualiza a sess�
   assert.deepEqual(h.events, ['finish', 'lookup', 'refresh']);
 });
 
-test('troca de sessão durante consulta descarta navegação e atualização tardia', async () => {
+test('troca de sessão durante consulta descarta navegação e atualização tardia', async t => {
   let release;
-  const h = realArenaExitHarness(() => new Promise(resolve => { release = resolve; }));
+  const h = await realArenaExitHarness(t, () => new Promise(resolve => { release = resolve; }));
   const result = h.confirm();
   await new Promise(resolve => setImmediate(resolve));
   h.changeSession();
@@ -248,9 +238,9 @@ test('troca de sessão durante consulta descarta navegação e atualização tar
   assert.deepEqual(h.events, ['finish', 'lookup']);
 });
 
-test('saída confirmada após perder foco atualiza participação sem abrir avaliação', async () => {
+test('saída confirmada após perder foco atualiza participação sem abrir avaliação', async t => {
   let releaseFinish;
-  const h = realArenaExitHarness(async () => item, () => new Promise(resolve => { releaseFinish = resolve; }));
+  const h = await realArenaExitHarness(t, async () => item, () => new Promise(resolve => { releaseFinish = resolve; }));
   const result = h.confirm();
   h.blur();
   releaseFinish();
@@ -258,9 +248,9 @@ test('saída confirmada após perder foco atualiza participação sem abrir aval
   assert.deepEqual(h.events, ['finish', 'refresh']);
 });
 
-test('troca de sessão durante finish descarta o resultado tardio', async () => {
+test('troca de sessão durante finish descarta o resultado tardio', async t => {
   let releaseFinish;
-  const h = realArenaExitHarness(async () => item, () => new Promise(resolve => { releaseFinish = resolve; }));
+  const h = await realArenaExitHarness(t, async () => item, () => new Promise(resolve => { releaseFinish = resolve; }));
   const result = h.confirm();
   h.changeSession();
   releaseFinish();

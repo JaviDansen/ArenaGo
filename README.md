@@ -1,49 +1,50 @@
-# ArenaGo
+# ArenaGO
 
-ArenaGo apoia a participação e a operação de eventos presenciais de games: ingresso na Arena, filas de experiências, atendimento em estações e avaliação da participação. Este repositório reúne um aplicativo React Native/Expo e uma API NestJS com persistência PostgreSQL e Drizzle ORM.
+Plataforma de eventos presenciais de entretenimento e jogos: ingresso na Arena, filas externas/internas, estações de atendimento, avaliações e BI administrativo. O repositório contém aplicativo React Native/Expo e API NestJS/PostgreSQL. Participante, Staff e Admin usam integração real; os componentes antigos de demonstração não representam o percurso autenticado atual.
 
-## Arquitetura e estado atual
+Referência documental: **10/12/2026**, branch `develop`, commit `18bb819751aa473aa37bffea4542cdfc57a14410`. O código atual prevalece para comportamento; planejamento registra decisões; relatórios registram evidências por versão e escopo.
 
-O aplicativo consome a API sob `/api/v1` por um cliente HTTP compartilhado. O backend verifica sessões e permissões no servidor e coordena as operações com transações PostgreSQL, auditoria e chaves de idempotência. O estado da interface é separado por conta e sessão.
+## Comece por aqui
 
-| Área | Implementado no aplicativo | Natureza e limites |
-| --- | --- | --- |
-| Participante | Cadastro/login, questionário, edição de nome, entrada por código ou QR, participação atual, filas, histórico, saída e avaliação, estatísticas do Perfil | Serviços reais de API. Componentes e estados demonstrativos antigos permanecem no código, separados do percurso real. O ingresso por QR foi observado fisicamente na campanha C-04/D09; isso não cobre todos os cenários da câmera. |
-| Staff | Seleção de eventos autorizados, painel, Controle de Entrada, experiências, estações, filas, chamadas, conclusão, ausência e remoção | API real com concessão por evento. Há homologações funcionais delimitadas; recuperação de operações incertas e concorrência física ainda têm limites. |
-| Admin | Login com senha e TOTP, confirmação de identidade, rota exclusiva `AdminArea`, logout real e 14 telas Heliom | Autenticação/autorização reais; operações, histórico, BI e indicadores do painel Heliom são demonstrativos, em memória. Não persistem configuração administrativa na API. |
-| Backend | Identidade, sessões, TOTP, papéis, perfil, jogos, eventos/configuração, participações, filas, operações Staff, encerramento e avaliações | Contratos implementados não implicam integração de todas as telas nem aprovação integral para produção. |
+- [Índice completo da documentação](docs/README.md): responsabilidades, atualidade e inventário dos 135 documentos da baseline.
+- [Panorama do produto](docs/geral/PANORAMA_ARENAGO_IMPLEMENTACAO.md): jornadas, funcionalidades, infraestrutura e pendências atuais.
+- [Arquitetura backend](docs/arquitetura/ARQUITETURA_BACKEND_ARENAGO.md), [API](docs/arquitetura/API_ARENAGO.md) e [dicionário PostgreSQL](docs/arquitetura/DICIONARIO_POSTGRESQL_ARENAGO.md): contratos, 97 rotas, 28 tabelas e 14 migrations.
+- [Planejamento reconciliado](docs/geral/PLANEJAMENTO_ARENAGO.md): decisões aprovadas, substituições e lacunas, sem novo roadmap.
+- [Aplicativo](app/README.md), [backend](backend/README.md) e [QA](docs/qa/QA_ARENAGO.md): execução e evidências.
 
-O responsável informou **755 testes frontend aprovados, 0 falhos e 0 ignorados** na campanha após integrar `PROFILE_REAL_STATISTICS` e `ADMIN_AUTHENTICATED_NAVIGATION`. Confirmou também login Admin com TOTP e abertura do painel Heliom pelo Expo Go. Esses resultados pertencem à campanha da integração; esta atualização documental não executou testes. Para o backend, os relatórios registram campanhas específicas, sem aprovação geral da regressão atual.
+## Produto implementado
 
-Na campanha posterior [C-04/D09](docs/RETURN_AFTER_CLOSURE_C04_D09_IMPLEMENTACAO.md), a retomada com avaliação elegível após fechamento Admin passou em 99/99 testes focados e 773/773 testes frontend e foi homologada no Expo Go no fluxo principal. O relatório distingue essa evidência da homologação física ainda pendente para fechamento automático e cenários negativos. Esta atualização dos READMEs não executou novos testes.
+| Perfil | Capacidades atuais |
+| --- | --- |
+| Participante | Cadastro/login, recuperação de senha, verificação de e-mail, questionário, código/QR, participação/fila/Arena, saída, histórico, avaliação/edição e estatísticas reais. |
+| Staff | Eventos autorizados, Controle de Entrada e chamadas externas persistidas, experiências/estações, filas, atendimento, disponibilidade, polling e pull-to-refresh com guardas durante POST. |
+| Admin | TOTP, eventos reais, criação exclusiva pelo catálogo, ícone/localização, estações padrão e individuais, permissões, operação/encerramento, Histórico, BI individual/consolidado e PDF/CSV. |
 
-## Tecnologias declaradas
+Uma inscrição não equivale à entrada efetiva. Participações únicas por evento, entradas e população de duração são medidas diferentes. A remoção de estação agora é permitida até a primeira entrada persistida do evento, preservando bloqueios de prazo/closure/histórico e concorrência. Edição geral do evento continua bloqueada após participação registrada. Consulte os detalhes no Panorama e na Arquitetura.
 
-| Área | Dependência | Versão no manifest |
-| --- | --- | --- |
-| Aplicativo | Expo / React Native / React | `~58.0.23` / `0.88.1` / `19.3.0` |
-| Navegação | React Navigation (native / native-stack / bottom-tabs) | `^7.4.1` / `^7.19.2` / `^7.19.2` |
-| Backend | Node.js / TypeScript | `>=24.15.0` / `6.0.3` |
-| API | NestJS (common, core e platform-express) | `12.1.3` |
-| Persistência | PostgreSQL / Drizzle ORM / Drizzle Kit | PostgreSQL sem versão mínima declarada / `^0.45.4` / `^0.31.11` |
+## Stack e estrutura
 
-As faixas acima são as declaradas, não versões inferidas do ambiente. Consulte os manifests de [app](app/package.json) e [backend](backend/package.json) e seus lockfiles.
-
-## Organização
+| Área | Versões declaradas |
+| --- | --- |
+| App | Expo `~58.0.23`, React Native `0.88.1`, React `19.3.0` |
+| Backend | Node `>=24.15.0`, NestJS `12.1.3`, TypeScript `6.0.3` |
+| Persistência | PostgreSQL, Drizzle ORM `^0.45.4`, Drizzle Kit `^0.31.11`, pg `^8.23.1` |
 
 ```text
-app/           Aplicativo Expo, telas, serviços, estado e testes
-backend/       API NestJS, schemas Drizzle, migrations e testes
-docs/          Arquitetura, planejamento e relatórios por entrega
-qa/regression/ Suíte independente com transporte e armazenamento simulados
-qa-evidence/   Patches históricos e evidências de campanhas
+app/             Telas, navegação, contextos, serviços e testes frontend
+backend/src/     Módulos NestJS e schemas Drizzle
+backend/drizzle/ SQL, journal e snapshots versionados
+backend/test/    Unitários, HTTP e integrações físicas com guardas
+qa/regression/   Suíte independente, rede/armazenamento simulados
+qa-evidence/     Patches por tarefa e evidências históricas
+docs/            Referências atuais, inventário e relatórios cronológicos
 ```
 
 ## Desenvolvimento local
 
-Tenha Node.js 24.15.0 ou superior, npm, Git, PostgreSQL local dedicado e Expo Go compatível com SDK 58 ou um emulador configurado. Execute os comandos PowerShell a partir da raiz do clone, em terminais separados.
+Pré-requisitos: Node/npm compatíveis, Git, PostgreSQL dedicado preparado com autorização e Expo Go SDK 58 ou ambiente nativo compatível. No Windows use PowerShell e `npm.cmd`. O projeto possui manifests separados; não há package.json na raiz.
 
-Prepare primeiro o ambiente do backend seguindo seu [README](backend/README.md), incluindo conexão local, segredos próprios, TTLs e schema. Instalação e inicialização:
+No backend, configure apenas o banco local autorizado e os segredos próprios, incluindo os quatro TTLs explícitos, conforme [backend/README.md](backend/README.md). O `.env.example` é parcial, não uma configuração completa de produção. Após preparar o schema com o procedimento autorizado:
 
 ```powershell
 Set-Location backend
@@ -51,7 +52,7 @@ npm.cmd ci
 npm.cmd run start:dev
 ```
 
-No outro terminal, configure `app/.env.local` conforme o [README do aplicativo](app/README.md) e inicie o Expo:
+Em outro terminal, configure `EXPO_PUBLIC_API_BASE_URL` no app e execute:
 
 ```powershell
 Set-Location app
@@ -59,27 +60,16 @@ npm.cmd ci
 npm.cmd start
 ```
 
-No celular físico, use a mesma rede do computador e uma URL da API com o IP LAN do computador; `localhost` no celular aponta para o aparelho. O backend precisa aceitar conexões nessa interface e a porta deve estar acessível. A URL pública do Expo não carrega segredos JWT/TOTP. A configuração privada de homologação A4 e seus launchers não são dependências distribuídas pelo projeto.
+O cliente acrescenta `/api/v1`; a variável deve ser a base da API. Em celular físico, localhost é o próprio aparelho: use a interface LAN acessível do computador ou o endpoint HTTPS autorizado. Nenhuma variável `EXPO_PUBLIC_*` deve conter segredo. Iniciar a API pode executar inserções idempotentes de catálogos e regularização temporal; não é operação somente leitura. Migrations e seeds não são etapas automáticas de instalação.
 
-Os comandos de build, lint, testes e preparação de banco estão no [README do backend](backend/README.md); a execução com Expo Go e os testes frontend estão no [README do app](app/README.md). Migrations, seeds e integrações PostgreSQL exigem inspeção do destino e autorização específica conforme as instruções do repositório.
+## Publicação e evidências atuais
 
-## Documentação e evidências
+A inspeção local confirma `18bb819` como commit frontend/testes/documentação posterior ao backend `e6fea4662b5f9edc43b300ee83b16fb090c45e61`. O responsável informa backend ArenaGO-Develop publicado em `https://arenago-develop.onrender.com`, deploy `dep-dcdgvufb9u1s73beaa4g` live às 17:48:52 de 10/12/2026 (Brasília), e migrations 0001–0014 no desenvolvimento. Não houve nova conferência remota nesta consolidação.
 
-- [Panorama](docs/PANORAMA_ARENAGO_IMPLEMENTACAO.md) e [arquitetura do backend](docs/ARQUITETURA_BACKEND_ARENAGO.md): decisões, estado do produto e contratos; confira no código o estado de implementação. O [documento histórico v0.7.12](docs/DOCUMENTO_ARENAGO_HISTORICO_V0_7_12.md) preserva o planejamento anterior.
-- [Navegação Admin autenticada](docs/ADMIN_AUTHENTICATED_NAVIGATION_IMPLEMENTACAO.md) e [TOTP no Expo](docs/EXPO_ADMIN_TOTP_IMPLEMENTACAO.md).
-- [Estatísticas reais do Perfil](docs/PROFILE_REAL_STATISTICS_IMPLEMENTACAO.md).
-- [Seleção e isolamento de papéis](docs/ROLE_ROUTING_STAFF_INTEGRATION_IMPLEMENTACAO.md).
-- [Controle de Entrada e homologação Staff](docs/STAFF_ENTRY_CALL_FLOW_IMPLEMENTACAO.md), [estação operacional](docs/STAFF_STATION_OPERATIONAL_IMPLEMENTACAO.md) e [atualização automática Staff](docs/STAFF_B1_IMPLEMENTACAO.md).
-- [Recuperação do QA independente](docs/QA_RECOVERY_IMPLEMENTACAO.md) e [suíte independente](qa/regression/README.md).
+REFINAMENTO-03-R2 contém 21 ajustes e homologação visual final aprovada pelo responsável em 10/12/2026. Testes frontend recentes: 51/51 nos três arquivos afetados; campanha anterior 66/66 mantida separadamente. R2.13: unitário 4/4 e PostgreSQL 13/13, exit 0, com preservação informada. Lint, typechecks e build aplicáveis estão aprovados nos relatórios. R2 dispensa migration nova; o último commit não exige novo deploy backend. Esses resultados não são somados a campanhas completas antigas.
 
-Os relatórios e patches preservam a base e a campanha de cada task. Contagens de campanhas diferentes não se somam nem comprovam o estado atual inteiro. Testes simulados, ensaios PostgreSQL e homologações manuais são evidências distintas.
+Não há nova comprovação independente de teste remoto autenticado após a publicação final. Há limites documentados de privacidade/retenção, origem de intenções Staff, campanhas físicas históricas, recuperação geral TOTP e distribuição nativa. Não se declara prontidão de produção, LGPD integral ou ausência de vulnerabilidades.
 
-## Branches e pendências
+## Fluxo de trabalho
 
-- `main`: referência estável após revisão e validação; não significa prontidão para produção.
-- `develop`: integração do desenvolvimento.
-- `feature/*`: alterações delimitadas, revisadas antes de integrar a `develop`.
-
-A integração de `develop` em `main` é uma etapa de revisão do responsável. Este documento não realiza essa integração.
-
-Permanecem relevantes a persistência das telas Admin, o onboarding TOTP de Admins além do primeiro, a recuperação de senha, a reconciliação segura de operações Staff incertas, a validação física de concorrência e câmera, além de BI real, LGPD/retenção e infraestrutura de produção. Consulte os limites específicos de cada entrega antes de usar um fluxo operacionalmente. O ArenaGo não é declarado pronto para produção.
+`develop` é integração; `main` não é modificado por esta consolidação. Revisão, versionamento e publicação cabem ao responsável. `AGENTS.md` define modelo e autorização para validações, guardas PostgreSQL e restrições Git. Comandos documentados não autorizam sua execução automática. Relatórios preservam falhas e tentativas anteriores; o [QA consolidado](docs/qa/QA_ARENAGO.md) explica como interpretar sobreposições.

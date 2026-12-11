@@ -5,6 +5,83 @@ const { createHarness, loadModule, textOf, createParticipantThemeStub } = requir
 const { verifiedAdminAuth } = require('./helpers/adminAuthFixture.cjs');
 const { createAdminApp } = require('./helpers/adminHarness.cjs');
 
+test('BRAND-01: Admin usa logo exclusiva e splash e autenticação mantêm assets originais', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '..');
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+  const admin = read('screens/admin/components/AdminLiveScreen.js');
+  assert.match(admin, /require\(['"]\.\.\/\.\.\/\.\.\/assets\/images\/logo-arenago-admin\.png['"]\)/);
+  assert.match(admin, /resizeMode="contain"/);
+  assert.match(read('screens/splash/AnimatedSplashScreen.js'), /assets\/images\/logo-arenago\.png/);
+  assert.match(read('screens/auth/AuthSessionGate.js'), /assets\/images\/logo-arenago\.png/);
+  const config = JSON.parse(read('app.json')).expo.plugins.find(p => Array.isArray(p) && p[0] === 'expo-splash-screen')[1];
+  assert.equal(config.image, './assets/splash-icon.png');
+  assert.equal(config.dark.image, './assets/splash-icon.png');
+  const asset = fs.readFileSync(path.join(root, 'assets/images/logo-arenago-admin.png'));
+  assert.equal(asset.readUInt32BE(16), 2048);
+  assert.equal(asset.readUInt32BE(20), 682);
+  assert.equal(asset[25], 6);
+  assert.ok(fs.existsSync(path.join(root, 'assets/images/logo-arenago.png')));
+  assert.ok(fs.existsSync(path.join(root, 'assets/splash-icon.png')));
+});
+
+test('ADMIN-11.G-R2 usa a mesma barra superior e logout nas três abas', () => {
+  const tabs = ['AdminHomeScreen', 'AdminRealHistoryScreen', 'AdminGeneralBiScreen'];
+  const signatures = [];
+  const exits = [];
+  for (const tab of tabs) {
+    const h = createHarness(`screens/admin/${tab}.js`, {
+      focused: false, authContext: verifiedAdminAuth({ logout: () => exits.push(tab) }),
+    });
+    try {
+      const toolbar = h.nodes.find(node => node.type === 'View' && Array.isArray(node.props.children) &&
+        node.props.children.some(child => child?.props?.accessibilityLabel === 'Sair da conta'));
+      assert.ok(toolbar, tab);
+      const [logo, logout] = toolbar.props.children;
+      assert.equal(logo.type, 'Image');
+      assert.equal(logo.props.accessibilityLabel, 'ArenaGO');
+      assert.equal(logo.props.resizeMode, 'contain');
+      assert.equal(logout.type, 'Pressable');
+      assert.equal(logout.props.accessibilityLabel, 'Sair da conta');
+      assert.equal(logout.props.accessibilityRole, 'button');
+      assert.equal(h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'), false);
+      assert.equal(h.nodes.some(node => node.type === 'Text' &&
+        ['ÁREA ADMINISTRATIVA', 'BUSINESS INTELLIGENCE'].includes(textOf(node))), false);
+      const safe = h.nodes.find(node => node.type === 'SafeAreaView');
+      assert.ok(safe);
+      const title = h.nodes.find(node => node.type === 'Text' && node.props.accessibilityRole === 'header');
+      const subtitles = {
+        AdminHomeScreen: 'Gerencie sua plataforma em um só lugar.',
+        AdminRealHistoryScreen: 'Consulte eventos encerrados e seus resultados agregados.',
+        AdminGeneralBiScreen: 'Resultados consolidados de eventos encerrados.',
+      };
+      const subtitle = h.nodes.find(node => node.type === 'Text' && textOf(node) === subtitles[tab]);
+      assert.ok(title && subtitle, tab);
+      const subtitleStyle = Object.assign({}, ...subtitle.props.style.filter(Boolean));
+      assert.equal(subtitleStyle.marginTop, 4);
+      assert.equal(subtitleStyle.marginBottom, 8);
+      if (tab === 'AdminHomeScreen') {
+        assert.ok(h.nodes.some(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Gerenciar eventos'));
+      }
+      signatures.push(JSON.parse(JSON.stringify({
+        edges: safe.props.edges, row: toolbar.props.style, asset: logo.props.source,
+        logo: logo.props.style, logout: logout.props.style({ pressed: false }),
+        title: title.props.style, subtitle: subtitleStyle,
+      })));
+      h.press('Sair da conta');
+    } finally { h.unmount(); }
+  }
+  assert.deepEqual(signatures[0].edges, ['top', 'left', 'right']);
+  assert.equal(signatures[0].row.flexDirection, 'row');
+  assert.equal(signatures[0].row.justifyContent, 'space-between');
+  assert.equal(signatures[0].logout[0].width, 44);
+  assert.equal(signatures[0].logout[0].height, 44);
+  assert.deepEqual(signatures[1], signatures[0]);
+  assert.deepEqual(signatures[2], signatures[1]);
+  assert.deepEqual(exits, tabs);
+});
+
 let authState;
 function StackNavigator() {}
 function StackScreen() {}
@@ -22,7 +99,7 @@ const gateExports = loadModule('screens/auth/AuthSessionGate.js', (name) => {
 }).exports;
 
 const appExports = loadModule('App.js', (name) => {
-  if (name === 'react') return require('react');
+  if (name === 'react') return { ...require('react'), useRef: value => ({ current: value }) };
   if (name === 'react/jsx-runtime') return require('react/jsx-runtime');
   if (name === '@react-navigation/native') return { NavigationContainer() {} };
   if (name === '@react-navigation/native-stack') {
@@ -88,9 +165,11 @@ test('AdminArea reutiliza a pilha Heliom e as rotas antigas não são registrada
 test('Início permite entrada em evento sem oferecer atalhos Admin ou Staff demonstrativos', () => {
   const h = createHarness('screens/home/HomeScreen.js', {
     authContext: { user: { id: 'u-1', hasCompletedQuestionnaire: true } },
+    // PARTICIPANTE-01: o card fixo "sem participação" virou o estado de conta sem histórico.
+    props: { overview: { status: 'empty', recent: null, pending: null, retry() {} } },
   });
   assert.ok(!h.nodes.some((node) => node.type === 'Pressable' && /Admin/.test(textOf(node))));
-  for (const testID of ['home-background', 'home-event-entry-card', 'home-empty-participation-card']) {
+  for (const testID of ['home-background', 'home-event-entry-card', 'home-first-access', 'home-empty-history']) {
     assert.ok(h.nodes.some((node) => node.props.testID === testID), `${testID} preservado`);
   }
   assert.ok(!h.nodes.some((node) => node.type === 'Pressable' && /Staff/.test(textOf(node))));
@@ -111,58 +190,29 @@ test('Home não oferece atalho Admin nos estados de carregamento, erro ou pronto
   assert.deepEqual(h.navigationCalls, []);
 });
 
-test('pilha da Área Admin registra as telas com títulos em português e provedor por sessão', () => {
-  const registered = [];
-  const { ownerKeyFor } = createAdminApp();
-  let currentAuth = verifiedAdminAuth({ getSessionEpoch: () => 7 });
-  const navigator = loadModule('screens/admin/AdminDemoNavigator.js', (name) => {
+test('navegador Admin registra apenas destinos reais e respeita identidade', () => {
+  let owner = 'admin:session:1';
+  function GeneralBi() {}
+  const navigator = loadModule('screens/admin/AdminDemoNavigator.js', name => {
+    if (name === 'react') return { useMemo: factory => factory() };
     if (name === 'react/jsx-runtime') return require('react/jsx-runtime');
-    if (name === '@react-navigation/native-stack') {
-      return { createNativeStackNavigator: () => ({ Navigator: StackNavigator, Screen: StackScreen }) };
-    }
-    if (name === '../../context/AuthContext') {
-      return { useAuth: () => currentAuth };
-    }
-    if (name === './AdminDemoContext') {
-      return {
-        AdminDemoProvider: 'AdminDemoProvider',
-        getAdminDemoOwnerKey: ownerKeyFor,
-      };
-    }
+    if (name === '@react-navigation/native-stack') return { createNativeStackNavigator: () => ({ Navigator: StackNavigator, Screen: StackScreen }) };
+    if (name === '@react-navigation/bottom-tabs') return { createBottomTabNavigator: () => ({ Navigator: StackNavigator, Screen: StackScreen }) };
+    if (name === 'react-native') return { Text: 'Text' };
+    if (name === '../../context/AuthContext') return { useAuth: () => ({}) };
+    if (name === './useAdminEvents') return { adminReadOwner: () => owner };
+    if (name === './AdminGeneralBiScreen') return { __esModule: true, default: GeneralBi };
+    if (name === './adminSetupIntents') return { AdminSetupIntents: { Provider: 'SetupIntentsProvider' }, AdminStaffSession: { Provider: 'StaffProvider' } };
+    if (name === './components/adminTheme') return { adminColors: {} };
     return { __esModule: true, default: ImportedScreen };
   }).exports.default;
-  const tree = navigator();
-  assert.equal(tree.type, 'AdminDemoProvider', 'estado da demonstração fica dentro da área');
-  assert.equal(tree.key, ownerKeyFor(currentAuth), 'provedor usa conta, sessão, geração e revisão reais');
-  const originalKey = tree.key;
-  for (const overrides of [{ user: { id: 'b' } }, { getSessionEpoch: () => 8 },
-    { getIdentityRevision: () => 2 }, { user: { sessionId: '20000000-0000-4000-8000-000000000002' } }]) {
-    currentAuth = verifiedAdminAuth({ getSessionEpoch: () => 7, ...overrides });
-    assert.notEqual(navigator().key, originalKey);
-  }
-  for (const overrides of [{ user: { roles: ['participante'] } }, { user: { roles: ['staff'] } },
-    { identityStatus: 'checking' }, { identityStatus: 'error' }, { isAuthenticated: false },
-    { adminChallenge: { isTotpConfigured: true } }]) {
-    currentAuth = verifiedAdminAuth(overrides);
-    assert.equal(navigator(), null, 'montagem direta/rota antiga não contorna autorização');
-  }
-  const stack = tree.props.children;
-  assert.equal(stack.props.initialRouteName, 'AdminPanel');
-  for (const screen of [].concat(stack.props.children)) registered.push([screen.props.name, screen.props.options.title]);
-  assert.deepEqual(JSON.parse(JSON.stringify(registered)), [
-    ['AdminPanel', 'Painel Administrativo'],
-    ['AdminEvents', 'Gerenciar Eventos'],
-    ['AdminCreateEvent', 'Criar Evento'],
-    ['AdminEventDetail', 'Detalhe do Evento'],
-    ['AdminEventSchedule', 'Alterar Horários'],
-    ['AdminEventQueue', 'Fila Externa'],
-    ['AdminEventClose', 'Encerrar Evento'],
-    ['AdminEventExperiences', 'Experiências do Evento'],
-    ['AdminExperienceDetail', 'Experiência'],
-    ['AdminStationDetail', 'Estação'],
-    ['AdminEventStaff', 'Staff do Evento'],
-    ['AdminHistory', 'Histórico'],
-    ['AdminEventBi', 'BI do Evento'],
-    ['AdminOverview', 'Visão Geral'],
-  ]);
+  const stack = () => navigator().props.children.props.children;
+  const tree = stack();
+  assert.equal(tree.key, owner);
+  assert.deepEqual(Array.from(tree.props.children, node => node.props.name), ['AdminTabs', 'AdminExperienceCatalog', 'AdminUsersPermissions', 'AdminEvents', 'AdminRealEvent', 'AdminEventManagementInfo', 'AdminEventSetup', 'AdminHistorySummary', 'AdminHistoryDetails', 'AdminEventBiAudience']);
+  const tabs = tree.props.children[0].props.component();
+  assert.deepEqual(Array.from(tabs.props.children, node => node.props.name), ['Home', 'Histórico', 'BI']);
+  assert.equal(tabs.props.children[2].props.component, GeneralBi);
+  owner = 'other:session:2'; assert.notEqual(stack().key, tree.key);
+  owner = null; assert.equal(navigator(), null);
 });

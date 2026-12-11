@@ -33,6 +33,7 @@ import { environment } from "../config/environment";
 import { decryptTotpSecret, readTotpKeys, recoveryCodeHash } from "./totp-activation.crypto";
 import { verifyTotpChallenge, verifyTotpChallengeSignature } from "./totp-challenge";
 import { isRecoveryCodeFormat, matchingTotpCounter, readRecoveryHmacKey } from "./admin-two-factor.crypto";
+import { bootstrapRoleEvidence } from "./totp-enrollment.service";
 
 const ARGON2_OPTIONS: argon2.HashOptions = {
   type: argon2.argon2id,
@@ -239,17 +240,19 @@ export class AuthService {
         id: string;
         name: string;
         email: string;
+        password_hash: string;
         email_verified_at: Date | null;
         is_active: boolean;
       }>(
-        `SELECT id, name, email, email_verified_at, is_active
+        `SELECT id, name, email, password_hash, email_verified_at, is_active
          FROM users
          WHERE id = $1
          FOR UPDATE`,
         [candidateUser.id],
       );
 
-      if (lockedUserResult.rowCount === 0 || !lockedUserResult.rows[0].is_active) {
+      if (lockedUserResult.rowCount === 0 || !lockedUserResult.rows[0].is_active
+        || lockedUserResult.rows[0].password_hash !== candidateUser.password_hash) {
         await client.query("ROLLBACK");
         this.rateLimiter.recordFailure(dto.email, ipAddress);
         throw this.buildInvalidCredentialsException();
@@ -266,8 +269,8 @@ export class AuthService {
         [lockedUser.id],
       );
       const accountState = await this.loadAccountRolesAndQuestionnaire(client, lockedUser.id);
-      const adminRole = await client.query<{ id: string }>(
-        `SELECT id FROM user_roles
+      const adminRole = await client.query<{ id: string; bootstrap: boolean }>(
+        `SELECT id, (${bootstrapRoleEvidence}) AS bootstrap FROM user_roles r
          WHERE user_id = $1 AND role = 'admin' AND event_id IS NULL AND revoked_at IS NULL
          FOR UPDATE`,
         [lockedUser.id],
@@ -294,6 +297,7 @@ export class AuthService {
         const adminChallenge: AdminTwoFactorChallengeResponseDto = {
           requires2FA: true,
           isTotpConfigured,
+          twoFactorFlow: isTotpConfigured ? "verify" : adminRole.rows[0].bootstrap ? "bootstrap" : "enrollment",
           tempToken,
           message: "Informe o segundo fator para concluir o acesso.",
         };
@@ -516,19 +520,30 @@ export class AuthService {
             expires_at: Date;
             used_at: Date;
             revoked_at: Date | null;
+            purpose: "bootstrap" | "admin_enrollment";
           }>(
-            `SELECT id,expires_at,used_at,revoked_at FROM totp_activation_tokens
-             WHERE user_id=$1 AND issued_by IS NULL AND used_at IS NOT NULL
-             ORDER BY used_at,id`,
-            [user.id],
-          );
-          const activationAudit = await client.query(
-            `SELECT 1 FROM audit_logs
-             WHERE target_user_id=$1 AND actor_user_id=$1 AND category='identity'
-               AND action='totp_initial_activated' AND origin='user' LIMIT 2`,
+            `SELECT t.id,t.expires_at,t.used_at,t.revoked_at,t.purpose FROM totp_activation_tokens t
+             WHERE t.user_id=$1 AND t.used_at IS NOT NULL AND (
+               (t.purpose='bootstrap' AND t.issued_by IS NULL) OR (
+                 t.purpose='admin_enrollment' AND EXISTS (
+                   SELECT 1 FROM user_roles r JOIN admin_2fa_challenges c ON c.jti=t.challenge_jti
+                   WHERE r.id=t.admin_grant_id AND r.user_id=t.user_id AND r.role='admin' AND r.event_id IS NULL
+                     AND c.user_id=t.user_id AND c.consumed_at=t.used_at AND c.invalidated_at IS NULL
+                 )
+               )
+             ) ORDER BY t.used_at,t.id`,
             [user.id],
           );
           const originalAuthorization = authorizations.rows[0];
+          const activationAudit = await client.query(
+            `SELECT 1 FROM audit_logs
+             WHERE target_user_id=$1 AND actor_user_id=$1 AND category='identity'
+               AND origin='user' AND (
+                 ($2='bootstrap' AND action='totp_initial_activated') OR
+                 ($2='admin_enrollment' AND action='admin_totp_enrollment_confirmed' AND metadata->>'authorizationId'=$3)
+               ) LIMIT 2`,
+            [user.id, originalAuthorization?.purpose ?? null, originalAuthorization?.id ?? null],
+          );
           if (
             authorizations.rowCount !== 1 || activationAudit.rowCount !== 1 ||
             !originalAuthorization || originalAuthorization.revoked_at !== null ||

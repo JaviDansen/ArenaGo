@@ -1,0 +1,1390 @@
+diff --git a/app/screens/admin/AdminHistorySummaryScreen.js b/app/screens/admin/AdminHistorySummaryScreen.js
+index a98c508a3a6fe9086c8b0bbbc67500cf1fc206dd..3cfd11438124b85e9b6472cb2403c1ee09f278d0 100644
+--- a/app/screens/admin/AdminHistorySummaryScreen.js
++++ b/app/screens/admin/AdminHistorySummaryScreen.js
+@@ -1,3 +1,4 @@
++import AdminAudience from './components/AdminAudience';
+ import { useMemo } from 'react';
+ import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+ import { formatAdminDate } from '../../services/adminEventsService';
+@@ -42,7 +43,7 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
+   ];
+   return <AdminLiveScreen title={event?.name ?? 'Resumo do evento'} eyebrow={event ? 'EVENTO ENCERRADO' : 'HISTÓRICO'}
+     subtitle={event ? 'Resumo do evento' : undefined} titleAccessory={event ? <HistoryBadge /> : undefined}
+-    navigation={navigation} backLabel="Voltar ao Histórico" onBack={() => navigation.goBack()} showTabs activeTab="Histórico" historyHeader
++    navigation={navigation} backLabel="Voltar ao Histórico" onBack={() => navigation.goBack()} showTabs activeTab="Histórico" historyHeader hideAdminBadge
+     refreshControl={<RefreshControl refreshing={Boolean(state.refreshing)} onRefresh={state.refresh} tintColor={c.accent} />}>
+     {state.pending && <AdminNotice title="Carregando resumo..." />}
+     {state.error && <AdminNotice tone="error" title={state.stale ? 'Dados desatualizados' : 'Resumo indisponível'} message={state.error}>
+@@ -81,20 +82,15 @@ export default function AdminHistorySummaryScreen({ navigation, route }) {
+       <AdminBiRatings ratings={data.ratings} compact />
+       <View style={hs.panel}>
+         <HistoryHeading icon="comment">Comentários</HistoryHeading>
+-        <Text style={hs.copy}>Visualização pendente de aprovação da política de privacidade.</Text>
+-      </View>
+-      <View style={hs.panel}>
+-        <HistoryHeading icon="users">Perfil do público indisponível</HistoryHeading>
+-        <View style={styles.grid}>
+-          <View style={[hs.tile, styles.audience]}><Text style={hs.title}>Faixa etária</Text>
+-            <Text style={hs.copy}>Indisponível por falta de histórico adequado.</Text></View>
+-          <View style={[hs.tile, styles.audience]}><Text style={hs.title}>Gênero</Text>
+-            <Text style={hs.copy}>Divulgação pendente de aprovação da política de privacidade.</Text></View>
+-        </View>
++        {data.comments.length === 0 ? <Text style={hs.copy}>Sem comentários.</Text> : data.comments.map((row, index) =>
++          <View key={index} style={[hs.tile, { marginTop: 8, padding: 12, gap: 6 }]}>
++            <Text style={hs.title}>{row.rating} / 5</Text>
++            <Text style={hs.copy}>Primeiro envio: {formatAdminDate(row.submittedAt, event.timezone)}</Text>
++            <Text selectable style={hs.copy}>{row.comment}</Text>
++          </View>)}
+       </View>
++      <AdminAudience audience={data.audience} games={false} />
+     </>}
+-    <AdminButton label={state.refreshing ? 'Atualizando resumo...' : 'Atualizar resumo'}
+-      variant="ghost" compact disabled={Boolean(state.pending || state.refreshing)} onPress={state.refresh} />
+   </AdminLiveScreen>;
+ }
+ 
+diff --git a/app/screens/admin/AdminRealEventBiScreen.js b/app/screens/admin/AdminRealEventBiScreen.js
+index 9599237713c6c4e92d8a71bf2b91ceb9365d8ed5..707eaecfebe879909afa27dad542e3c12c421b87 100644
+--- a/app/screens/admin/AdminRealEventBiScreen.js
++++ b/app/screens/admin/AdminRealEventBiScreen.js
+@@ -1,3 +1,4 @@
++import AdminAudience from './components/AdminAudience';
+ import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+ import AdminLiveScreen from './components/AdminLiveScreen';
+ import AdminNotice from './components/AdminNotice';
+@@ -35,7 +36,7 @@ export default function AdminEventBiScreen({navigation,route,eventId:selected})
+         {[[data.durationA,'Até a última experiência concluída'],[data.durationB,'Até a saída voluntária']].map(([metric,label])=><View key={label} style={styles.duration}>
+           <Text style={s.body}>{label}</Text><Text style={styles.durationValue}>{formatBiDuration(metric.meanSeconds)}</Text><Text style={s.body}>{metric.population} participações elegíveis</Text></View>)}
+       </View></View>
+-      <AdminNotice title="Perfil do público indisponível" message="Divulgação de dados demográficos aguardando autorização e política de privacidade." />
++      <AdminAudience audience={data.audience} />
+       <Text style={s.body}>Última consulta: {formatAdminDate(data.observedAt,data.event.timezone)}</Text>
+     </>}
+   </AdminLiveScreen>;
+diff --git a/app/screens/admin/components/AdminAudience.js b/app/screens/admin/components/AdminAudience.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a36f3c51619b6f6f7c2544bed3d20ee01cadd2b
+--- /dev/null
++++ b/app/screens/admin/components/AdminAudience.js
+@@ -0,0 +1,21 @@
++import { Text, View } from 'react-native';
++import { HistoryHeading, historyStyles as hs } from './AdminHistoryUI';
++import { liveColors as c } from './AdminLiveUI';
++
++const reasons = { NO_HISTORY: 'Indisponível por falta de histórico adequado.', INSUFFICIENT_SAMPLE: 'Amostra insuficiente para divulgação.',
++  INCOMPATIBLE_VERSION: 'Versões de questionário incompatíveis.' };
++export default function AdminAudience({ audience, games = true }) {
++  return <View style={hs.panel}>
++    <HistoryHeading icon="users">Perfil do público</HistoryHeading>
++    {[['age', 'Faixa etária'], ['gender', 'Gênero'], ...(games ? [['games', 'Jogos selecionados']] : [])].map(([key, title]) =>
++      <View key={key} style={{ marginTop: 10, gap: 5 }}>
++        <Text style={hs.title}>{title}</Text>
++        {audience[key].available ? audience[key].items.map(row => <View key={row.category} style={{ gap: 4 }}>
++          <Text style={hs.copy}>{key === 'games' ? 'Selecionaram ' : ''}{row.label}: {row.count} · {row.percent.toFixed(1)}%</Text>
++          <View style={{ height: 7, borderRadius: 4, backgroundColor: '#31233e', overflow: 'hidden' }}>
++            <View style={{ width: `${row.percent}%`, height: '100%', backgroundColor: c.accent }} />
++          </View>
++        </View>) : <Text style={hs.copy}>{reasons[audience[key].reason]}</Text>}
++      </View>)}
++  </View>;
++}
+diff --git a/app/screens/admin/components/AdminLiveScreen.js b/app/screens/admin/components/AdminLiveScreen.js
+index 9d3646b8139991dc8824087983e285394aba5249..1e5276d58911279ea5e3f556abe3ef2bdb43fd08 100644
+--- a/app/screens/admin/components/AdminLiveScreen.js
++++ b/app/screens/admin/components/AdminLiveScreen.js
+@@ -7,7 +7,7 @@ import { AdminIcon, liveColors as c } from './AdminLiveUI';
+ import AdminBottomBar from './AdminBottomBar';
+ 
+ export default function AdminLiveScreen({ title, subtitle, eyebrow = 'ÁREA ADMINISTRATIVA', navigation, mode = 'detail', backLabel = 'Voltar', onBack, backDisabled = false,
+-  bottomSafeArea = false, showTabs = false, activeTab = 'Home', refreshControl, historyHeader = false, titleAccessory, children }) {
++  bottomSafeArea = false, showTabs = false, activeTab = 'Home', refreshControl, historyHeader = false, hideAdminBadge = false, titleAccessory, children }) {
+   const auth = useAuth();
+   const owner = adminReadOwner(auth), live = useRef(auth), mounted = useRef(true);
+   live.current = auth;
+@@ -30,7 +30,7 @@ export default function AdminLiveScreen({ title, subtitle, eyebrow = 'ÁREA ADMI
+     <View style={styles.header}>
+       {historyHeader ? <>
+         {brand}
+-        {mode !== 'tab' && <View style={styles.adminBadge}><AdminIcon name="shield" size={18} />
++        {mode !== 'tab' && !hideAdminBadge && <View style={styles.adminBadge}><AdminIcon name="shield" size={18} />
+           <Text style={styles.adminBadgeText}>ADMIN</Text></View>}
+       </> : <>
+         {mode === 'tab' ? <View /> : mode === 'home' ? <Pressable accessibilityRole="button" accessibilityLabel="Sair da conta"
+diff --git a/app/services/adminAudienceService.js b/app/services/adminAudienceService.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b41d58f355c90d770503743a46d575758c1d2e4
+--- /dev/null
++++ b/app/services/adminAudienceService.js
+@@ -0,0 +1,14 @@
++export function validAudienceDimension(value) {
++  if (value?.available === false) return ['NO_HISTORY', 'INSUFFICIENT_SAMPLE', 'INCOMPATIBLE_VERSION'].includes(value.reason);
++  return value?.available === true && Array.isArray(value.items) && value.items.length > 0 && value.items.every(row =>
++    typeof row.category === 'string' && typeof row.label === 'string' && Number.isSafeInteger(row.count) && row.count >= 0 &&
++    Number.isFinite(row.percent) && row.percent >= 0 && row.percent <= 100);
++}
++export function validAudience(value, games = true) {
++  return value && ['age', 'gender', ...(games ? ['games'] : [])].every(key => validAudienceDimension(value[key]));
++}
++export function validComments(value) {
++  return Array.isArray(value) && value.length <= 3 && value.every(row => typeof row.comment === 'string' &&
++    row.comment.trim().length > 0 && [...row.comment].length <= 2000 && Number.isInteger(row.rating) && row.rating >= 1 && row.rating <= 5 &&
++    typeof row.submittedAt === 'string' && Number.isFinite(Date.parse(row.submittedAt)));
++}
+diff --git a/app/services/adminBiService.js b/app/services/adminBiService.js
+index 08880b662d25db34d9b0174ed29ea007820827f1..b97b80ac4ebe85f8cc4fe5f914c8d23046a1fac3 100644
+--- a/app/services/adminBiService.js
++++ b/app/services/adminBiService.js
+@@ -1,3 +1,4 @@
++import { validAudience } from './adminAudienceService';
+ import { adminEventPath, adminEventPhases } from './adminEventsService';
+ const count = n => Number.isSafeInteger(n) && n >= 0;
+ const nullable = n => n === null || (Number.isFinite(n) && n >= 0);
+@@ -18,7 +19,7 @@ export function parseAdminBi(v, eventId) {
+       typeof v.event.timezone !== 'string' || !Number.isFinite(Date.parse(v.observedAt)) ||
+       !['participations','arenaEntries','completed','absent'].every(k => count(v.overview?.[k])) ||
+       !validBiRanking(v.ranking) || !validBiRatings(v.ratings) || ![v.durationA,v.durationB].every(validBiDuration) ||
+-      v.audience?.available!==false) throw new Error('Resposta de BI inválida.');
++      !validAudience(v.audience)) throw new Error('Resposta de BI inválida.');
+   return v;
+ }
+ export async function getAdminBi(client,eventId) {
+diff --git a/app/services/adminHistoryService.js b/app/services/adminHistoryService.js
+index 736f8b2d7a0302ab4b775d5ac2007ab064d4db86..7558f1acbc2b0b4d02b0b1f05749e6fb534112eb 100644
+--- a/app/services/adminHistoryService.js
++++ b/app/services/adminHistoryService.js
+@@ -1,3 +1,4 @@
++import { validAudience, validComments } from './adminAudienceService';
+ import { adminEventPath, adminIdentifier } from './adminEventsService';
+ import { validBiDuration, validBiRatings, validBiRanking } from './adminBiService';
+ 
+@@ -34,11 +35,11 @@ export async function getAdminHistorySummary(client, eventId) {
+   const result = await client.get(`${adminEventPath(eventId)}/summary`, { auth: true });
+   const event = closedEvent(result?.event);
+   const { scheduledDurationSeconds, closedEarly } = result.event;
+-  const { observedAt, overview, ranking, ratings, durationA } = result;
++  const { observedAt, overview, ranking, ratings, durationA, audience, comments } = result;
+   if (event.id !== eventId || !date(observedAt) || typeof closedEarly !== 'boolean' ||
+       !Number.isFinite(scheduledDurationSeconds) || scheduledDurationSeconds < 0 ||
+       !count(overview?.participations) || !count(overview?.completed) || !validBiRanking(ranking) ||
+       ranking.reduce((sum, row) => sum + row.completed, 0) !== overview.completed ||
+-      !validBiRatings(ratings) || !validBiDuration(durationA)) throw invalid();
+-  return { event: { ...event, scheduledDurationSeconds, closedEarly }, observedAt, overview, ranking, ratings, durationA };
++      !validBiRatings(ratings) || !validBiDuration(durationA) || !validAudience(audience, false) || !validComments(comments)) throw invalid();
++  return { event: { ...event, scheduledDurationSeconds, closedEarly }, observedAt, overview, ranking, ratings, durationA, audience, comments };
+ }
+diff --git a/app/tests/adminBi.test.cjs b/app/tests/adminBi.test.cjs
+index f5babee0888a26a6017bd34a35ae43065d3cfec7..85f2885d487db27e2488cc0f5776b89e82a41b9c 100644
+--- a/app/tests/adminBi.test.cjs
++++ b/app/tests/adminBi.test.cjs
+@@ -9,7 +9,20 @@ const {getAdminBi,parseAdminBi}=load('services/adminBiService.js');
+ const id='abcdef00-0000-4000-8000-000000000001';
+ const view=()=>({event:{id,name:'Arena teste',timezone:'UTC',effectivePhase:'open'},observedAt:'2026-11-26T12:00:00.000Z',
+   overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
+-  durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{available:false}});
++  durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } }});
++test('ADMIN-10.1 BI apresenta jogos selecionados e disponibilidade por dimensão',async()=>{
++  const data=view();data.audience.games={available:true,items:[{category:id,label:'Jogo canônico',count:1,percent:100}]};
++  data.audience.gender={available:false,reason:'INCOMPATIBLE_VERSION'};
++  const h=createHarness('screens/admin/AdminRealEventBiScreen.js',{props:{route:{params:{eventId:id}}},authContext:verifiedAdminAuth({httpClient:{get:async()=>data}})});
++  try {
++    for(let i=0;i<15;i++)await h.actAsync(()=>new Promise(done=>setImmediate(done)));
++    assert.ok(h.nodes.some(n=>textOf(n).includes('Selecionaram Jogo canônico: 1')));
++    assert.ok(h.nodes.some(n=>textOf(n).includes('Versões de questionário incompatíveis.')));
++    assert.ok(h.nodes.some(n=>textOf(n).includes('Indisponível por falta de histórico adequado.')));
++    assert.ok(h.nodes.some(n=>textOf(n).includes('100.0%')));
++    assert.throws(()=>parseAdminBi({...view(),audience:{available:false}},id));
++  }finally{h.unmount();}
++});
+ test('ADMIN-09 consulta UUID autenticado e rejeita dados divergentes ou ausentes',async()=>{
+   await getAdminBi({get:async(url,options)=>{assert.equal(url,`/admin/events/${id}/bi`);assert.equal(options.auth,true);return view();}},id);
+   assert.throws(()=>parseAdminBi({...view(),event:{...view().event,id:'outro'}},id));
+@@ -21,7 +34,7 @@ test('ADMIN-09 tela real apresenta zeros, médias ausentes, perfil bloqueado e r
+     authContext:verifiedAdminAuth({httpClient:{get:async()=>view()}})});
+   try{
+     for(let n=0;n<20&&!h.nodes.some(node=>textOf(node).includes('Evento sem participações'));n++)await h.actAsync(()=>new Promise(resolve=>setImmediate(resolve)));
+-    for(const text of ['Evento sem participações','Sem atendimentos concluídos.','Sem avaliações','Sem população elegível','Perfil do público indisponível'])
++    for(const text of ['Evento sem participações','Sem atendimentos concluídos.','Sem avaliações','Sem população elegível','Perfil do público'])
+       assert.ok(h.nodes.some(node=>textOf(node).includes(text)),text);
+     assert.ok(!h.nodes.some(node=>textOf(node).includes('Exportar')));
+     h.press('Voltar ao evento');
+diff --git a/app/tests/adminHistory.test.cjs b/app/tests/adminHistory.test.cjs
+index e6e39812442feba52d374ea87cdac90b188a2eda..9a485a01e1de69e6422763ba4fc5cb4385f0ebfa 100644
+--- a/app/tests/adminHistory.test.cjs
++++ b/app/tests/adminHistory.test.cjs
+@@ -12,7 +12,7 @@ const page = (items, nextCursor = null) => ({ items, nextCursor });
+ const summary = (n, name) => ({ event: { ...card(n, name), scheduledDurationSeconds: 7200, closedEarly: false },
+   overview: { participations: 0, completed: 0 }, observedAt: closedAt, ranking: [],
+   ratings: { count: 0, mean: null, distribution: [1,2,3,4,5].map(stars => ({ stars, count: 0, percent: 0 })) },
+-  durationA: { population: 0, meanSeconds: null } });
++  audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } }, comments: [], durationA: { population: 0, meanSeconds: null } });
+ const visible = (h, label) => h.nodes.some(node => textOf(node).includes(label));
+ const flush = h => h.actAsync(() => new Promise(resolve => setImmediate(resolve)));
+ function deferred() {
+@@ -124,17 +124,21 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
+     authContext: verifiedAdminAuth({ httpClient: { get: async (path, options) => {
+       assert.equal(path, `/admin/events/${id(1)}/summary`);
+       assert.equal(options.auth, true);
+-      return { ...summary(1, 'Evento encerrado real'), comments: ['Texto privado'], audience: { gender: 'Dado privado' } };
++      return { ...summary(1, 'Evento encerrado real'), unrelated: ['Texto privado', 'Dado privado'] };
+     } } }),
+   });
+   try {
+     await flush(h);
+     for (const label of ['Evento encerrado real', 'Duração programada', '2 h 0 min', 'Evento sem participações',
+-      'Sem atendimentos concluídos.', 'Sem avaliações', 'Sem dados', 'Visualização pendente de aprovação da política de privacidade.', 'Faixa etária', 'Gênero',
++      'Sem atendimentos concluídos.', 'Sem avaliações', 'Sem dados', 'Sem comentários.', 'Faixa etária', 'Gênero',
+       '1 estrela', '2 estrelas', '3 estrelas', '4 estrelas', '5 estrelas']) assert.ok(visible(h, label), label);
+     for (const label of ['Texto privado', 'Dado privado', 'Exportar', 'Abrir BI completo', closedAt]) assert.ok(!visible(h, label), label);
+     assert.ok(visible(h, 'Tempo até a última experiência concluída'));
+     assert.ok(visible(h, 'Indicador A · 0 participações elegíveis'));
++    assert.ok(!h.nodes.some(node => node.type === 'Pressable' &&
++      ['Atualizar resumo', 'Atualizando resumo...'].includes(node.props.accessibilityLabel)));
++    assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
++    assert.ok(h.nodes.some(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO'));
+     assert.equal(h.exports.scheduledDuration(14 * 86400), '14 dias');
+     assert.equal(h.exports.scheduledDuration(86400 + 2 * 3600 + 3 * 60 + 4), '1 dia 2 h 3 min 4 s');
+     assert.equal(h.exports.scheduledDuration(7200), '2 h 0 min');
+@@ -145,6 +149,18 @@ test('ADMIN-10 resumo usa somente o evento real, mostra ausência de dados e pre
+   } finally { h.unmount(); }
+ });
+ 
++test('ADMIN-10.1 ocultar indicador no resumo preserva o padrão do cabeçalho compartilhado', () => {
++  const h = createHarness('screens/admin/components/AdminLiveScreen.js', {
++    props: { title: 'Cabeçalho', historyHeader: true }, authContext: verifiedAdminAuth(),
++  });
++  try {
++    assert.ok(h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
++    h.setProps({ title: 'Cabeçalho', historyHeader: true, hideAdminBadge: true });
++    assert.ok(!h.nodes.some(node => node.type === 'Text' && textOf(node) === 'ADMIN'));
++    assert.ok(h.nodes.some(node => node.type === 'Image' && node.props.accessibilityLabel === 'ArenaGO'));
++  } finally { h.unmount(); }
++});
++
+ test('ADMIN-10 atualização mantém dados na falha de rede e limpa após 403 ou evento indisponível', async () => {
+   let outcome = null;
+   const h = createHarness('screens/admin/AdminHistorySummaryScreen.js', { props: { route: { params: { eventId: id(1) } } },
+@@ -156,7 +172,9 @@ test('ADMIN-10 atualização mantém dados na falha de rede e limpa após 403 ou
+   try {
+     await flush(h);
+     outcome = new Error('rede');
+-    h.press('Atualizar resumo'); await flush(h);
++    const scroll = h.nodes.find(node => node.type === 'ScrollView');
++    assert.ok(scroll.props.refreshControl?.props.onRefresh);
++    h.act(() => scroll.props.refreshControl.props.onRefresh()); await flush(h);
+     assert.ok(visible(h, 'Dados desatualizados') && visible(h, 'Arena presente'));
+     outcome = { status: 403 };
+     h.press('Tentar novamente'); await flush(h);
+@@ -193,3 +211,22 @@ for (const change of ['conta', 'evento', 'desmontagem']) test(`ADMIN-10 resumo i
+     try { h.unmount(); } finally { old.resolve(summary(1, 'Resumo antigo')); }
+   }
+ });
++
++test('ADMIN-10.1 resumo mostra comentário como texto, primeiro envio e dimensões independentes', async () => {
++  const comment = '<script>texto simples</script> ' + 'Comentário longo. '.repeat(80);
++  const data = summary(1, 'Evento com comentários');
++  data.comments = [{ comment, rating: 4, submittedAt: closedAt }];
++  data.audience.age = { available: false, reason: 'NO_HISTORY' };
++  data.audience.gender = { available: true, items: [{ category: 'Outro', label: 'Outro', count: 1, percent: 100 },
++    { category: 'Feminino', label: 'Feminino', count: 0, percent: 0 }] };
++  const h = createHarness('screens/admin/AdminHistorySummaryScreen.js', { props: { route: { params: { eventId: id(1) } } },
++    authContext: verifiedAdminAuth({ httpClient: { get: async () => data } }) });
++  try {
++    await flush(h);
++    const text = h.nodes.find(node => node.type === 'Text' && textOf(node) === comment);
++    assert.ok(text);assert.equal(text.props.selectable, true);
++    assert.ok(visible(h, 'Primeiro envio:') && visible(h, '4 / 5'));
++    assert.ok(visible(h, 'Indisponível por falta de histórico adequado.') && visible(h, 'Outro: 1') && visible(h, '100.0%') && visible(h, 'Feminino: 0'));
++    assert.ok(!visible(h, 'Ver tudo') && !visible(h, 'Jogos selecionados'));
++  } finally { h.unmount(); }
++});
+diff --git a/app/tests/adminRealEvents.test.cjs b/app/tests/adminRealEvents.test.cjs
+index f0e35bb11ac2a0d992bd5f10b29b0273a2d2de16..c7e8953491880bd889eaf4ac7df3f613b6d6f9ef 100644
+--- a/app/tests/adminRealEvents.test.cjs
++++ b/app/tests/adminRealEvents.test.cjs
+@@ -317,7 +317,7 @@ test('destino BI valida área e confirma evento com leitura autenticada', async
+       calls.push([url, options.auth]);
+       return { event: event(2), observedAt: '2026-11-26T12:00:00Z', overview: {participations:0,arenaEntries:0,completed:0,absent:0}, ranking: [],
+         ratings: {count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
+-        durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{available:false} };
++        durationA:{population:0,meanSeconds:null},durationB:{population:0,meanSeconds:null},audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } } };
+     } } }),
+   });
+   try {
+diff --git a/app/tests/roleRoutingIntegration.test.cjs b/app/tests/roleRoutingIntegration.test.cjs
+index 4cb74b771dcd2bc14cd967580ad777c1dc5dd38b..60f28246b75e3ca50fe0dae34fcced2d72b761e9 100644
+--- a/app/tests/roleRoutingIntegration.test.cjs
++++ b/app/tests/roleRoutingIntegration.test.cjs
+@@ -137,7 +137,7 @@ function createIntegration({ initialToken = null, initialUser, control = {} }) {
+       }
+       if (control.realAdmin && (target.startsWith('screens/admin/') || target === 'data/adminDemoData' ||
+         ['services/adminEventsService', 'services/adminEventSetupService', 'services/adminEventOperationService',
+-          'services/adminHistoryService', 'services/adminBiService'].includes(target))) {
++          'services/adminHistoryService', 'services/adminBiService', 'services/adminAudienceService'].includes(target))) {
+         return load(`${target}.js`);
+       }
+       if (control.realStaff && ['screens/staff/StaffEventsNavigator', 'services/staffEventsService',
+@@ -1345,7 +1345,7 @@ test('ADMIN-10 a aba Histórico abre o resumo real na pilha Admin e retorna à a
+         return { event: { ...event, scheduledDurationSeconds: 7200, closedEarly: false }, observedAt: closedAt,
+           overview: { participations: 1, completed: 0 }, ranking: [],
+           ratings: { count: 0, mean: null, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: 0, percent: 0 })) },
+-          durationA: { meanSeconds: null, population: 0 } };
++          durationA: { meanSeconds: null, population: 0 }, comments: [], audience: { age: {available:false,reason:'NO_HISTORY'}, gender: {available:false,reason:'NO_HISTORY'} } };
+       }
+       return undefined;
+     } } });
+@@ -1356,7 +1356,9 @@ test('ADMIN-10 a aba Histórico abre o resumo real na pilha Admin e retorna à a
+     assert.ok(app.hasText(event.name));
+     await app.press('Ver resumo');
+     assert.equal(app.activeRoute(), 'AdminHistorySummary');
+-    assert.ok(app.hasText('Visualização pendente de aprovação da política de privacidade.'));
++    await app.act(async () => { await new Promise(resolve => setImmediate(resolve)); });
++    assert.equal(seen.filter(route => route === summaryPath).length, 1);
++    assert.ok(app.hasText('Sem comentários.'));
+     await app.press('Voltar ao Histórico');
+     assert.equal(app.activeRoute(), 'Histórico');
+     assert.equal(app.buttonProps('Histórico').accessibilityState.selected, true);
+diff --git a/backend/src/events/admin-audience.ts b/backend/src/events/admin-audience.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..84a85edbcd82ff1e2886f0c870d3c3ac8de34c08
+--- /dev/null
++++ b/backend/src/events/admin-audience.ts
+@@ -0,0 +1,79 @@
++import { sql } from 'drizzle-orm';
++import { z } from 'zod';
++
++const cell = z.object({ category: z.string(), label: z.string(), count: z.number().int().nonnegative(), percent: z.number().min(0).max(100) });
++export const audienceDimension = z.discriminatedUnion('available', [
++  z.object({ available: z.literal(true), items: z.array(cell).min(1) }),
++  z.object({ available: z.literal(false), reason: z.enum(['NO_HISTORY', 'INSUFFICIENT_SAMPLE', 'INCOMPATIBLE_VERSION']) }),
++]);
++export const audienceSchema = z.object({ age: audienceDimension, gender: audienceDimension, games: audienceDimension });
++export const commentPreviewSchema = z.array(z.object({ comment: z.string().refine(s => [...s].length <= 2000), rating: z.number().int().min(1).max(5), submittedAt: z.string().datetime() })).max(3);
++export type AudienceAggregate = { dimension: string; category: string; label: string; n: number; denominator: number; incompatible: boolean };
++/** Compatibility name retained; only integrity checks remain, never sample-size suppression. */
++export function suppressAudienceDimension(counts: ReadonlyMap<string, number>, denominator: number) {
++  if (!Number.isSafeInteger(denominator) || denominator < 0 ||
++      [...counts.values()].some(n => !Number.isSafeInteger(n) || n < 0 || n > denominator))
++    throw new Error('Invalid audience aggregate.');
++  if (denominator === 0 || !counts.size || ![...counts.values()].some(n => n > 0)) return null;
++  return [...counts].map(([category, n]) => ({ category, percent: n * 100 / denominator }));
++}
++export function discloseAudience(rows: readonly AudienceAggregate[]) {
++  const dimension = (name: string) => {
++    const group = rows.filter(r => r.dimension === name);
++    const denominator = group[0]?.denominator ?? 0;
++    if (group.some(r => r.denominator !== denominator || typeof r.incompatible !== 'boolean') ||
++        new Set(group.map(r => r.category)).size !== group.length)
++      throw new Error('Invalid audience aggregate.');
++    const counts = new Map(group.map(r => [r.category, r.n]));
++    const values = suppressAudienceDimension(counts, denominator);
++    if (name !== 'games' && group.reduce((sum, r) => sum + r.n, 0) !== denominator)
++      throw new Error('Invalid audience aggregate.');
++    if (group.some(r => r.incompatible)) return { available: false as const, reason: 'INCOMPATIBLE_VERSION' as const };
++    if (!values) return { available: false as const, reason: 'NO_HISTORY' as const };
++    return { available: true as const, items: group.map(r => ({ category: r.category, label: r.label, count: r.n, percent: r.n * 100 / denominator })) };
++  };
++  return audienceSchema.parse({ age: dimension('age'), gender: dimension('gender'), games: dimension('games') });
++}
++
++/** Only grouped counts cross the SQL boundary. No profile fallback and no raw snapshots. */
++export function audienceQuery(eventId: string) {
++  return sql`WITH first_entry AS (
++    SELECT DISTINCT ON (p.user_id) p.id FROM participations p
++    WHERE p.event_id=${eventId}::uuid AND p.arena_entered_at IS NOT NULL
++    ORDER BY p.user_id,p.arena_entered_at,p.id
++  ), snapshots AS (
++    SELECT s.* FROM first_entry p LEFT JOIN participation_profile_snapshots s ON s.participation_id=p.id
++  ), compatibility AS (
++    SELECT count(DISTINCT questionnaire_version_id)>1 OR coalesce(bool_or(answers->'schemaVersion' IS DISTINCT FROM '1'::jsonb),false) AS bad FROM snapshots WHERE participation_id IS NOT NULL
++  ), categories(dimension,category,label) AS (VALUES
++    ('age','under_18','Até 17 anos'),('age','18_24','18 a 24 anos'),('age','25_34','25 a 34 anos'),('age','35_plus','35 anos ou mais'),
++    ('gender','Feminino','Feminino'),('gender','Masculino','Masculino'),('gender','Outro','Outro'),('gender','Prefiro não informar','Prefiro não informar')
++  ), age_gender AS (
++    SELECT s.participation_id,c.dimension,c.category,c.label FROM snapshots s JOIN categories c
++    ON (c.dimension='age' AND s.age_band_at_event=c.category)
++      OR (c.dimension='gender' AND s.answers->'schemaVersion'='1'::jsonb AND s.answers->>'gender'=c.category)
++  ), valid_games AS (
++    SELECT s.participation_id,s.games_snapshot FROM snapshots s
++    WHERE jsonb_typeof(s.games_snapshot)='array' AND jsonb_array_length(CASE WHEN jsonb_typeof(s.games_snapshot)='array' THEN s.games_snapshot ELSE '[]'::jsonb END)>0
++    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.games_snapshot)='array' THEN s.games_snapshot ELSE '[]'::jsonb END) g
++      WHERE jsonb_typeof(g->'isCurated') IS DISTINCT FROM 'boolean' OR coalesce(g->>'gameId','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
++  ), selected_games AS (
++    SELECT v.participation_id,g->>'gameId' AS category,min(g->>'name') AS label
++    FROM valid_games v CROSS JOIN LATERAL jsonb_array_elements(v.games_snapshot) g WHERE g->>'isCurated'='true'
++    GROUP BY v.participation_id,g->>'gameId'
++  ), game_counts AS (
++    SELECT category,min(label) AS label,count(*)::int AS n FROM selected_games GROUP BY category
++  ) SELECT c.dimension,c.category,c.label,count(a.participation_id)::int AS n,
++      (SELECT count(*)::int FROM age_gender d WHERE d.dimension=c.dimension) AS denominator,
++      (c.dimension='gender' AND (SELECT bad FROM compatibility)) AS incompatible
++    FROM categories c LEFT JOIN age_gender a ON a.dimension=c.dimension AND a.category=c.category GROUP BY c.dimension,c.category,c.label
++    UNION ALL SELECT 'games',g.category,coalesce(g.label,'Jogo selecionado'),g.n,
++      (SELECT count(*)::int FROM valid_games),(SELECT bad FROM compatibility) FROM game_counts g
++    ORDER BY dimension,category`;
++}
++export function commentsQuery(eventId: string) {
++  return sql`SELECT v.comment,v.rating,to_char(v.submitted_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "submittedAt"
++    FROM evaluations v JOIN participations p ON p.id=v.participation_id
++    WHERE p.event_id=${eventId}::uuid AND v.comment IS NOT NULL AND v.comment !~ '^[[:space:]]*$'
++    ORDER BY v.submitted_at DESC,v.id DESC LIMIT 3`;
++}
+diff --git a/backend/src/events/admin-bi.ts b/backend/src/events/admin-bi.ts
+index f3a8a7884762f4fc154de3890bfc14e29579f6d4..502baaa005ea35781c207e42c3265e034acb63f7 100644
+--- a/backend/src/events/admin-bi.ts
++++ b/backend/src/events/admin-bi.ts
+@@ -1,3 +1,5 @@
++export { suppressAudienceDimension } from './admin-audience';
++import { audienceSchema, suppressAudienceDimension } from './admin-audience';
+ import { sql } from 'drizzle-orm';
+ import { z } from 'zod';
+ 
+@@ -10,7 +12,7 @@ export const eventBiSchema = z.object({
+   ranking: z.array(z.object({ id: z.string().uuid(), name: z.string(), completed: count, percent: z.number().min(0).max(100) })),
+   ratings: z.object({ count, mean: z.number().min(1).max(5).nullable(), distribution: z.array(z.object({ stars: z.number().int().min(1).max(5), count, percent: z.number().min(0).max(100) })).length(5) }),
+   durationA: duration, durationB: duration,
+-  audience: z.object({ available: z.literal(false), reason: z.literal('PRIVACY_POLICY_PENDING') }),
++  audience: audienceSchema,
+ });
+ 
+ /** Independent aggregates prevent fan-out across participations, sessions and evaluations. */
+@@ -45,14 +47,6 @@ export function eventBiQuery(eventId: string) {
+   ) AS metrics`;
+ }
+ 
+-/** Synthetic preparation only. Suppress the entire dimension if any cell/complement is small.
+- * No denominator, suppressed category or partial breakdown leaves this boundary. */
+-export function suppressAudienceDimension(counts: ReadonlyMap<string, number>, denominator: number) {
+-  if (!Number.isSafeInteger(denominator) || denominator < 20 || !counts.size
+-      || [...counts.values()].some(n => !Number.isSafeInteger(n) || n < 10 || denominator - n < 10)) return null;
+-  return [...counts].map(([category, n]) => ({ category, percent: n * 100 / denominator }));
+-}
+-
+ type AudienceSnapshot = { userId: string; participationId: string; enteredAt: string | null;
+   questionnaireVersionId: string; answers: unknown; gamesSnapshot: unknown };
+ /** Synthetic-only preparation. The public endpoint never calls this or exposes these inputs. */
+diff --git a/backend/src/events/admin-configuration-query.service.ts b/backend/src/events/admin-configuration-query.service.ts
+index 46895a3a4a41a46580ebfd5c8c816cc481ebbd65..53db2f4371ff9b220175610e2b544f8e5f441528 100644
+--- a/backend/src/events/admin-configuration-query.service.ts
++++ b/backend/src/events/admin-configuration-query.service.ts
+@@ -1,3 +1,4 @@
++import { audienceQuery, discloseAudience, commentsQuery, type AudienceAggregate } from './admin-audience';
+ import { Inject, Injectable } from "@nestjs/common";
+ import { sql } from "drizzle-orm";
+ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+@@ -31,7 +32,7 @@ export class AdminConfigurationQueryService {
+       const metrics = (await tx.execute<{ metrics: Record<string, unknown> }>(eventBiQuery(eventId))).rows[0].metrics;
+       return eventBiSchema.parse({ ...metrics,
+         event: { id: row.id, name: row.name, timezone: row.timezone, effectivePhase: row.effectivePhase },
+-        observedAt: row.observedAt, audience: { available: false, reason: 'PRIVACY_POLICY_PENDING' } });
++        observedAt: row.observedAt, audience: discloseAudience((await tx.execute<AudienceAggregate>(audienceQuery(eventId))).rows) });
+     });
+   }
+   history(actor: ConfigurationActor, page: HistoryPage) {
+@@ -47,7 +48,9 @@ export class AdminConfigurationQueryService {
+       const { rows: [event] } = await tx.execute(closedEventIdentificationQuery(eventId));
+       if (!event) failConfiguration('resource_not_found');
+       const { rows: [{ metrics }] } = await tx.execute<{ metrics: Record<string, unknown> }>(eventBiQuery(eventId));
+-      return historySummary.parse({ ...metrics, event, observedAt: event.observedAt });
++      const audience = discloseAudience((await tx.execute<AudienceAggregate>(audienceQuery(eventId))).rows);
++      const comments = (await tx.execute(commentsQuery(eventId))).rows;
++      return historySummary.parse({ ...metrics, event, observedAt: event.observedAt, audience: { age: audience.age, gender: audience.gender }, comments });
+     });
+   }
+   private snapshot<T>(actor:ConfigurationActor,read:(tx:DatabaseTransactionExecutor)=>Promise<T>,requireVerifiedEmail=false){return this.database.transaction(async tx=>{
+diff --git a/backend/src/events/admin-event-history.ts b/backend/src/events/admin-event-history.ts
+index 1ec0af7c6de16b7bb216d11dd56b63b5f24c24a4..837e684a42dd12ab6b42fae0c054ff25239aa65c 100644
+--- a/backend/src/events/admin-event-history.ts
++++ b/backend/src/events/admin-event-history.ts
+@@ -1,3 +1,4 @@
++import { audienceSchema, commentPreviewSchema } from './admin-audience';
+ import { sql, type SQL } from 'drizzle-orm';
+ import { z } from 'zod';
+ import { operationUuid } from '../common/http/operation-validation';
+@@ -41,6 +42,8 @@ export const historyCard = historyEvent.extend({
+   evaluationMean: eventBiSchema.shape.ratings.shape.mean,
+ });
+ export const historySummary = eventBiSchema.pick({ observedAt: true, ranking: true, ratings: true, durationA: true }).extend({
++  audience: audienceSchema.pick({ age: true, gender: true }),
++  comments: commentPreviewSchema,
+   event: historyEvent.extend({
+     scheduledDurationSeconds: z.number().nonnegative().finite(),
+     closedEarly: z.boolean(),
+diff --git a/backend/src/participations/age-band.ts b/backend/src/participations/age-band.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bac67b9a6ad6d17d02b4bca117381f075c8d1a59
+--- /dev/null
++++ b/backend/src/participations/age-band.ts
+@@ -0,0 +1,14 @@
++/** Civil birthday policy: a Feb 29 birthday completes a year on March 1 in non-leap years. */
++export function ageBandAtParticipation(birth: unknown, instant: string, timezone: string): string | null {
++  if (typeof birth !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(birth)) return null;
++  const date = new Date(`${birth}T12:00:00Z`);
++  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== birth) return null;
++  try {
++    const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(instant));
++    const part = (name: string) => Number(parts.find(p => p.type === name)?.value);
++    const [year, month, day] = birth.split('-').map(Number);
++    const age = part('year') - year - (part('month') < month || part('month') === month && part('day') < day ? 1 : 0);
++    if (!Number.isInteger(age) || age < 0) return null;
++    return age < 18 ? 'under_18' : age < 25 ? '18_24' : age < 35 ? '25_34' : '35_plus';
++  } catch { return null; }
++}
+diff --git a/backend/src/participations/participations.service.ts b/backend/src/participations/participations.service.ts
+index 3c7c4d027467abe40ce496c697a03cd058762f6b..0dcec55e7997760d20bcae1e4184054c70c12a6c 100644
+--- a/backend/src/participations/participations.service.ts
++++ b/backend/src/participations/participations.service.ts
+@@ -1,3 +1,4 @@
++import { ageBandAtParticipation } from './age-band';
+ import { Inject, Injectable } from "@nestjs/common";
+ import { and, asc, eq, inArray, sql } from "drizzle-orm";
+ import { randomUUID } from "node:crypto";
+@@ -493,6 +494,7 @@ export class ParticipationsService {
+ 
+         const [profile] = await tx
+           .select({
++            birthDate: schema.profiles.birthDate,
+             gender: schema.profiles.gender,
+             otherGender: schema.profiles.otherGender,
+             education: schema.profiles.education,
+@@ -527,7 +529,7 @@ export class ParticipationsService {
+         }
+ 
+         const [event] = await tx
+-          .select({ externalQueueEnabled: schema.events.externalQueueEnabled })
++          .select({ externalQueueEnabled: schema.events.externalQueueEnabled, timezone: schema.events.timezone })
+           .from(schema.events)
+           .where(eq(schema.events.id, input.eventId))
+           .limit(1);
+@@ -578,7 +580,7 @@ export class ParticipationsService {
+           questionnaireVersionId: profile.questionnaireVersionId,
+           answers,
+           gamesSnapshot,
+-          ageBandAtEvent: null,
++          ageBandAtEvent: ageBandAtParticipation(profile.birthDate, decision.iso, event.timezone),
+           capturedAt: decisionAt,
+         });
+ 
+diff --git a/backend/test/integration/admin-audience.integration.test.ts b/backend/test/integration/admin-audience.integration.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6af219f3bd9847951ffa58ae3abccbed3e2d3911
+--- /dev/null
++++ b/backend/test/integration/admin-audience.integration.test.ts
+@@ -0,0 +1,91 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { randomUUID } from 'node:crypto';
++import { Pool } from 'pg';
++import { PgDialect } from 'drizzle-orm/pg-core';
++import { readMigrationFiles } from 'drizzle-orm/migrator';
++import { resolve } from 'node:path';
++import { audienceQuery, commentsQuery, discloseAudience, type AudienceAggregate } from '../../src/events/admin-audience';
++import { assertAdminRoleManagementTestDatabaseUrls, startAdminRoleManagementAfterPreflight } from './admin-role-management-db-guard';
++
++test('ADMIN-10.1 SQL: first entered snapshots, multiple games, suppression and current comment preview',async()=>{
++  const pool=new Pool({connectionString:assertAdminRoleManagementTestDatabaseUrls(process.env),ssl:false,max:1,connectionTimeoutMillis:2000,statement_timeout:10000});
++  try {
++    const migrations=readMigrationFiles({migrationsFolder:resolve(__dirname,'../../drizzle')}).map(m=>String(m.folderMillis));
++    await startAdminRoleManagementAfterPreflight(pool,migrations,async()=>{
++      const client=await pool.connect();
++      try {
++        await client.query('BEGIN');
++        for(const table of ['participations','participation_profile_snapshots','evaluations'])
++          await client.query(`CREATE TEMP TABLE ${table} ON COMMIT DROP AS SELECT * FROM public.${table} WITH NO DATA`);
++        const event=randomUUID(),other=randomUUID(),version=randomUUID(),game=randomUUID(),game2=randomUUID();const ids:string[]=[];
++        const aggregate=async()=>{const q=new PgDialect().sqlToQuery(audienceQuery(event));return discloseAudience((await client.query<AudienceAggregate>(q.sql,q.params)).rows);};
++        for(let i=0;i<20;i++) {
++          const id=randomUUID(),user=randomUUID();ids.push(id);
++          for(const [p,at,age,gender] of [[id,'2026-01-01',i<10?'under_18':'18_24',i<10?'Outro':'Prefiro não informar'],[randomUUID(),'2026-01-02','35_plus','Masculino']] as const) {
++            await client.query('INSERT INTO participations(id,user_id,event_id,arena_entered_at) VALUES($1,$2,$3,$4)',[p,user,event,at]);
++            const games=i<10?[{gameId:game,name:'Canônico',isCurated:true},{gameId:game,name:'Canônico',isCurated:true},{gameId:game2,name:'Segundo jogo',isCurated:true},{gameId:randomUUID(),name:'PRIVATE',isCurated:false}]:[{gameId:randomUUID(),name:'PRIVATE',isCurated:false}];
++            await client.query('INSERT INTO participation_profile_snapshots(participation_id,questionnaire_version_id,answers,games_snapshot,age_band_at_event) VALUES($1,$2,$3,$4,$5)',[p,version,JSON.stringify({schemaVersion:1,gender,otherGender:'PRIVATE'}),JSON.stringify(games),age]);
++          }
++        }
++        const ignored=randomUUID();await client.query('INSERT INTO participations(id,user_id,event_id) VALUES($1,$2,$3)',[ignored,randomUUID(),event]);
++        await client.query('INSERT INTO participations(id,user_id,event_id,arena_entered_at) VALUES($1,$2,$3,now())',[randomUUID(),randomUUID(),other]);
++        // The first entered participation has no snapshot; its later valid reentry
++        // must never fill the missing historical record or change denominators.
++        const missingUser=randomUUID(),missingFirst=randomUUID(),later=randomUUID();
++        await client.query('INSERT INTO participations(id,user_id,event_id,arena_entered_at) VALUES($1,$2,$3,$4),($5,$2,$3,$6)',[missingFirst,missingUser,event,'2025-12-01',later,'2026-03-01']);
++        await client.query('INSERT INTO participation_profile_snapshots(participation_id,questionnaire_version_id,answers,games_snapshot,age_band_at_event) VALUES($1,$2,$3,$4,$5)',[later,version,JSON.stringify({schemaVersion:1,gender:'Masculino'}),JSON.stringify([{gameId:game,name:'Canonical',isCurated:true}]),'35_plus']);
++        const result=await aggregate();
++        assert.equal(result.age.available,true);assert.equal(result.gender.available,true);assert.equal(result.games.available,true);
++        if(result.age.available)assert.deepEqual(result.age.items.map(r=>r.count).sort((a,b)=>a-b),[0,0,10,10]);
++        if(result.games.available){assert.equal(result.games.items.length,2);assert.equal(result.games.items[0].count,10);assert.equal(result.games.items[0].percent,50);}
++        assert.equal(JSON.stringify(result).includes('PRIVATE'),false);
++        if(result.gender.available) assert.deepEqual(result.gender.items.map(r=>r.count).sort((a,b)=>a-b),[0,0,10,10]);
++        await client.query("UPDATE participation_profile_snapshots SET answers=jsonb_set(answers,'{schemaVersion}','2') WHERE participation_id=$1",[ids[0]]);
++        const incompatible=await aggregate();
++        assert.deepEqual(incompatible.gender,{available:false,reason:'INCOMPATIBLE_VERSION'});
++        assert.deepEqual(incompatible.games,{available:false,reason:'INCOMPATIBLE_VERSION'});
++        await client.query("UPDATE participation_profile_snapshots SET answers=jsonb_set(answers,'{schemaVersion}','1') WHERE participation_id=$1",[ids[0]]);
++        const emptyEvent=randomUUID();
++        await client.query('INSERT INTO participations(id,user_id,event_id,arena_entered_at) VALUES($1,$2,$3,now())',[randomUUID(),randomUUID(),emptyEvent]);
++        const emptyQuery=new PgDialect().sqlToQuery(audienceQuery(emptyEvent));
++        const empty=discloseAudience((await client.query<AudienceAggregate>(emptyQuery.sql,emptyQuery.params)).rows);
++        for(const dimension of [empty.age,empty.gender,empty.games]) assert.deepEqual(dimension,{available:false,reason:'NO_HISTORY'});
++        await client.query('UPDATE participation_profile_snapshots SET age_band_at_event=NULL WHERE participation_id=$1',[ids[0]]);
++        const reduced=(await aggregate()).age;
++        assert.equal(reduced.available,true);
++        if(reduced.available) { assert.equal(reduced.items.reduce((sum,r)=>sum+r.count,0),19); assert.ok(reduced.items.some(r=>r.count===9)); }
++        for(let i=0;i<5;i++)await client.query("INSERT INTO evaluations(id,participation_id,rating,comment,submitted_at) VALUES($1,$2,2,$3,$4)",[randomUUID(),ids[i],i===4?'   ':`Comment ${i}`,i===0?'2026-02-01':'2026-01-01']);
++        await client.query("UPDATE evaluations SET rating=5,comment='<b>current</b>' WHERE participation_id=$1",[ids[0]]);
++        const q=new PgDialect().sqlToQuery(commentsQuery(event));const first=(await client.query(q.sql,q.params)).rows;
++        assert.equal(first.length,3);assert.equal(first[0].comment,'<b>current</b>');assert.equal(first[0].rating,5);assert.deepEqual((await client.query(q.sql,q.params)).rows,first);
++        assert.ok(first.every(r=>Object.keys(r).sort().join(',')==='comment,rating,submittedAt'));
++        await client.query('UPDATE evaluations SET comment=NULL WHERE participation_id=$1',[ids[0]]);
++        const removed=(await client.query(q.sql,q.params)).rows;assert.ok(removed.every(r=>r.comment!=='<b>current</b>'));
++        assert.equal(removed.length,3);
++        // Reuse the same guarded temporary transaction for the population matrix.
++        for(const population of [0,1,5,19,20,30]) {
++          await client.query('DELETE FROM pg_temp.evaluations');
++          await client.query('DELETE FROM pg_temp.participation_profile_snapshots');
++          await client.query('DELETE FROM pg_temp.participations');
++          for(let i=0;i<population;i++) {
++            const p=randomUUID(),user=randomUUID();
++            await client.query('INSERT INTO participations(id,user_id,event_id,arena_entered_at) VALUES($1,$2,$3,now())',[p,user,event]);
++            await client.query('INSERT INTO participation_profile_snapshots(participation_id,questionnaire_version_id,answers,games_snapshot,age_band_at_event) VALUES($1,$2,$3,$4,$5)',[p,version,JSON.stringify({schemaVersion:1,gender:'Outro'}),JSON.stringify([{gameId:game,name:'Canonical',isCurated:true},{gameId:game,name:'Canonical',isCurated:true},{gameId:game2,name:'Second',isCurated:true}]),'under_18']);
++          }
++          const matrix=await aggregate();
++          for(const dimension of [matrix.age,matrix.gender,matrix.games]) {
++            if(!population) assert.deepEqual(dimension,{available:false,reason:'NO_HISTORY'});
++            else { assert.equal(dimension.available,true); if(dimension.available) assert.ok(dimension.items.some(r=>r.count===population && r.percent===100)); }
++          }
++          if(population) {
++            await client.query('UPDATE participation_profile_snapshots SET games_snapshot=$1',[JSON.stringify([{gameId:game,name:'PRIVATE',isCurated:false}])]);
++            assert.deepEqual((await aggregate()).games,{available:false,reason:'NO_HISTORY'});
++            await client.query('UPDATE participation_profile_snapshots SET age_band_at_event=NULL');
++            assert.deepEqual((await aggregate()).age,{available:false,reason:'NO_HISTORY'});
++          }
++        }
++      } finally {try {await client.query('ROLLBACK');}finally {client.release();}}
++    });
++  }finally {await pool.end();}
++});
+diff --git a/backend/test/integration/participations-creation.integration.test.ts b/backend/test/integration/participations-creation.integration.test.ts
+index 755ea201d7d4d41bf409956f388d41bfe4c895ac..62ef8b796f7ed38ac92abcb4e21d05e2272a867d 100644
+--- a/backend/test/integration/participations-creation.integration.test.ts
++++ b/backend/test/integration/participations-creation.integration.test.ts
+@@ -1,34 +1,26 @@
++import { assertAdminRoleManagementTestDatabaseUrls, startAdminRoleManagementAfterPreflight } from './admin-role-management-db-guard';
++import { readMigrationFiles } from 'drizzle-orm/migrator';
++import { resolve } from 'node:path';
++import { ageBandAtParticipation } from '../../src/participations/age-band';
+ import assert from "node:assert/strict";
+ import { randomUUID } from "node:crypto";
+-import { after, test } from "node:test";
++import { after, before, test } from "node:test";
+ import { drizzle } from "drizzle-orm/node-postgres";
+-import { Pool } from "pg";
++import { Pool, type PoolClient } from "pg";
+ import * as schema from "../../src/database/schema";
+ import type { DatabaseTransactionExecutor } from "../../src/database/database-executor";
+ import { EventsService } from "../../src/events/events.service";
+ import { ParticipationsService } from "../../src/participations/participations.service";
+ 
+-const databaseUrlValue = process.env.DATABASE_URL;
+-const testDatabaseUrlValue = process.env.EVENTS_TEST_DATABASE_URL;
+-if (!databaseUrlValue || !testDatabaseUrlValue) {
+-  throw new Error("DATABASE_URL e EVENTS_TEST_DATABASE_URL precisam apontar ao banco descartável arenago_events_test.");
+-}
+-const databaseUrl = new URL(databaseUrlValue);
+-const testDatabaseUrl = new URL(testDatabaseUrlValue);
+-const isLocal = (hostname: string) => ["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname);
+-const isAuthorized = (url: URL) => isLocal(url.hostname)
+-  && url.port === "55432"
+-  && url.pathname.replace(/^\//, "") === "arenago_events_test";
+-if (!isAuthorized(databaseUrl) || !isAuthorized(testDatabaseUrl)
+-  || databaseUrl.hostname !== testDatabaseUrl.hostname
+-  || databaseUrl.port !== testDatabaseUrl.port
+-  || databaseUrl.pathname !== testDatabaseUrl.pathname) {
+-  throw new Error("Ambas as URLs precisam apontar ao mesmo localhost:55432/arenago_events_test.");
+-}
+-
++const testDatabaseUrlValue = assertAdminRoleManagementTestDatabaseUrls(process.env);
+ const appName = `arena-join-create-${randomUUID()}`;
+ const servicePool = new Pool({ connectionString: testDatabaseUrlValue, application_name: appName, max: 6 });
+ const fixturePool = new Pool({ connectionString: testDatabaseUrlValue, max: 4 });
++let preflightPassed = false;
++before(async () => {
++  const migrations = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../drizzle') }).map(m => String(m.folderMillis));
++  await startAdminRoleManagementAfterPreflight({ connect: () => servicePool.connect(), end: async () => undefined }, migrations, async () => { preflightPassed = true; });
++});
+ const database = drizzle(servicePool, { schema });
+ const service = new ParticipationsService(database, new EventsService(database));
+ const fixtureTime = new Date();
+@@ -44,10 +36,22 @@ interface Fixtures {
+   games: string[];
+   participations: string[];
+ }
++const pendingJoins: Array<ReturnType<ParticipationsService['createParticipation']>> = [];
++function trackedJoin(input: Parameters<ParticipationsService['createParticipation']>[0]) {
++  const promise = service.createParticipation(input);
++  pendingJoins.push(promise);
++  void promise.catch(() => undefined); // Observe immediately; after() still reports rejected results.
++  return promise;
++}
+ const fixtures: Fixtures = { users: [], events: [], roles: [], experiences: [], stations: [], versions: [], games: [], participations: [] };
+ after(async () => {
+-  await cleanup();
+-  await Promise.all([servicePool.end(), fixturePool.end()]);
++  const errors: unknown[] = [];
++  const joins = await Promise.allSettled(pendingJoins);
++  for (const result of joins) if (result.status === 'rejected') errors.push(result.reason);
++  try { if (preflightPassed) await cleanup(); } catch (error) { errors.push(error); }
++  const ended = await Promise.allSettled([servicePool.end(), fixturePool.end()]);
++  for (const result of ended) if (result.status === 'rejected') errors.push(result.reason);
++  if (errors.length) throw new AggregateError(errors, 'Falha na limpeza ou encerramento dos pools de ingresso.');
+ });
+ 
+ async function createUser(active = true, verified = false): Promise<string> {
+@@ -141,6 +145,24 @@ async function cleanup(): Promise<void> {
+   fixtures.participations.length = 0;
+ }
+ 
++async function rollbackLocker(client: PoolClient, primary: unknown): Promise<never> {
++  try { await client.query('ROLLBACK'); }
++  catch (rollbackError) { throw new AggregateError([primary, rollbackError], 'Falha primaria e rollback do locker.'); }
++  throw primary;
++}
++
++async function acquireLocker(table: 'events' | 'users', id: string): Promise<PoolClient> {
++  const client = await fixturePool.connect();
++  try {
++    await client.query('BEGIN');
++    await client.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
++    return client;
++  } catch (error) {
++    try { return await rollbackLocker(client, error); }
++    finally { client.release(true); }
++  }
++}
++
+ async function waitUntilBlocked(): Promise<void> {
+   const deadline = Date.now() + 5_000;
+   while (Date.now() < deadline) {
+@@ -213,7 +235,8 @@ test("cria participação e snapshot, e repete a mesma resposta idempotente", as
+   });
+   assert.deepEqual(row.games_snapshot, gamesSnapshot);
+   assert.equal(JSON.stringify(row.answers).includes("birthDate"), false);
+-  assert.equal(row.age_band_at_event, null);
++  assert.equal(row.age_band_at_event, ageBandAtParticipation('1990-02-03', row.joined_at.toISOString(), 'America/Sao_Paulo'));
++  assert.equal(row.age_band_at_event, '35_plus');
+   assert.equal(row.captured_at.getTime(), row.joined_at.getTime());
+   assert.equal(row.queue_entries, 0);
+   const originalSnapshot = {
+@@ -253,16 +276,16 @@ test("ingresso direto à arena e concorrência da mesma chave produzem efeito ú
+   const userId = await createUser();
+   await completeProfile(userId);
+   const key = randomUUID();
+-  const locker = await fixturePool.connect();
+-  await locker.query("BEGIN");
+-  await locker.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
+-  const firstRun = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
+-  const secondRun = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
++  const locker = await acquireLocker('events', eventId);
++  const firstRun = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
++  const secondRun = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
+   try {
+     await waitUntilBlocked();
+-  } finally {
+     await locker.query("COMMIT");
+-    locker.release();
++  } catch (error) {
++    await rollbackLocker(locker, error);
++  } finally {
++    locker.release(true);
+   }
+   const [firstResult, secondResult] = await Promise.all([firstRun, secondRun]);
+   assert.equal(firstResult.kind, "created");
+@@ -300,12 +323,16 @@ test("FIFO cresce em concorrência, conflito por pedido diferente e reingresso c
+   assert.deepEqual(conflictingReuse, { kind: "request_conflict", operationId: (await fixturePool.query("SELECT id FROM idempotency_operations WHERE actor_user_id=$1 AND idempotency_key=$2", [userA, keyA])).rows[0].id });
+ 
+   await fixturePool.query("UPDATE participations SET status='finished',finished_at=clock_timestamp(),finish_reason='participant_finished' WHERE id=$1", [joinA.participationId]);
++  await fixturePool.query("UPDATE profiles SET birth_date='2010-01-01' WHERE user_id=$1", [userA]);
+   const rejoin = await service.createParticipation({ userId: userA, eventId, idempotencyKey: randomUUID(), expiresAt });
+   assert.equal(rejoin.kind, "created");
+   if (rejoin.kind !== "created") return;
+   fixtures.participations.push(rejoin.participationId);
+   const history = await fixturePool.query("SELECT count(*)::int AS count FROM participation_profile_snapshots WHERE participation_id=ANY($1::uuid[])", [[joinA.participationId, rejoin.participationId]]);
+   assert.equal(history.rows[0].count, 2);
++  const bands = await fixturePool.query('SELECT participation_id,age_band_at_event FROM participation_profile_snapshots WHERE participation_id=ANY($1::uuid[])', [[joinA.participationId,rejoin.participationId]]);
++  assert.equal(bands.rows.find(r=>r.participation_id===joinA.participationId).age_band_at_event,'35_plus');
++  assert.equal(bands.rows.find(r=>r.participation_id===rejoin.participationId).age_band_at_event,ageBandAtParticipation('2010-01-01',new Date().toISOString(),'America/Sao_Paulo'));
+   const lastOrder = await fixturePool.query("SELECT external_last_order::text FROM events WHERE id=$1", [eventId]);
+   assert.equal(lastOrder.rows[0].external_last_order, "3");
+ });
+@@ -383,19 +410,16 @@ test("fechamento confirmado enquanto o ingresso aguarda o lock é respeitado", a
+   const userId = await createUser();
+   await completeProfile(userId);
+   const key = randomUUID();
+-  const locker = await fixturePool.connect();
+-  await locker.query("BEGIN");
+-  await locker.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
+-  const attempt = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
++  const locker = await acquireLocker('events', eventId);
++  const attempt = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
+   try {
+     await waitUntilBlocked();
+     await locker.query("UPDATE events SET status='closed' WHERE id=$1", [eventId]);
+     await locker.query("COMMIT");
+   } catch (error) {
+-    await locker.query("ROLLBACK").catch(() => undefined);
+-    throw error;
++    await rollbackLocker(locker, error);
+   } finally {
+-    locker.release();
++    locker.release(true);
+   }
+   assert.equal((await attempt).kind, "blocked");
+   const persisted = await fixturePool.query(
+@@ -414,19 +438,16 @@ test("corte oficial atingido durante espera pelo lock impede e reverte o ingress
+   const cutoff = new Date(Date.now() + 1_000);
+   await fixturePool.query("UPDATE events SET official_ends_at=$2,operational_deadline_at=$3 WHERE id=$1", [eventId, cutoff, new Date(cutoff.getTime() + 30 * 60_000)]);
+   const key = randomUUID();
+-  const locker = await fixturePool.connect();
+-  await locker.query("BEGIN");
+-  await locker.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
+-  const attempt = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
++  const locker = await acquireLocker('events', eventId);
++  const attempt = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
+   try {
+     await waitUntilBlocked();
+     while (Date.now() < cutoff.getTime()) await new Promise((resolve) => setTimeout(resolve, 10));
+     await locker.query("COMMIT");
+   } catch (error) {
+-    await locker.query("ROLLBACK").catch(() => undefined);
+-    throw error;
++    await rollbackLocker(locker, error);
+   } finally {
+-    locker.release();
++    locker.release(true);
+   }
+   assert.equal((await attempt).kind, "blocked");
+   const persisted = await fixturePool.query(
+@@ -444,19 +465,16 @@ test("snapshot lê o perfil confirmado antes de liberar o lock do usuário", asy
+   const userId = await createUser();
+   await completeProfile(userId);
+   const key = randomUUID();
+-  const locker = await fixturePool.connect();
+-  await locker.query("BEGIN");
+-  await locker.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
+-  const attempt = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
++  const locker = await acquireLocker('users', userId);
++  const attempt = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
+   try {
+     await waitUntilBlocked();
+     await locker.query("UPDATE profiles SET gender='Feminino',education='Médio' WHERE user_id=$1", [userId]);
+     await locker.query("COMMIT");
+   } catch (error) {
+-    await locker.query("ROLLBACK").catch(() => undefined);
+-    throw error;
++    await rollbackLocker(locker, error);
+   } finally {
+-    locker.release();
++    locker.release(true);
+   }
+   const result = await attempt;
+   assert.equal(result.kind, "created");
+diff --git a/backend/test/unit/admin-audience.test.ts b/backend/test/unit/admin-audience.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..29b7da0b42bcb1d1976a7f43a98d09af545cbe38
+--- /dev/null
++++ b/backend/test/unit/admin-audience.test.ts
+@@ -0,0 +1,56 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { PgDialect } from 'drizzle-orm/pg-core';
++import { ageBandAtParticipation as band } from '../../src/participations/age-band';
++import { audienceQuery, commentsQuery, discloseAudience } from '../../src/events/admin-audience';
++
++test('ADMIN-10.1 civil birthdays, all boundaries, leap day and event timezone', () => {
++  for (const [birth, expected] of [['2009-06-02','under_18'],['2008-06-01','18_24'],['2002-06-01','18_24'],['2001-06-01','25_34'],['1992-06-01','25_34'],['1991-06-01','35_plus']] as const)
++    assert.equal(band(birth,'2026-06-01T12:00:00Z','UTC'),expected);
++  assert.equal(band('2008-06-02','2026-06-01T12:00:00Z','UTC'),'under_18');
++  assert.equal(band('2008-02-29','2026-02-28T12:00:00Z','UTC'),'under_18');
++  assert.equal(band('2008-02-29','2026-03-01T12:00:00Z','UTC'),'18_24');
++  assert.equal(band('2008-06-02','2026-06-02T01:00:00Z','America/Sao_Paulo'),'under_18');
++  assert.equal(band('2008-06-02','2026-06-02T01:00:00Z','UTC'),'18_24');
++  for (const birth of [null,'invalid','2026-02-30','2030-01-01']) assert.equal(band(birth,'2026-06-01T12:00:00Z','UTC'),null);
++  assert.equal(band('2000-01-01','bad','UTC'),null);
++});
++
++test('ADMIN-10.1 positive populations disclose zero, unit and unanimous cells independently', () => {
++ for(const population of [0,1,5,19,20,30]) {
++  const row={dimension:'gender',category:'Outro',label:'Outro',n:population,denominator:population,incompatible:false};
++  const result=discloseAudience([row,{...row,category:'Feminino',n:0}]);
++  if(population===0) assert.deepEqual(result.gender,{available:false,reason:'NO_HISTORY'});
++  else { assert.equal(result.gender.available,true); if(result.gender.available) assert.deepEqual(result.gender.items.map(r=>[r.count,r.percent]),[[population,100],[0,0]]); }
++  assert.deepEqual(result.age,{available:false,reason:'NO_HISTORY'});
++  assert.deepEqual(discloseAudience([{...row,incompatible:true},{...row,category:'Feminino',n:0,incompatible:true}]).gender,{available:false,reason:'INCOMPATIBLE_VERSION'});
++ }
++ const row={dimension:'gender',category:'Outro',label:'Outro',n:1,denominator:1,incompatible:false};
++ for(const n of [-1,0.5,2,NaN,Infinity]) assert.throws(()=>discloseAudience([{...row,n}]));
++ for(const denominator of [-1,0,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,2]) assert.throws(()=>discloseAudience([{...row,denominator}]));
++ assert.throws(()=>discloseAudience([row,{...row,category:'Feminino',denominator:2}]));
++ assert.throws(()=>discloseAudience([row,row]));
++ const result=discloseAudience([row,{...row,dimension:'age',category:'under_18',n:5,denominator:5},{...row,dimension:'games',category:'a',n:1,denominator:2},{...row,dimension:'games',category:'b',n:2,denominator:2}]);
++ assert.ok(result.age.available && result.gender.available && result.games.available);
++ if(result.games.available) assert.deepEqual(result.games.items.map(r=>r.percent),[50,100]);
++});
++
++test('ADMIN-10.1 aggregate and comment SQL stays parameterized, isolated and reduced', () => {
++  const id='abcdef00-0000-4000-8000-000000000001';const dialect=new PgDialect();
++  const query=dialect.sqlToQuery(audienceQuery(id));assert.deepEqual(query.params,[id]);
++  for(const part of ['DISTINCT ON (p.user_id)','p.arena_entered_at IS NOT NULL','ORDER BY p.user_id,p.arena_entered_at,p.id','LEFT JOIN participation_profile_snapshots','GROUP BY v.participation_id','age_band_at_event']) assert.ok(query.sql.includes(part),part);
++  assert.doesNotMatch(query.sql,/FROM profiles|otherGender|email|birth_date/);
++  const comments=dialect.sqlToQuery(commentsQuery(id));assert.deepEqual(comments.params,[id]);
++  assert.match(comments.sql,/ORDER BY v.submitted_at DESC,v.id DESC LIMIT 3/);
++  assert.doesNotMatch(comments.sql,/SELECT.*(?:user_id|participation_id|email)/);
++});
++
++
++test('ADMIN-10.1 missing snapshots do not imply incompatibility or disclose empty populations', () => {
++  const q = new PgDialect().sqlToQuery(audienceQuery('abcdef00-0000-4000-8000-000000000001')).sql;
++  assert.match(q, /FROM snapshots WHERE participation_id IS NOT NULL/);
++  const row = { dimension: 'gender', category: 'Outro', label: 'Outro', n: 10, denominator: 20, incompatible: false };
++  assert.equal(discloseAudience([row, {...row, category:'Feminino'}]).gender.available, true);
++  assert.deepEqual(discloseAudience([]).gender, {available:false, reason:'NO_HISTORY'});
++  assert.deepEqual(discloseAudience([{...row, n:20, incompatible:true}]).gender, {available:false, reason:'INCOMPATIBLE_VERSION'});
++});
+diff --git a/backend/test/unit/admin-bi.test.ts b/backend/test/unit/admin-bi.test.ts
+index 960ad734b58036ad30b695b046ef7162ee806555..46b3835e0a43c9fa776fb2909d54a300345ed071 100644
+--- a/backend/test/unit/admin-bi.test.ts
++++ b/backend/test/unit/admin-bi.test.ts
+@@ -12,14 +12,17 @@ test('ADMIN-09 query isola evento, agrega fontes independentes e usa última con
+ test('ADMIN-09 contrato distingue médias nulas de zero e mantém cinco notas',()=>{
+   const value={event:{id:id(1),name:'Teste',timezone:'UTC',effectivePhase:'closed'},observedAt:'2026-11-26T12:00:00.000Z',
+     overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},
+-    durationA:{meanSeconds:null,population:0},durationB:{meanSeconds:null,population:0},audience:{available:false,reason:'PRIVACY_POLICY_PENDING'}};
++    durationA:{meanSeconds:null,population:0},durationB:{meanSeconds:null,population:0},audience:{ age: { available: false, reason: 'NO_HISTORY' }, gender: { available: false, reason: 'NO_HISTORY' }, games: { available: false, reason: 'NO_HISTORY' } }};
+   assert.deepEqual(eventBiSchema.parse(value),value);
++  assert.equal(eventBiSchema.safeParse({...value,audience:{...value.audience,age:{available:false,reason:'INSUFFICIENT_SAMPLE'}}}).success,true);
++  assert.equal(eventBiSchema.safeParse({...value,audience:{...value.audience,age:{available:true,items:[]}}}).success,false);
+   assert.equal(eventBiSchema.safeParse({...value,audience:{available:true}}).success,false);
+ });
+-test('ADMIN-09 supressão impede divulgar células pequenas e complementos',()=>{
+-  assert.equal(suppressAudienceDimension(new Map([['a',9],['b',21]]),30),null);
+-  assert.equal(suppressAudienceDimension(new Map([['a',21]]),30),null);
+-  assert.deepEqual(suppressAudienceDimension(new Map([['a',10],['b',10]]),20),[{category:'a',percent:50},{category:'b',percent:50}]);
++test('ADMIN-10.1 permite celulas pequenas e complemento zero, rejeita agregados invalidos',()=>{
++  assert.deepEqual(suppressAudienceDimension(new Map([['a',1]]),1),[{category:'a',percent:100}]);
++  assert.deepEqual(suppressAudienceDimension(new Map([['a',9],['b',21]]),30),[{category:'a',percent:30},{category:'b',percent:70}]);
++  assert.equal(suppressAudienceDimension(new Map(),0),null);
++  for(const n of [-1,1.5,NaN,31]) assert.throws(()=>suppressAudienceDimension(new Map([['a',n]]),30));
+ });
+ test('ADMIN-09 usa primeiro snapshot efetivamente entrado, deduplica usuário e jogos, não usa perfil atual',()=>{
+   const rows=Array.from({length:20},(_,i)=>({userId:id(i+1),participationId:id(i+101),enteredAt:'2026-11-01T10:00:00Z',questionnaireVersionId:id(1000),
+@@ -28,3 +31,10 @@ test('ADMIN-09 usa primeiro snapshot efetivamente entrado, deduplica usuário e
+   assert.equal(result.age,null);assert.equal(result.gender?.length,2);assert.equal(result.games?.length,2);
+   assert.equal(prepareAudience([...rows,{...rows[0],userId:id(5000),questionnaireVersionId:id(9000)}]).gender,null);
+ });
++
++test('ADMIN-10.1 preparacao sintetica aplica divulgacao com uma pessoa',()=>{
++ const row={userId:id(1),participationId:id(2),enteredAt:'2026-11-01T10:00:00Z',questionnaireVersionId:id(3),answers:{schemaVersion:1,gender:'Outro'},gamesSnapshot:[{gameId:id(4),isCurated:true},{gameId:id(4),isCurated:true}]};
++ const result=prepareAudience([row]);
++ assert.deepEqual(result.gender,[{category:'Outro',percent:100}]);
++ assert.deepEqual(result.games,[{category:id(4),percent:100}]);
++});
+diff --git a/backend/test/unit/admin-configuration.test.ts b/backend/test/unit/admin-configuration.test.ts
+index 1ba78cc743e12d887bb888aad94351bba7b1955d..10c5a3f50929a768a58276c870cb63f75745e788 100644
+--- a/backend/test/unit/admin-configuration.test.ts
++++ b/backend/test/unit/admin-configuration.test.ts
+@@ -155,16 +155,16 @@ test('ADMIN-09 BI inclui evento vazio, fase oficial e snapshot de leitura consis
+   const bi={overview:{participations:0,arenaEntries:0,completed:0,absent:0},ranking:[],
+     ratings:{count:0,mean:null,distribution:[1,2,3,4,5].map(stars=>({stars,count:0,percent:0}))},durationA:{meanSeconds:null,population:0},durationB:{meanSeconds:null,population:0}};
+   const f=readFixture({bi});const result=await f.service.bi(actor,eventId);
+-  assert.equal(result.event.id,eventId);assert.equal(result.event.effectivePhase,'open');assert.equal(result.audience.available,false);
++  assert.equal(result.event.id,eventId);assert.equal(result.event.effectivePhase,'open');assert.equal(result.audience.age.available,false);
+   assert.equal(f.queries[0].text,'begin isolation level repeatable read read only');
+-  assert.equal(f.queries.at(-1)?.text,'commit');assert.equal(f.queries.length,5);
++  assert.equal(f.queries.at(-1)?.text,'commit');assert.equal(f.queries.length,6);
+   await assert.rejects(readFixture({absent:true}).service.bi(actor,eventId),{kind:'resource_not_found'});
+ });
+ const experience={id:experienceId,eventId,name:"Experiência",queueAcceptingEntries:true,lastQueueOrder:"9007199254740993",createdAt:at,updatedAt:at};
+ const station={id:stationId,experienceId,label:"Estação",availability:"available",pendingServiceSessionId:null,createdAt:at,updatedAt:at};
+ type ReadOptions={active?:boolean;admin?:boolean;valid?:boolean;revoked?:boolean;expired?:boolean;secondFactor?:boolean;emailVerified?:boolean;
+   absent?:boolean;events?:ConfigurationRow[];experiences?:typeof experience[];stations?:typeof station[];staff?:object[];
+-  operation?:object; failOperation?:boolean; bi?:object; history?:object[]; summary?:object};
++  operation?:object; failOperation?:boolean; bi?:object; audience?:object[]; comments?:object[]; history?:object[]; summary?:object};
+ function readFixture(options:ReadOptions={}){
+   const queries:Array<{text:string;params:unknown[]}>=[];
+   const database=drizzle({async query(config:{text:string},params:unknown[]=[]){
+@@ -181,6 +181,8 @@ function readFixture(options:ReadOptions={}){
+     if(text.startsWith('SELECT id,event_id'))return {rows:options.experiences??[experience]};
+     if(text.startsWith('SELECT s.id,s.experience_id'))return {rows:options.stations??[station]};
+     if(text.includes('FROM user_roles r JOIN users u'))return {rows:options.staff??[]};
++    if(text.startsWith('WITH first_entry AS'))return {rows:options.audience??[]};
++    if(text.startsWith('SELECT v.comment'))return {rows:options.comments??[]};
+     if(text.startsWith('WITH people AS'))return {rows:[{metrics:options.bi}]};
+     if(text.startsWith('WITH page AS MATERIALIZED'))return {rows:options.history??[]};
+     if(text.includes('AS "scheduledDurationSeconds"'))return {rows:options.summary?[options.summary]:[]};
+@@ -217,14 +219,16 @@ test('ADMIN-10 resumo reaproveita métricas do BI e mantém privados campos alhe
+   const bi={overview:{participations:3,arenaEntries:2,completed:1,absent:1},ranking:[{id:experienceId,name:'Experiência',completed:1,percent:100}],
+     ratings:{count:1,mean:5,distribution:[1,2,3,4,5].map(stars=>({stars,count:Number(stars===5),percent:stars===5?100:0})),comments:['PRIVADO']},
+     durationA:{meanSeconds:600,population:1},durationB:{meanSeconds:1200,population:2},audience:{gender:'PRIVADO'}};
+-  const f=readFixture({summary:identification,bi});
++  const comments=[{comment:'Texto atual <b>simples</b>',rating:5,submittedAt:at}];
++  const f=readFixture({summary:identification,bi,comments});
+   const result=await f.service.summary(actor,eventId);
+   assert.deepEqual(result.overview,{participations:3,completed:1});
+   assert.deepEqual(result.durationA,bi.durationA);
+   assert.deepEqual(result.ranking,bi.ranking);
+   assert.equal(result.ratings.mean,5);
+   assert.equal(result.event.closedEarly,true);
+-  for(const key of ['durationB','audience']) assert.equal(Object.hasOwn(result,key),false);
++  assert.deepEqual(result.comments,comments);assert.equal(result.audience.age.available,false);
++  for(const key of ['durationB']) assert.equal(Object.hasOwn(result,key),false);
+   assert.ok(!JSON.stringify(result).includes('PRIVADO'));
+   assert.equal(f.queries[0].text,'begin isolation level repeatable read read only');
+   assert.deepEqual(f.queries[2].params,[eventId]);
+diff --git a/backend/test/unit/participant-admission-precision.test.ts b/backend/test/unit/participant-admission-precision.test.ts
+index 3f013fee79ccc7602a11efcb5677126afdfa3423..2b180fac193486e8753d572eed5003859b187887 100644
+--- a/backend/test/unit/participant-admission-precision.test.ts
++++ b/backend/test/unit/participant-admission-precision.test.ts
+@@ -31,7 +31,8 @@ function fixture(clockFractions: number[]) {
+         if (text.includes("for update")) return { rows: [[eventId]] };
+         if (!text.includes("extract(epoch")) {
+           assert.match(text, /^select "external_queue_enabled"/);
+-          return { rows: [[false]] };
++          assert.match(text, /^select "external_queue_enabled", "timezone" from "events"/);
++          return { rows: [[false, 'UTC']] };
+         }
+         for (const column of ["starts_at", "official_ends_at", "operational_deadline_at", "closure_requested_at"]) {
+           assert.ok(text.includes(`extract(epoch from "${column}") * 1000000)::text`), column);
+@@ -45,7 +46,10 @@ function fixture(clockFractions: number[]) {
+         const facts = [new Date(0), versionId, new Date(0)];
+         return { rows: [text.startsWith('select "profiles"."user_id"') ? [userId, ...facts] : facts] };
+       }
+-      if (text.includes('from "profiles"')) return { rows: [[null, null, null, null, null, versionId]] };
++      if (text.includes('from "profiles"')) {
++        assert.match(text, /^select "birth_date", "gender", "other_gender", "education", "market_knowledge", "market_interest", "questionnaire_version_id"/);
++        return { rows: [['2000-01-01', null, null, null, null, null, versionId]] };
++      }
+       if (text.includes('from "user_games"')) return { rows: [[eventId, "Arena", true]] };
+       if (text.includes('from "participations"')) return { rows: [] };
+       if (text.startsWith('insert into "idempotency_operations"')) return { rows: [[eventId]] };
+@@ -77,6 +81,8 @@ test("ingresso admite um microssegundo antes do corte e grava o mesmo instante d
+   const decision = "2030-01-01T00:00:00.000455Z";
+   assert.equal(participation.params.filter(param => param === decision).length, 2);
+   assert.ok(snapshot.params.includes(decision));
++  assert.ok(snapshot.params.includes('25_34'));
++  assert.ok(!snapshot.params.includes('2000-01-01'));
+   assert.equal(f.queries.at(-1)?.text, "commit");
+ });
+ 
+diff --git a/docs/ADMIN_10_1_IMPLEMENTACAO.md b/docs/ADMIN_10_1_IMPLEMENTACAO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6df06763c7767c271a08df3896802e6beab52524
+--- /dev/null
++++ b/docs/ADMIN_10_1_IMPLEMENTACAO.md
+@@ -0,0 +1,118 @@
++# ADMIN-10.1 — Comentários e perfil agregado
++
++## Escopo e preparação
++
++Base exclusiva `6ef39da18336f0b1669c62f3c5922a0ecd5ca01b`, branch feature/admin-analytics, ADMIN-10 commitada e working tree inicialmente limpo. Documento criado antes do código. Consultados AGENTS.md, arquitetura backend, Panorama D08/D10/§3.8, relatórios ADMIN-09/10 e código de ingresso, snapshots, questionário e avaliações. Rascunho v0.5 indisponível. INFRA-01 não incorporada. Executor sandbox falhou antes de iniciar processos; leituras, edições e inspeções realizadas pelo executor local autorizado, sem leitura de .env ou acesso a banco.
++
++## Registro etário e transação
++
++O varchar(30) existente suporta `under_18`, `18_24`, `25_34`, `35_plus`, correspondentes a Até 17 anos, 18 a 24 anos, 25 a 34 anos e 35 anos ou mais. Sem migration/backfill. A idade é calculada em anos civis completos, usando birth_date, instante decisivo autoritativo SQL do ingresso e data civil no fuso do evento via Intl/ICU. Regra explícita para 29/02: aniversário em 01/03 nos anos não bissextos. Ausência, data inválida/futura ou fuso/instante inconclusivo produzem null sem novo bloqueio de ingresso. Nascimento completo não é copiado ao snapshot.
++
++Mantidos READ COMMITTED, ordem de locks evento → usuário, revalidação do corte e atomicidade de participação, snapshot e idempotência. Nascimento integra a leitura protegida do perfil, fuso integra a leitura do evento bloqueado. Nenhum snapshot antigo é atualizado; reentradas calculam nova faixa no novo instante. Alterar perfil posteriormente não reconstrói o passado.
++
++## Agregados e supressão
++
++admin-audience.ts centraliza consultas e divulgação. DISTINCT ON por usuário escolhe primeira participação com arena_entered_at, desempate UUID ASC, antes de juntar o snapshot. Snapshot incompleto/ausente não é substituído por posterior. Não consulta profiles nem carrega snapshots pessoais em memória: somente contagens agrupadas atravessam a fronteira SQL.
++
++Gênero usa schemaVersion=1 e categorias canônicas Feminino, Masculino, Outro, Prefiro não informar; não retorna otherGender. Mais de uma questionnaire_version_id ou schema incompatível bloqueia gênero/jogos conservadoramente. Faixa etária usa exclusivamente age_band_at_event, com denominador independente que exclui nulos/inválidos. Jogos validam array, UUID e isCurated, agrupam por pessoa/ID e preservam nome histórico curado, sem nomes livres. Denominador de jogos: pessoas com seleção válida, inclusive jogos livres. Multisseleção pode somar mais de 100%.
++
++Regra ADMIN-09 reutilizada: população mínima 20; célula positiva e complemento precisam de pelo menos 10 pessoas. Uma violação suprime a dimensão inteira, sem itens/contagens/denominador. Categorias etárias/gênero com zero podem aparecer quando a dimensão é divulgável. Contagens agrupadas são reutilizáveis internamente pela ADMIN-11, sem média simples de percentuais ou consolidação entre eventos nesta task. A proteção não garante anonimização.
++
++## Contratos e apresentação
++
++GET BI mantém indicadores A/B e demais métricas; audience passa a conter age, gender, games. GET summary mantém métricas e acrescenta audience somente age/gender e comments. Dimensão disponível: `{available:true,items:[{category,label,count,percent}]}`; indisponível: `{available:false,reason:NO_HISTORY|INSUFFICIENT_SAMPLE|INCOMPATIBLE_VERSION}`. Listagem paginada do Histórico não transporta comentários/demografia.
++
++Prévia de no máximo três comentários: `{comment,rating,submittedAt}`. Filtro event_id; comentário atual não nulo/vazio/espaços; submitted_at DESC, UUID DESC. submittedAt significa primeiro envio da avaliação, não edição nem primeiro comentário. Edições e remoções refletem a linha atual sem duplicação. Limite de 2.000 pontos Unicode preservado. Não inclui nome, e-mail, IDs de pessoa/participação, pseudônimo ou respostas individuais. Nenhum novo log ou auditoria de comentários; wrapper administrativo mantém erros genéricos.
++
++Admin global, conta ativa, sessão vinculada/vigente e TOTP continuam exigidos antes das consultas, no mesmo snapshot REPEATABLE READ READ ONLY e com no-store. Rotas de titularidade de avaliações não foram alteradas; sem parâmetro de bypass. Frontend valida contratos ampliados. AdminAudience compartilha barras compactas e motivos por dimensão; BI usa “Selecionaram”, resumo não inclui jogos. Comentários usam Text selecionável, nota e primeiro envio no fuso do evento, sem HTML/Markdown, identidade fictícia ou botão Ver tudo. Atualização de 30 segundos, foco/foreground, descarte de respostas, navegação e demais seções preservados.
++
++## Testes preparados, não executados
++
++- admin-audience unitário: fronteiras 17/18, 24/25, 34/35, aniversário, 29/02, fuso, dados inválidos/futuros, supressão/complementos, versões e SQL reduzido/parametrizado.
++- Precisão do ingresso: fixture posicional inclui nascimento/fuso e assertion da faixa no INSERT sem nascimento no snapshot.
++- Criação transacional: suíte existente redirecionada à guarda arenago_roles_test (três URLs, identidade, privilégios, migrations, ausência de Admins históricos). Nenhum fixture/cleanup começa se o preflight falhar. Mantidos rollback participação/snapshot/idempotência, concorrência, lock do perfil e imutabilidade; acrescentadas faixa persistida e reentrada após edição do perfil. Limpeza por UUIDs próprios, pools em finally. Não usar banco INFRA.
++- Ensaio SQL novo: tabelas temporárias com tipos reais, rollback/finally, 20 pessoas, reentradas, ausência de entrada, outro evento, categorias, jogos múltiplos/duplicados/livres, supressão após nulo etário e comentário editado/removido/vazio, limite e desempate. CTAS não conserva constraints: ensaio SQL não equivale à integração real do ingresso.
++- Frontend: dimensões independentes, mensagens corretas, Selecionaram, comentário longo com tags como texto, primeiro envio/nota, vazio, privacidade e navegação. Preservadas regressões de atualização/respostas obsoletas.
++- Matriz HTTP e consultas administrativas existentes preservam sessão/TOTP/UUID/recusa de papéis. Fixtures e assertions do contrato ampliadas; suficiência da cobertura depende da revisão independente.
++
++Comandos para Luna Medium após conferir ambiente isolado e scripts:
++
++```powershell
++$env:NODE_ENV='test'
++Set-Location C:\DoJob\ProgramacaoMobile\app
++node --test tests/adminBi.test.cjs tests/adminHistory.test.cjs tests/adminRealEvents.test.cjs tests/adminNavigation.test.cjs tests/roleRoutingIntegration.test.cjs
++npm.cmd test
++Set-Location ..\backend
++npm.cmd run typecheck:test
++node node_modules/typescript/bin/tsc --noEmit --incremental false -p tsconfig.json
++node --import tsx --test test/unit/admin-audience.test.ts test/unit/admin-bi.test.ts test/unit/admin-configuration.test.ts test/unit/admin-configuration-http.test.ts test/unit/participant-admission-precision.test.ts
++npm.cmd test
++# Apenas após autorização separada e conferência do destino PostgreSQL:
++node --import tsx --test --test-concurrency=1 test/integration/admin-audience.integration.test.ts test/integration/participations-creation.integration.test.ts
++```
++
++Destino preparado: role/banco arenago_roles_test em 127.0.0.1:55432, três URLs idênticas e NODE_ENV=test. Conferir instância local independentemente da URI e migrations existentes, sem aplicação automática. Não utilizar arenago_events_test. Nenhum comando de teste/typecheck acima foi executado.
++
++## Inventário
++
++Novos: backend/src/events/admin-audience.ts; backend/src/participations/age-band.ts; backend/test/unit/admin-audience.test.ts; backend/test/integration/admin-audience.integration.test.ts; app/services/adminAudienceService.js; app/screens/admin/components/AdminAudience.js; este relatório.
++
++Modificados: backend/src/events/admin-bi.ts, admin-configuration-query.service.ts, admin-event-history.ts; backend/src/participations/participations.service.ts; backend/test/unit/admin-bi.test.ts, admin-configuration.test.ts, participant-admission-precision.test.ts; backend/test/integration/participations-creation.integration.test.ts; app/screens/admin/AdminRealEventBiScreen.js, AdminHistorySummaryScreen.js; app/services/adminBiService.js, adminHistoryService.js; app/tests/adminBi.test.cjs, adminHistory.test.cjs, adminRealEvents.test.cjs, roleRoutingIntegration.test.cjs.
++
++Evidência única qa-evidence/ADMIN_10_1-changes.diff, excluída de seu conteúdo. Inspeções: parsers Babel/TypeScript (parseDiagnostics) de 22 arquivos, UTF-8 estrito, git diff --check, aplicação em índice/objetos temporários na base inicial, comparação de blobs e reversão contra working tree. Não são testes ou typecheck. Índice real vazio, HEAD/branch preservados; sem commit/push/merge, dependências, migrations, seeds ou banco.
++
++## Limitações e pendências
++
++Execução unitária/HTTP/frontend, typechecks, SQL PostgreSQL, concorrência real e Expo pendentes. Resultados ADMIN-09/10 não aprovam esta ampliação. Sem carga/EXPLAIN ou ADMIN-11. A revisão independente deve conferir segurança e suficiência dos cenários preparados. Implementação e homologação com dados sintéticos estão autorizadas, sem bloqueio genérico de política.
++
++Antes de implantação com dados pessoais reais, permanecem decisões externas: finalidade/base do tratamento, transparência, retenção, exclusão, menores e governança dos comentários. Retirar identificadores não torna textos anônimos. Backfill, moderação, Ver tudo, divulgação nominal e implementação integral de D10 estão fora do escopo.
++
++## Conferência pontual do fuso antes da validação
++
++Confirmado defeito na revisão de entrada `3F4FFD5D331567DB68283AAD8173480AABC9B31F74CD7E49F4DA2AF1AF8D38A8`: timezone havia sido acrescentado à consulta de alteração da fila externa, enquanto a projeção posterior do ingresso continuava retornando somente externalQueueEnabled. Assim, event.timezone não estava disponível na chamada etária. A projeção foi corrigida no createParticipation e a inclusão desnecessária removida do fluxo da fila externa.
++
++A leitura corrigida ocorre na mesma transação, após evaluateJoinEligibilityWithTx obter e manter o lock FOR UPDATE do evento e do usuário. Não foram alterados a ordem dos locks, a revalidação do corte nem os INSERTs atômicos. birthDate permanece date em modo string no schema, preservando a data civil sem conversão para Date na leitura do perfil. A fixture posicional já retornava [false, 'UTC'] e nascimento civil no primeiro campo; agora contém assertions explícitas da ordem das duas projeções para impedir divergência silenciosa. Nenhum outro fluxo foi ampliado.
++
++Sintaxe e UTF-8 conferidos; evidência regenerada e validada por aplicação isolada, comparação de blobs e reversão. Testes/typechecks não executados nesta correção, nenhum banco acessado. A revisão anterior permanece como histórico de implementação, sem aprovação automatizada.
++
++
++## Correcoes delimitadas apos validacao independente
++
++Entrada: 891EE2465A527A70F3166D20AEB71F6A634739CBC744BFD3B01C506A1957D18C. A campanha anterior registrou frontend direcionado 129/130, backend direcionado 177/177 e ambos os typechecks aprovados. Esses resultados antecedem as correcoes atuais e nao as validam. A execucao backend completa de 1362/1362 foi realizada na rodada anterior, apesar da instrucao de limitar a campanha; nao deve ser repetida nesta correcao.
++
++Causa SQL comprovada: o LEFT JOIN produz NULL para snapshot inexistente e IS DISTINCT FROM classificava essa ausencia como versao incompativel. A CTE de compatibilidade agora considera somente snapshots existentes (participation_id nao nulo). A primeira entrada continua escolhida antes do join; reentradas nao preenchem o passado. Ausencia de populacao valida retorna NO_HISTORY; versao realmente incompativel permanece conservadoramente bloqueada. Preparadas regressao unitaria de contrato e fixtures SQL para populacao suficiente com ausencia, todos sem snapshot, versao incompativel e primeira entrada sem snapshot seguida por reentrada valida; denominadores e supressao preservados.
++
++Causa frontend comprovada por inspecao do resolver: adminAudienceService nao integrava a lista de modulos reais, retornando stub sem validAudience/validComments. O resumo falhava na leitura, antes de renderizar comentarios. Incluido o servico real no harness, mantidas assertions de rota, evento e vazio, conferida uma leitura do endpoint e acrescentado assentamento explicito via act/setImmediate. Nao foi alterado o componente de producao nem o timeout; finally continua desmontando a arvore.
++
++Revisados todos os quatro lockers da integracao de ingresso. Setup BEGIN/lock passou a helper que executa rollback em falha, agrega erro de rollback e descarta a conexao. Todos os caminhos posteriores liberam o cliente com descarte; falhas de rollback nao sao ocultadas. O primeiro bloco agora tambem protege COMMIT e release. Encerramento dos dois pools usa allSettled e agrega falhas junto ao cleanup. Guarda antes dos writes e remocao por UUIDs proprios preservadas. Interrupcao abrupta ainda pode impedir cleanup e deixar fixtures; exige inspecao manual autorizada antes de nova campanha, sem recuperacao automatica.
++
++Inspecoes desta rodada: parsers TypeScript/Babel, UTF-8 estrito, whitespace, aplicacao em indice e objetos isolados, correspondencia de blobs e reversao do patch. Testes, typechecks e integracoes nao executados. Branch/HEAD preservados e indice real vazio. Sem acesso a bancos ou publicacao.
++
++## Ajustes pontuais da homologação visual do resumo
++
++Removido o botão Atualizar resumo. Mantidos RefreshControl (puxar para atualizar), recuperação Tentar novamente, leitura na montagem, foco e descarte de respostas obsoletas. O hook useAdminHistory atual não implementa polling nem listener AppState; não foram acrescentados mecanismos novos nesta correção visual. A menção anterior genérica a foco/foreground e 30 segundos descreve o BI, não comprova esses dois últimos mecanismos no resumo.
++
++O escudo ADMIN pertence ao componente compartilhado AdminLiveScreen. Acrescentada a opção hideAdminBadge, falsa por padrão, habilitada exclusivamente no resumo. Logo, retorno, autorização e cabeçalhos de outras telas preservados. A engrenagem azul sobreposta não foi alterada. AdminButton permanece necessário para Tentar novamente; nenhum estilo exclusivo do botão removido existia.
++
++Testes preparados: ausência do botão e indicador no resumo, presença da marca, padrão do cabeçalho compartilhado, atualização via RefreshControl com falha de rede, retry e perda de acesso. Mantidas navegação, dimensões, comentários e respostas tardias. Desmontagem em finally. Resultados anteriores de validação permanecem históricos; estes ajustes ainda exigem revalidação e inspeção no Expo.
++
++Revalidação focada recomendada em app, com NODE_ENV=test: node --test --test-timeout=60000 --test-reporter=spec tests/adminHistory.test.cjs tests/adminNavigation.test.cjs tests/roleRoutingIntegration.test.cjs. Não executados testes, typechecks ou campanhas nesta rodada. Inspeção sintática por parser, UTF-8 e integridade Git/patch conferidos. O relatório ADMIN_10_1_VALIDACAO.md preexistente foi preservado e incluído no inventário acumulado junto ao componente compartilhado agora modificado.
++
++
++## Revisao explicita da politica de divulgacao administrativa
++
++Decisao aprovada pelo responsavel nesta rodada: retirar exclusivamente do perfil agregado administrativo os limites 20/10/10 herdados da preparacao sintetica da ADMIN-09 e ativados na ADMIN-10.1. As secoes anteriores de supressao e campanhas permanecem historicas. A politica vigente permite divulgacao com uma pessoa valida, celula unitaria e complemento zero/100%. Zero populacao valida continua NO_HISTORY; snapshots existentes incompativeis continuam INCOMPATIBLE_VERSION. INSUFFICIENT_SAMPLE permanece aceito no contrato e cliente para compatibilidade, mas nao e emitido por tamanho de amostra.
++
++O helper suppressAudienceDimension conserva o nome por compatibilidade com seus consumidores, porem agora valida integridade e calcula percentuais sem limiar de privacidade. Denominador e contagens precisam ser inteiros seguros nao negativos, cada celula nao pode ultrapassar seu denominador, linhas da mesma dimensao precisam concordar no denominador e categorias nao podem duplicar. Faixa etaria e genero precisam somar o denominador; jogos admitem sobreposicao. Agregados incoerentes geram erro generico, nao resultado aparentemente valido. Dimensao disponivel exige itens nao vazios. Categorias etarias/genero zeradas aparecem como zero quando existe populacao valida. Jogos exclusivamente livres continuam NO_HISTORY, sem retornar nomes livres ou lista disponivel vazia.
++
++prepareAudience sintetico usa o mesmo helper atualizado. Consultas e garantias de Admin global/conta/sessao/TOTP, no-store, REPEATABLE READ READ ONLY, escopo por evento, primeira entrada efetiva e deduplicacao permanecem. Denominadores independentes e snapshots historicos nao foram alterados. A/B, ranking, notas, comentarios e contagens operacionais nao foram modificados. Idade historica nula nao e reconstruida pelo perfil atual; pode continuar indisponivel mesmo com esta revisao.
++
++Testes preparados: matriz unitaria e SQL 0/1/5/19/20/30, celula zero/unitaria/unanimidade, complemento zero, contagens negativas/fracionarias/nao finitas, denominadores incoerentes, categorias duplicadas, populacoes independentes e jogos sobrepostos. Preparacao sintetica com uma pessoa e jogo repetido. Contrato aceita motivo legado e recusa lista disponivel vazia. SQL mantem testes de versao incompativel, snapshots ausentes/reentrada, outro evento e exclusao de nomes livres; acrescida matriz em tabelas temporarias, jogos exclusivamente livres e idade historica nula. Exclusoes da matriz qualificadas pg_temp, sem alterar limpeza de tabelas publicas. Frontend BI/resumo verifica uma pessoa, 100%, zeros e motivos independentes; autorizacao e demais indicadores mantem suas regresssoes existentes.
++
++Resultados informados pelo responsavel antes desta revisao: frontend 1005/1005, backend 1363/1363 e PostgreSQL 10/10, ajustes visuais revalidados. ADMIN_10_1_VALIDACAO.md preservado integralmente como evidencia anterior; esses resultados nao validam esta politica nova. Nao executados testes/typechecks/builds nesta implementacao. Sintaxe por parsers, UTF-8 e integridade de patch por aplicacao isolada, blobs, reversao e whitespace conferidos.
++
++Riscos aceitos para a revisao de produto: divulgacao agregada com grupos pequenos e 100% permite inferencias sobre pessoas conhecidas, inclusive menores, e comparacoes temporais. Autenticacao/TOTP nao garantem anonimato. Permanecem pendencias de finalidade, transparencia, retencao, direitos, menores e governanca. Nao se declara conformidade juridica integral. Nenhuma migration, backfill, dependencia, acesso a banco ou ADMIN-11 nesta rodada.
++
++Arquivos alterados nesta revisao: backend/src/events/admin-audience.ts; backend/test/unit/admin-audience.test.ts; backend/test/unit/admin-bi.test.ts; backend/test/integration/admin-audience.integration.test.ts; app/tests/adminBi.test.cjs; app/tests/adminHistory.test.cjs; este relatorio e o patch acumulado. admin-bi.ts ja consome o helper compartilhado, sem necessidade de editar formulas ou duplicar politica. Frontend de producao ja aceita contagens pequenas e 100%, sem alteracao necessaria.
++
++Revalidacao recomendada com Luna Medium: comandos direcionados frontend/backend e ambos typechecks registrados acima. Integracao admin-audience.integration.test.ts exige campanha separadamente autorizada no banco local dedicado arenago_roles_test, nunca Neon; preservar as guardas existentes. Revisao deve conferir invariantes e ausencia de limiares em discloseAudience/prepareAudience antes de homologar no Expo. Indice real vazio, branch/HEAD preservados.
+diff --git a/docs/ADMIN_10_1_VALIDACAO.md b/docs/ADMIN_10_1_VALIDACAO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..232238d666fa43c3680b895ebdcb76cf3df21de6
+--- /dev/null
++++ b/docs/ADMIN_10_1_VALIDACAO.md
+@@ -0,0 +1,185 @@
++﻿# ADMIN-10.1 — Validacao automatizada
++
++## 1. Identificacao
++
++- Data: 02/12/2026.
++- Branch: feature/admin-analytics.
++- HEAD: 6ef39da18336f0b1669c62f3c5922a0ecd5ca01b.
++- Implementacao: Sol.
++- Revisao independente: Luna.
++- Revalidacao final: ambiente local do responsavel.
++- Documento original: ADMIN_10_1_IMPLEMENTACAO.md.
++
++## 2. Revisao independente e frontend
++
++A revisao independente inicial apresentou parecer B,
++com 129 de 130 testes frontend direcionados aprovados
++e 1.362 de 1.362 testes backend aprovados.
++
++A falha frontend foi posteriormente corrigida.
++O teste corrigido e a suite completa frontend foram aprovados.
++
++A contagem exata da ultima suite frontend nao consta
++nas evidencias recuperadas para este relatorio.
++
++Os typechecks dos testes e da aplicacao backend
++foram aprovados.
++
++## 3. Investigacao das falhas locais
++
++Campanhas intermediarias:
++
++| Campanha | Aprovados | Falhas |
++|---|---:|---:|
++| Backend paralelo | 1242 | 12 |
++| Backend serial | 1242 | 12 |
++| Serial com TTL de avaliacao | 1259 | 4 |
++| Serial com ambiente completo | 1363 | 0 |
++
++A instrumentacao temporaria do NestJS identificou
++encerramento explicito do processo durante a
++inicializacao de providers.
++
++A primeira excecao identificada envolvia a configuracao
++obrigatoria EVALUATION_IDEMPOTENCY_TTL_SECONDS.
++
++A configuracao completa do ambiente resolveu todas
++as falhas sem alteracoes adicionais no codigo,
++nos testes ou nas dependencias.
++
++## 4. Ambiente unitario de referencia
++
++- NODE_ENV=test
++- DOTENV_CONFIG_PATH=NUL
++- EVENT_CLOSURE_JOB_TEST_ENABLED=false
++- ADMIN_IDEMPOTENCY_TTL_SECONDS=60
++- STAFF_IDEMPOTENCY_TTL_SECONDS=60
++- PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS=60
++- EVALUATION_IDEMPOTENCY_TTL_SECONDS=60
++
++DATABASE_URL e DATABASE_DIRECT_URL utilizaram destino
++local ficticio na porta 59999, sem uso intencional
++de banco real.
++
++Os TTLs acima sao valores de teste, nao configuracoes
++homologadas para producao.
++
++Resultado final:
++
++- Testes: 1363.
++- Aprovados: 1363.
++- Falhas: 0.
++- Cancelados: 0.
++- Ignorados: 0.
++- TODO: 0.
++- Duracao: 125223.8747 ms.
++- Exit code: 0.
++
++Permanece uma diferenca de um teste em relacao
++a campanha anterior da Luna, sem origem identificada.
++
++## 5. Integracao PostgreSQL
++
++Destino dedicado:
++
++- Host: 127.0.0.1.
++- Porta: 55432.
++- Banco: arenago_roles_test.
++- Role: arenago_roles_test.
++- NODE_ENV: test.
++- Migrations esperadas: 0001 a 0008.
++
++Preflight somente leitura e guarda original do
++projeto aprovados.
++
++### Admin Audience
++
++Arquivo: admin-audience.integration.test.ts.
++
++- Aprovados: 1/1.
++- Falhas: 0.
++- Ignorados: 0.
++- Exit code: 0.
++- Duracao: 761.6843 ms.
++
++Ensaio SQL de selecao do primeiro snapshot,
++multisselecao de jogos, supressao de amostras
++e previa dos comentarios atuais.
++
++Utiliza tabelas temporarias. Nao equivale a uma
++homologacao integral das rotas administrativas
++com persistencia de producao.
++
++### Participations Creation
++
++Arquivo: participations-creation.integration.test.ts.
++
++- Aprovados: 9/9.
++- Falhas: 0.
++- Ignorados: 0.
++- Exit code: 0.
++- Duracao: 3178.7568 ms.
++
++Validados os cenarios de criacao, snapshot,
++idempotencia, concorrencia, FIFO, rollback,
++reingresso, impedimentos de perfil, encerramento,
++corte temporal e leitura protegida do perfil.
++
++### Resultado consolidado
++
++- Integracoes PostgreSQL: 10/10.
++- Falhas: 0.
++- Cancelados: 0.
++- Ignorados: 0.
++- Guarda SQL posterior: aprovada.
++- Exit code posterior: 0.
++
++Nao foram executadas migrations, seeds ou backfill.
++Nao houve acesso ao Neon nesta campanha.
++
++A guarda posterior nao constitui prova individual
++da remocao de todas as fixtures.
++
++## 6. Integridade Git
++
++- git diff --check: aprovado.
++- git diff --cached --exit-code: aprovado.
++- Staging: vazio.
++- Inventario anterior a este relatorio:
++  16 arquivos modificados e 8 nao rastreados.
++- Avisos LF/CRLF: nao impeditivos.
++
++O inventario Git nao comprova isoladamente a
++identidade integral dos conteudos dos arquivos.
++
++Patch consolidado anteriormente verificado:
++
++95E17A73998D9A3E48F4DE6C4DAC5460DFFC72445E30FBD8E823F94EBB5FC405
++
++Este relatorio e complementar e posterior ao patch.
++Nao integra a evidencia original verificada.
++
++## 7. Relatorios TAP
++
++Relatorios gerados no diretorio temporario local:
++
++- ADMIN_10_1-backend-final.tap
++- ADMIN_10_1-audience-integration.tap
++- ADMIN_10_1-participations-integration.tap
++
++## 8. Parecer final
++
++Validacao automatizada da ADMIN-10.1: APROVADA.
++
++Pendencias:
++
++- Homologacao visual e funcional no aplicativo.
++- Identificacao documental do teste adicional.
++- Consolidacao da evidencia de homologacao.
++- Fechamento formal.
++- Commit mediante autorizacao.
++
++Nenhuma homologacao em producao, teste de carga
++ou garantia de anonimato e declarada neste relatorio.
++
++A ADMIN-11 permanece fora do escopo.

@@ -1,9 +1,9 @@
-import { Body, Controller, HttpCode, Inject, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Inject, Post, Query, Req } from "@nestjs/common";
 import { CurrentUser, CurrentUserId, RequireSessionAuth } from "./current-user.decorator";
 import type { AuthenticatedRequest } from "./session-auth.guard";
-import { validateOperationBody, validateOperationIdempotencyKey } from "../common/http/operation-validation";
+import { validateOperationBody, validateOperationIdempotencyKey, validateOperationParams } from "../common/http/operation-validation";
 import { AdminIdempotencyPolicy } from "../events/admin-idempotency.policy";
-import { grantAdminRoleBody, revokeAdminRoleBody } from "./admin-role-management.dto";
+import { grantAdminRoleBody, listGlobalAdminsQuery, lookupAdminAccountBody, revokeAdminRoleBody } from "./admin-role-management.dto";
 import { executeAdminRoleManagement } from "./admin-role-management.problem";
 import { AdminRoleManagementService } from "./admin-role-management.service";
 
@@ -14,6 +14,22 @@ export class AdminRoleManagementController {
     @Inject(AdminRoleManagementService) private readonly roles: AdminRoleManagementService,
     @Inject(AdminIdempotencyPolicy) private readonly idempotency: AdminIdempotencyPolicy,
   ) {}
+
+  @Get("admins")
+  @Header("Cache-Control", "no-store")
+  listAdmins(@CurrentUserId() userId: string, @CurrentUser("sessionId") sessionId: string, @Query() query: unknown) {
+    const { cursor } = validateOperationParams(listGlobalAdminsQuery, query);
+    return executeAdminRoleManagement(() => this.roles.listAdmins({ userId, sessionId }, cursor));
+  }
+
+  @Post("admins/lookup")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  lookupAccount(@CurrentUserId() userId: string, @CurrentUser("sessionId") sessionId: string,
+    @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    const { email } = validateOperationBody(lookupAdminAccountBody, body, request);
+    return executeAdminRoleManagement(() => this.roles.lookupAccount({ userId, sessionId }, email));
+  }
 
   @Post("grant")
   @HttpCode(201)

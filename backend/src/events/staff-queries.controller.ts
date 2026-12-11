@@ -22,7 +22,11 @@ export class StaffQueriesController {
   @Header("Cache-Control", "no-store")
   async events(@CurrentUserId() userId: string) {
     const events = await this.queries.listEvents(userId);
-    return { events: events.map(({ id, name, status, effectivePhase }) => ({ id, name, status, effectivePhase })) };
+    return {
+      events: events.map(({ id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt }) => ({
+        id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt,
+      })),
+    };
   }
 
   @Get(":eventId/experiences")
@@ -37,6 +41,7 @@ export class StaffQueriesController {
 
   @Get(":eventId/stations")
   @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
   async stations(@CurrentUserId() userId: string, @Param() params: unknown) {
     const { eventId } = validateOperationParams(eventParams, params);
     const result = await this.queries.getStations(userId, eventId);
@@ -44,7 +49,7 @@ export class StaffQueriesController {
     return { eventId: result.eventId, stations: result.stations.map(station => ({
       id: station.id, experienceId: station.experienceId, label: station.label, availability: station.availability,
       pendingServiceSessionId: station.pendingServiceSessionId, pendingCalledAt: station.pendingCalledAt,
-    })) };
+    })), experienceQueues: result.experienceQueues.map(({ experienceId, waitingCount }) => ({ experienceId, waitingCount })) };
   }
 
   @Get(":eventId/experiences/:experienceId/queue")

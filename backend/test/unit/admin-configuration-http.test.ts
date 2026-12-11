@@ -4,6 +4,8 @@ import { after, before, test } from "node:test";
 import { Module, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { Pool } from "pg";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import supertest from "supertest";
 import { AuthService } from "../../src/auth/auth.service";
 import { SessionAuthGuard } from "../../src/auth/session-auth.guard";
@@ -16,6 +18,7 @@ import { AdminConfigurationController } from "../../src/events/admin-configurati
 import { AdminConfigurationService } from "../../src/events/admin-configuration.service";
 import { AdminConfigurationQueryService } from "../../src/events/admin-configuration-query.service";
 import { AdminConfigurationError } from "../../src/events/admin-configuration.problem";
+import { encodeCommentCursor } from '../../src/events/admin-event-details';
 import { AdminScheduleController } from "../../src/events/admin-schedule.controller";
 import { AdminScheduleService } from "../../src/events/admin-schedule.service";
 import { AdminExternalQueueController } from "../../src/events/admin-external-queue.controller";
@@ -25,6 +28,7 @@ import { AdminCloseService } from "../../src/events/admin-close.service";
 
 const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const eventId = id(1), experienceId = id(2), stationId = id(3), userId = id(4), sessionId = id(5), staffId = id(6);
+const unverifiedId = id(7), withoutTotpId = id(8);
 const at = "2026-11-05T15:00:00.123456Z";
 const event = { id: eventId, name: "Evento", accessCode: "EVENT-01", statusStored: "scheduled", effectivePhase: "scheduled" };
 const experience = { id: experienceId, eventId, name: "Experiência", queueAcceptingEntries: true, lastQueueOrder: "0" };
@@ -38,6 +42,7 @@ const calls: Call[] = [], oldCalls: string[] = [];
 let failure: Error | undefined;
 let result: { kind: "created" | "changed" | "unchanged" | "replay"; body: object; httpStatus: 200 | 201 };
 let readResult: object;
+let staffQueryFixture: AdminConfigurationQueryService | undefined;
 
 const readiness = { eventId, statusStored: "scheduled", effectivePhase: "scheduled", ready: false, missing: ["VERIFIED_ACTIVE_STAFF"],
   checks: { nameAndAccessCode: true, validScheduleAndTimezone: true, externalQueueConfigured: true, hasExperienceWithAvailableStation: true, hasVerifiedActiveStaff: false }, acceptingNewParticipations: false };
@@ -49,14 +54,16 @@ const routes: Route[] = [
   { name: "update event", method: "patch", path: `/admin/events/${eventId}`, body: { name: "Evento" }, operation: "update_event", response: { event }, status: 200 },
   { name: "readiness", method: "get", path: `/admin/events/${eventId}/readiness`, response: readiness, status: 200 },
   { name: "experiences", method: "get", path: `/admin/events/${eventId}/experiences`, response: { items: [{ ...experience, stations: [station] }] }, status: 200 },
-  { name: "create experience", method: "post", path: `/admin/events/${eventId}/experiences`, body: { name: "Experiência" }, operation: "create_experience", response: { experience }, status: 201 },
+  { name: "create experience", method: "post", path: `/admin/events/${eventId}/experiences`, body: { templateId: id(88) }, operation: "create_experience", response: { experience: { ...experience, templateId: id(88) } }, status: 201 },
   { name: "update experience", method: "patch", path: `/admin/events/${eventId}/experiences/${experienceId}`, body: { name: "Experiência" }, operation: "update_experience", response: { experience }, status: 200 },
   { name: "create station", method: "post", path: `/admin/events/${eventId}/experiences/${experienceId}/stations`, body: { label: "Estação" }, operation: "create_station", response: { station }, status: 201 },
   { name: "update station", method: "patch", path: `/admin/events/${eventId}/experiences/${experienceId}/stations/${stationId}`, body: { label: "Estação" }, operation: "update_station", response: { station }, status: 200 },
+  { name: "remove station", method: "post", path: `/admin/events/${eventId}/experiences/${experienceId}/stations/${stationId}/remove`, body: {}, operation: "remove_station", response: { station }, status: 200 },
+  { name: "event BI", method: "get", path: `/admin/events/${eventId}/bi`, response: { eventId, aggregate: true }, status: 200 },
 ];
 function record(method: string, actor: Actor, input?: unknown) {
   calls.push({ method, actor, input });
-  if (actor.userId === staffId) throw new AdminConfigurationError("admin_required");
+  if (actor.userId === staffId || actor.userId === id(95)) throw new AdminConfigurationError("admin_required");
   if (failure) throw failure;
 }
 @Module({ controllers: [AdminConfigurationController, AdminScheduleController, AdminExternalQueueController, AdminCloseController], providers: [
@@ -64,15 +71,30 @@ function record(method: string, actor: Actor, input?: unknown) {
   { provide: AuthService, useValue: { async authenticateBearerToken(token: string) {
     if (token === "no-2fa") throw new ProblemException({ status: 401, code: "ADMIN_2FA_REQUIRED", typeSlug: "admin-2fa-required", title: "2FA obrigatório", detail: "Segundo fator obrigatório." });
     if (token === "revoked") throw new ProblemException({ status: 401, code: "SESSION_REVOKED", typeSlug: "session-revoked", title: "Sessão revogada", detail: "Sessão revogada." });
+    if (token === "staff-list-unverified" || token === "staff-list-no-totp") {
+      return { userId: token === "staff-list-unverified" ? unverifiedId : withoutTotpId, sessionId, roles: ["admin"] };
+    }
+    if (token === "participant") return { userId: id(95), sessionId, roles: ["participante"] };
     if (token !== "unit-admin" && token !== "staff") throw new ProblemException({ status: 401, code: "INVALID_ACCESS_TOKEN", typeSlug: "invalid-access-token", title: "Token inválido", detail: "Token inválido." });
     return { userId: token === "staff" ? staffId : userId, sessionId, roles: token === "staff" ? ["staff"] : ["admin"] };
   } } },
   { provide: AdminConfigurationService, useValue: { async mutate(input: MutationInput) { record("mutate", { userId: input.userId, sessionId: input.sessionId }, input); return result; } } },
   { provide: AdminConfigurationQueryService, useValue: {
+    comments: async (actor: Actor, target: string, query: unknown) => { record('comments', actor, { eventId: target, query }); return readResult; },
+    audience: async (actor: Actor, target: string) => { record('audience', actor, target); return readResult; },
+    bi: async (actor: Actor, target: string) => { record("bi", actor, target); return readResult; },
+    history: async (actor: Actor, query: unknown) => { record("history", actor, query); return readResult; },
+    summary: async (actor: Actor, target: string) => { record("summary", actor, target); return readResult; },
     events: async (actor: Actor, query: unknown) => { record("events", actor, query); return readResult; },
     event: async (actor: Actor, target: string) => { record("event", actor, target); return readResult; },
     readiness: async (actor: Actor, target: string) => { record("readiness", actor, target); return readResult; },
     experiences: async (actor: Actor, target: string) => { record("experiences", actor, target); return readResult; },
+    operation: async (actor: Actor, target: string) => { record("operation", actor, target); return readResult; },
+    staff: async (actor: Actor, target: string) => {
+      if (staffQueryFixture) return staffQueryFixture.staff(actor, target);
+      record("staff", actor, target);
+      return readResult;
+    },
   } },
   { provide: AdminScheduleService, useValue: { async updateSchedule() { oldCalls.push("schedule"); return { kind: "completed", eventId, officialEndsAt: createBody.officialEndsAt, operationalDeadlineAt: createBody.operationalDeadlineAt, changedAt: at }; } } },
   { provide: AdminExternalQueueService, useValue: { async setExternalQueue() { oldCalls.push("external-queue"); return { kind: "completed", eventId, externalQueueEnabled: false, releasedCount: 0, changedAt: at }; } } },
@@ -98,12 +120,168 @@ function problem(r: supertest.Response, status: number, code: string) {
   assert.equal(r.status, status, JSON.stringify(r.body)); assert.equal(r.body.status, status); assert.equal(r.body.code, code); assert.match(r.headers["content-type"], /application\/problem\+json/);
 }
 
+test('REF03 T03 HTTP valida metadata e exige experiência de catálogo', async () => {
+  const create = routes.find(route => route.name === 'create event')!;
+  for (const metadata of [{}, { iconKey: 'music' }, { location: '  Arena A  ' }, { location: '' }, { location: null }]) {
+    reset(create);
+    assert.equal((await request(create).send({ ...createBody, ...metadata })).status, 201);
+    const payload = (calls[0].input as MutationInput).payload;
+    if (metadata.location === '  Arena A  ') assert.equal(payload.location, 'Arena A');
+    if (metadata.location === '') assert.equal(payload.location, null);
+  }
+  for (const metadata of [{ iconKey: 'invalid' }, { location: 'a'.repeat(241) }, { location: 'A\nB' }]) {
+    reset(create);
+    problem(await request(create).send({ ...createBody, ...metadata }), 400, 'VALIDATION_ERROR');
+    assert.equal(calls.length, 0);
+  }
+  const route = routes.find(item => item.name === 'create experience')!;
+  reset(route);
+  assert.equal((await request(route).send({ templateId: id(88) })).status, 201);
+  reset(route);
+  problem(await request(route).send({ name: 'Experiência livre' }), 400, 'VALIDATION_ERROR');
+  assert.equal(calls.length, 0);
+  reset(route);
+  problem(await request(route, route.path, 'staff').send({ templateId: id(88) }), 403, 'ADMIN_REQUIRED');
+  for (const [kind, status, code] of [
+    ['template_not_found', 404, 'EXPERIENCE_TEMPLATE_NOT_FOUND'],
+    ['template_archived', 409, 'EXPERIENCE_TEMPLATE_ARCHIVED'],
+    ['template_already_linked', 409, 'EXPERIENCE_TEMPLATE_ALREADY_LINKED'],
+  ] as const) {
+    reset(route);
+    failure = new AdminConfigurationError(kind);
+    problem(await request(route).send({ templateId: id(88) }), status, code);
+  }
+  reset(create);
+  assert.equal((await request(create).send({ ...createBody, location: 'a'.repeat(240) })).status, 201);
+});
+
+test('REF03 comentários e público: rotas, no-store, escopo, cursores e permissões', async () => {
+  for (const name of ['comments', 'audience']) {
+    const route: Route = { name, method: 'get', path: `/admin/events/${eventId}/${name}`, status: 200, response: { eventId, items: [] } };
+    reset(route);
+    const response = await request(route);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.deepEqual(calls[0], { method: name, actor: { userId, sessionId }, input: name === 'comments' ? { eventId, query: { limit: 20 } } : eventId });
+    for (const token of ['staff', 'participant']) problem(await request(route, route.path, token), 403, 'ADMIN_REQUIRED');
+    problem(await request(route, route.path, 'no-2fa'), 401, 'ADMIN_2FA_REQUIRED');
+    problem(await request(route, route.path, 'revoked'), 401, 'SESSION_REVOKED');
+    problem(await request(route, route.path.replace(eventId, 'bad')), 400, 'VALIDATION_ERROR');
+    reset(route);
+    failure = new AdminConfigurationError('resource_not_found');
+    problem(await request(route), 404, 'RESOURCE_NOT_FOUND');
+    if (name === 'comments') {
+      reset(route);
+      for (const query of [{ limit: '51' }, { cursor: 'e30' }, { userId }, { cursor: encodeCommentCursor(id(99), at, id(80)) }])
+        problem(await request(route).query(query), 400, 'VALIDATION_ERROR');
+      assert.equal(calls.length, 0);
+      const cursor = encodeCommentCursor(eventId, at, id(80));
+      assert.equal((await request(route).query({ limit: '2', cursor })).status, 200);
+      assert.deepEqual(calls[0].input, { eventId, query: { limit: 2, cursor: { v: 1, eventId, submittedAt: at, id: id(80) } } });
+    }
+  }
+});
+
+test("ADMIN-10 rotas exatas, validação, sessão, TOTP e papéis", async () => {
+  const history: Route = { name: "history", method: "get", path: "/admin/events/history",
+    status: 200, response: { items: [], nextCursor: null } };
+  const summary: Route = { name: "summary", method: "get", path: `/admin/events/${eventId}/summary`,
+    status: 200, response: { event: { id: eventId } } };
+  for (const route of [history, summary]) {
+    reset(route);
+    const ok = await request(route);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers["cache-control"], "no-store");
+    assert.deepEqual(calls[0], { method: route.name, actor: { userId, sessionId },
+      input: route === history ? { limit: 20, period: 'all' } : eventId });
+    for (const token of ["staff", "participant"]) problem(await request(route, route.path, token), 403, "ADMIN_REQUIRED");
+    problem(await request(route, route.path, "no-2fa"), 401, "ADMIN_2FA_REQUIRED");
+    problem(await request(route, route.path, "revoked"), 401, "SESSION_REVOKED");
+  }
+  reset(history);
+  problem(await request(history).query({ period: "14", cursor: "invalid" }), 400, "VALIDATION_ERROR");
+  problem(await request(summary, "/admin/events/invalid/summary"), 400, "VALIDATION_ERROR");
+  assert.equal(calls.length, 0);
+  failure = new AdminConfigurationError("resource_not_found");
+  problem(await request(summary), 404, "RESOURCE_NOT_FOUND");
+});
+
+routes.push({ name: "staff", method: "get", path: `/admin/events/${eventId}/staff`, response: { eventId, items: [] }, status: 200 });
+
+test("ADMIN-07 GET Operação usa somente ator/sessão autenticados e não é armazenável em cache", async () => {
+  const route: Route = { name: "operation", method: "get", path: `/admin/events/${eventId}/operation`,
+    response: { eventId, activeParticipants: 8, externalWaitingParticipants: 0 }, status: 200 };
+  reset(route);
+  const response = await request(route).unset("Idempotency-Key").query({ userId: id(88), sessionId: id(89) });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.deepEqual(response.body, route.response);
+  assert.deepEqual(calls, [{ method: "operation", actor: { userId, sessionId }, input: eventId }]);
+  reset(route);
+  problem(await request(route, route.path, "no-2fa"), 401, "ADMIN_2FA_REQUIRED");
+  assert.equal(calls.length, 0);
+  problem(await request(route, route.path, "staff"), 403, "ADMIN_REQUIRED");
+  reset(route);
+  failure = new AdminConfigurationError("resource_not_found");
+  problem(await request(route), 404, "RESOURCE_NOT_FOUND");
+  problem(await request(route, "/admin/events/not-a-uuid/operation"), 400, "VALIDATION_ERROR");
+});
+
+test("ADMIN-06 HTTP aplica a autorização real do GET Staff antes de revelar a existência do evento", async () => {
+  const dialect = new PgDialect();
+  const statements: Array<{ sql: string; params: unknown[] }> = [];
+  const missingId = id(91);
+  const database = {
+    async transaction(read: (tx: { execute: (query: SQL) => Promise<{ rows: object[] }> }) => Promise<unknown>) {
+      return read({ async execute(query) {
+        const statement = dialect.sqlToQuery(query);
+        statements.push(statement);
+        if (statement.sql.includes("SELECT u.is_active AS active")) {
+          assert.equal(statement.params[0], sessionId);
+          const actorId = statement.params[1];
+          return { rows: [{ active: true, admin: actorId !== staffId, valid: true, revoked: false, expired: false,
+            secondFactor: actorId !== withoutTotpId, emailVerified: actorId !== unverifiedId }] };
+        }
+        if (statement.sql.startsWith("SELECT id FROM events")) {
+          return { rows: statement.params[0] === eventId ? [{ id: eventId }] : [] };
+        }
+        assert.match(statement.sql, /FROM user_roles r JOIN users u/);
+        return { rows: [] };
+      } });
+    },
+  };
+  staffQueryFixture = new AdminConfigurationQueryService(database as unknown as
+    ConstructorParameters<typeof AdminConfigurationQueryService>[0]);
+  try {
+    const route = routes.at(-1)!;
+    const missingPath = route.path.replace(eventId, missingId);
+    for (const [token, actorId, status, code] of [
+      ["staff-list-unverified", unverifiedId, 403, "ADMIN_EMAIL_UNVERIFIED"],
+      ["staff-list-no-totp", withoutTotpId, 401, "ADMIN_2FA_REQUIRED"],
+      ["staff", staffId, 403, "ADMIN_REQUIRED"],
+    ] as const) {
+      statements.length = 0;
+      const existing = await request(route, route.path, token).query({ userId, sessionId: id(92) });
+      const missing = await request(route, missingPath, token);
+      problem(existing, status, code);
+      problem(missing, status, code);
+      assert.deepEqual(existing.body, missing.body);
+      assert.deepEqual(statements.map(statement => statement.params), [[sessionId, actorId], [sessionId, actorId]]);
+    }
+    assert.deepEqual((await request(route)).body, { eventId, items: [] });
+    problem(await request(route, missingPath), 404, "RESOURCE_NOT_FOUND");
+  } finally {
+    staffQueryFixture = undefined;
+  }
+});
+
 for (const route of routes) {
   test(`E08.13 HTTP ${route.name} responde contrato e usa exclusivamente ator/sessão autenticados`, async () => {
     reset(route); const start = Date.now();
     const req = request(route); if (route.method === "get") req.unset("Idempotency-Key"); else req.query({ userId: id(90), sessionId: id(91) });
     const r = await req.send(route.body); assert.equal(r.status, route.status, JSON.stringify(r.body)); assert.deepEqual(r.body, route.response); assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].actor, { userId, sessionId }); assert.equal(oldCalls.length, 0);
+    if (route.name === "staff") assert.equal(r.headers["cache-control"], "no-store");
     if (route.operation) {
       const input = calls[0].input as MutationInput; assert.equal(calls[0].method, "mutate"); assert.equal(input.operation, route.operation);
       assert.equal(input.idempotencyKey, "opaque,key"); assert.ok(input.expiresAt.getTime() >= start + 60000 && input.expiresAt.getTime() <= Date.now() + 60000);
@@ -131,7 +309,8 @@ for (const route of routes) {
 for (const route of routes.filter(route => route.operation)) {
   test(`E08.13 HTTP ${route.name} exige corpo estrito e Idempotency-Key única`, async () => {
     reset(route);
-    for (const body of [undefined, null, {}, [], { ...route.body, userId }, { ...route.body, sessionId }, { ...route.body, expiresAt: at }, { ...route.body, id: id(99) }, { ...route.body, createdAt: at }]) {
+    for (const body of [undefined, null, ...(route.operation === 'remove_station' ? [{ label: 'Outra estação' }] : [{}]),
+      [], { ...route.body, userId }, { ...route.body, sessionId }, { ...route.body, expiresAt: at }, { ...route.body, id: id(99) }, { ...route.body, createdAt: at }]) {
       const invalid = request(route);
       if (body === null) invalid.type("json").send("null"); else invalid.send(body);
       problem(await invalid, 400, body === null ? "BAD_REQUEST" : "VALIDATION_ERROR");
@@ -194,7 +373,9 @@ test("E08.13 HTTP lista valida filtros/cursor estritamente e entrega paginação
   }
   assert.equal(calls.length, 0);
   const cursor = Buffer.from(JSON.stringify({ v: 1, createdAt: at, id: eventId })).toString("base64url");
-  const r = await request(route).query({ limit: "2", phase: "open", statusStored: "scheduled", cursor }); assert.equal(r.status, 200);
+  const r = await request(route).query({ limit: "2", phase: "open", statusStored: "scheduled", cursor, search: "  Arena   Norte ", excludeClosed: "true" }); assert.equal(r.status, 200);
+  assert.equal((calls[0].input as {search:string}).search,"Arena Norte");
+  assert.equal((calls[0].input as {excludeClosed:boolean}).excludeClosed,true);
   assert.deepEqual(calls[0].actor, { userId, sessionId }); assert.equal((calls[0].input as { limit: number }).limit, 2);
   assert.deepEqual((calls[0].input as { cursor: unknown }).cursor, { v: 1, createdAt: at, id: eventId });
 });
@@ -225,4 +406,19 @@ test("E08.13 DI real resolve controller, consultas, mutações e TTL Admin sem c
     const dependencies = Object.values(controller); assert.ok(dependencies.includes(reads)); assert.ok(dependencies.includes(writes)); assert.ok(dependencies.includes(real.get(AdminIdempotencyPolicy)));
     assert.equal(Reflect.get(reads, "database"), real.get(DRIZZLE_DATABASE)); assert.equal(Reflect.get(writes, "database"), real.get(DRIZZLE_DATABASE)); assert.equal(real.get<Pool>(POSTGRES_POOL).totalCount, 0);
   } finally { await real.close(); }
+});
+
+
+test('REF03 T04 HTTP PATCH metadata normaliza, remove explicitamente e preserva omissão',async()=>{
+  const route=routes[3];
+  for(const payload of [{iconKey:'music',location:'  Arena A  '},{iconKey:null,location:'   '},{name:'Nome anterior'}]){
+    reset(route);const response=await request(route).send(payload);assert.equal(response.status,200);
+    assert.equal(calls.length,1);
+    const actual=(calls[0].input as MutationInput).payload;
+    assert.deepEqual(actual,Object.hasOwn(payload,'name')?payload:{iconKey:payload.iconKey,location:(typeof payload.location==='string'?payload.location.trim():null)||null});
+    if(Object.hasOwn(payload,'name')){assert.equal(Object.hasOwn(actual as object,'iconKey'),false);assert.equal(Object.hasOwn(actual as object,'location'),false);}
+  }
+  reset(route);
+  for(const payload of [{},{iconKey:'bad'},{location:'á'.repeat(241)},{iconKey:3}])problem(await request(route).send(payload),400,'VALIDATION_ERROR');
+  assert.equal(calls.length,0);
 });

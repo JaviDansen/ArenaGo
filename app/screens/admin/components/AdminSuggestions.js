@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import AdminButton from './AdminButton';
-import { adminColors } from './adminTheme';
+import { adminColors } from './AdminAccentTheme';
 
 // Atalhos de preenchimento: só copiam o texto para o campo. Não são catálogo
 // global nem criam entidades; a experiência/estação continua sendo criada

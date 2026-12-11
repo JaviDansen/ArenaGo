@@ -10,23 +10,66 @@ const eventId = "event", experienceId = "experience", userId = "staff", at = new
 const station = { id: "station", experienceId, label: "Estação", availability: "available",
   pendingServiceSessionId: "pending", pendingCalledAtMs: at.getTime() };
 const queue = { queueAcceptingEntries: true, hasAvailableStation: true, waitingCount: "2", firstWaitingQueueEntryId: "first" };
+
+test("HOMOL-02 resumo agregado inclui zero/um/vários e experiência sem estação no mesmo snapshot", async () => {
+  const rows = [{ experienceId, waitingCount: "0" }, { experienceId: "one", waitingCount: "1" },
+    { experienceId: "many", waitingCount: "5" }, { experienceId: "without-station", waitingCount: "0" }];
+  const f = fixture({ experienceQueues: rows, stations: [station, { ...station, id: "second" }] });
+  const result = await f.service.getStations(userId, eventId);
+  assert.ok(result.kind === "ok");
+  assert.deepEqual(result.experienceQueues, rows.map(row => ({ ...row, waitingCount: Number(row.waitingCount) })));
+  assert.equal(result.stations.length, 2);
+  assert.equal(f.queries.length, 5, "BEGIN + autorização + estações + agregação + COMMIT; sem N+1");
+  const aggregate = f.queries[3];
+  assert.match(aggregate.text, /LEFT JOIN queue_entries q/);
+  assert.match(aggregate.text, /q.experience_id=e.id AND q.event_id=e.event_id AND q.status='waiting'/);
+  assert.match(aggregate.text, /WHERE e.event_id=\$1/);
+  assert.match(aggregate.text, /GROUP BY e.id/);
+  assert.match(aggregate.text, /ORDER BY e.id/);
+  assert.deepEqual(aggregate.params, [eventId]);
+  const queueResult = await fixture({ experienceQueues: [{ experienceId, waitingCount: "2" }] }).service.getQueue(userId, eventId, experienceId);
+  const stationsResult = await fixture({ experienceQueues: [{ experienceId, waitingCount: "2" }] }).service.getStations(userId, eventId);
+  assert.ok(queueResult.kind === "ok" && stationsResult.kind === "ok");
+  assert.equal(stationsResult.experienceQueues[0].waitingCount, queueResult.waitingCount);
+});
+
+test("HOMOL-02 contagens agregadas rejeitam overflow/negativo/decimal e fazem rollback", async () => {
+  for (const waitingCount of ["-1", "1.5", "9007199254740992", "NaN", "01"]) {
+    const f = fixture({ experienceQueues: [{ experienceId, waitingCount }] });
+    await assert.rejects(f.service.getStations(userId, eventId), /Contagem/);
+    assert.equal(f.queries.at(-1)?.text, "rollback");
+  }
+});
 test("descoberta usa SQL parametrizado, concessão ativa e conta apta", async () => {
   const queries: Array<{ text: string; params: unknown[] }> = [];
+  const startsAt = "2026-11-03T14:00:00.000001Z", effectiveClosedAt = "2026-11-03T16:00:00.000002Z";
   const database = drizzle({ async query(config: { text: string }, params: unknown[]) {
     queries.push({ text: config.text, params });
-    return { rows: [{ id: "e1", name: "Arena", status: "scheduled", effectivePhase: "open", accessCode: "private" }] };
+    return { rows: [
+      { id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open",
+        startsAt, effectiveClosedAt: null, accessCode: "private" },
+      { id: "e2", name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
+        startsAt, effectiveClosedAt, accessCode: "private" },
+    ] };
   } } as unknown as Client, { schema });
   const service = new StaffQueriesService(database, new EventsService(database));
-  assert.deepEqual(await service.listEvents(userId), [{ id: "e1", name: "Arena", status: "scheduled", effectivePhase: "open" }]);
+  assert.deepEqual(await service.listEvents(userId), [
+    { id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open",
+      startsAt, effectiveClosedAt: null },
+    { id: "e2", name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
+      startsAt, effectiveClosedAt },
+  ]);
   assert.equal(queries.length, 1); assert.ok(queries[0].params.includes(userId));
-  for (const expression of [/r.role='staff'/, /r.event_id=e.id/, /r.revoked_at IS NULL/,
+  for (const expression of [/p\.timezone/, /r.role='staff'/, /r.event_id=e.id/, /r.revoked_at IS NULL/,
     /u.is_active=true/, /u.email_verified_at IS NOT NULL/, /ORDER BY p.name, p.id/, /not_ready/, /effectivePhase/]) {
     assert.match(queries[0].text, expression);
   }
   assert.doesNotMatch(queries[0].text, /\b(insert|update|delete)\b/i);
+  assert.match(queries[0].text, /CASE WHEN phase='closed' AND LEAST\(e\.operational_deadline_at,e\.admin_deadline_at\)<=at/);
+  assert.match(queries[0].text, /THEN to_char\(LEAST\(e\.operational_deadline_at,e\.admin_deadline_at\) AT TIME ZONE 'UTC'/);
 });
 function fixture(options: { denied?: boolean; clock?: number; operating?: boolean; accepting?: boolean;
-  stations?: object[]; queue?: object[]; experiences?: object[] } = {}) {
+  stations?: object[]; queue?: object[]; experiences?: object[]; experienceQueues?: object[] } = {}) {
   const queries: Array<{ text: string; params: unknown[] }> = [];
   let evaluations = 0;
   const database = drizzle({ async query(config: { text: string }, params: unknown[]) {
@@ -35,6 +78,9 @@ function fixture(options: { denied?: boolean; clock?: number; operating?: boolea
     if (config.text.includes("FROM experiences e JOIN stations")) return { rows: options.stations ?? [station] };
     if (config.text.includes("SELECT e.id, e.name FROM experiences e")) return { rows: options.experiences ?? [] };
     if (config.text.includes("WITH waiting")) return { rows: options.queue ?? [queue] };
+    if (config.text.includes('count(q.id)::text')) return { rows: options.experienceQueues ??
+      [...new Set((options.stations ?? [station]).map(row => Reflect.get(row, "experienceId") as string))]
+        .map(experienceId => ({ experienceId, waitingCount: queue.waitingCount })) };
     return { rows: [] };
   } } as unknown as Client, { schema });
   const events = new EventsService(database);
@@ -78,7 +124,7 @@ test("E08.4 estações preservam configuração e instante pending sem ocupaçã
   assert.deepEqual(await f.service.getStations(userId, eventId), { kind: "ok", eventId, stations: [
     { id: "station", experienceId, label: "Estação", availability: "available", pendingServiceSessionId: "pending", pendingCalledAt: at },
     { id: "unavailable", experienceId, label: "Estação", availability: "unavailable", pendingServiceSessionId: null, pendingCalledAt: null },
-  ] });
+  ], experienceQueues: [{ experienceId, waitingCount: 2 }] });
   assert.equal(f.evaluations(), 0); assert.match(f.queries[2].text, /p.status='pending'/);
   assert.match(f.queries[2].text, /ORDER BY e.id, s.id/);
 });
@@ -101,7 +147,7 @@ test("E08.4 consultas usam repeatable read read only, somente SELECTs e relógio
 });
 test("E08.4 evento sem estações retorna coleção vazia; experiência alheia recusa neutra", async () => {
   const f = fixture({ stations: [], queue: [] });
-  assert.deepEqual(await f.service.getStations(userId, eventId), { kind: "ok", eventId, stations: [] });
+  assert.deepEqual(await f.service.getStations(userId, eventId), { kind: "ok", eventId, stations: [], experienceQueues: [] });
   assert.deepEqual(await f.service.getQueue(userId, eventId, experienceId), { kind: "access_denied" });
   assert.equal(f.evaluations(), 0);
 });

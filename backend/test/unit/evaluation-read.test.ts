@@ -82,8 +82,44 @@ test("E08.10 histórico pagina antes das agregações, com lookahead e cursor do
   const query = f.queries.find(q => q.text.includes("WITH scoped"))!; assert.ok(query.params.includes(2)); assert.ok(query.params.includes(joined)); assert.match(query.text, /\(p.joined_at,p.id\)</);
   assert.ok(query.text.indexOf("LIMIT") < query.text.indexOf("LATERAL")); assert.equal(JSON.stringify(result).includes("PRIVATE"), false);
 });
+
+test("REF01 histórico solicitado pelo participante filtra encerradas com atendimento concluído antes do limite", async () => {
+  const f = fixture([row(2), row(1)]);
+  const page = historyQuery.parse({ limit: "1", completedOnly: "true", cursor: encodeHistoryCursor(joined, id(9)) });
+  const result = await f.service.getHistory(id(5), page);
+  assert.equal(result.items.length, 1); assert.ok(result.nextCursor);
+  const query = f.queries.find(q => q.text.includes("WITH scoped"))!;
+  assert.match(query.text, /p.status='finished' AND EXISTS/);
+  assert.match(query.text, /q.participation_id=p.id AND q.event_id=p.event_id AND s.status='completed'/);
+  assert.ok(query.text.indexOf("EXISTS") < query.text.indexOf("LIMIT"));
+  assert.match(query.text, /\(p.joined_at,p.id\)</);
+  assert.equal(historyQuery.safeParse({ completedOnly: "false" }).success, false);
+  const normal = fixture([]); await normal.service.getHistory(id(5), { limit: 20 });
+  assert.doesNotMatch(normal.queries.find(q => q.text.includes("WITH scoped"))!.text, /p.status='finished' AND EXISTS/);
+});
 test("E08.10 histórico e pendências vazios têm 200 informativo sem cursores artificiais", async () => {
   const f = fixture([]); assert.deepEqual(await f.service.getHistory(id(5), { limit: 20 }), { items: [], nextCursor: null }); assert.deepEqual(await f.service.getPending(id(5)), { items: [] });
+});
+
+test("REF02 histórico projeta somente a nota da avaliação de cada participação e reflete edição", async () => {
+  const first = { ...row(1), evaluationId: id(11), rating: 4, submitted: true, pending: false, comment: "PRIVATE_COMMENT" };
+  const second = { ...row(2), evaluationId: id(12), rating: 2, submitted: true, pending: false };
+  const f = fixture([first, second, row(3)]);
+  const history = await f.service.getHistory(id(5), { limit: 20 });
+  assert.deepEqual(history.items.map(item => [item.participationId, item.evaluation.rating]), [[id(1), 4], [id(2), 2], [id(3), null]]);
+  assert.equal(history.items[0].event.id, history.items[1].event.id);
+  assert.equal(JSON.stringify(history).includes("PRIVATE_COMMENT"), false);
+  const query = f.queries.find(q => q.text.includes("WITH scoped"))!;
+  assert.match(query.text, /WHERE p.user_id=/);
+  assert.ok(query.params.includes(id(5)));
+  assert.match(query.text, /LEFT JOIN evaluations v ON v.participation_id=p.id/);
+  assert.equal(f.queries.filter(q => q.text.includes("WITH scoped")).length, 1);
+  first.rating = 1;
+  assert.equal((await f.service.getHistory(id(5), { limit: 20 })).items[0].evaluation.rating, 1);
+});
+
+for (const rating of [0, 6, 1.5, NaN, null]) test(`REF02 recusa nota persistida inválida no histórico: ${rating}`, async () => {
+  await assert.rejects(fixture([{ ...row(), evaluationId: id(11), rating }]).service.getHistory(id(5), { limit: 20 }), /INTEGRITY/);
 });
 test("E08.10 pending e return-state usam a mesma seleção e recent não depende de janela inventada", async () => {
   const f = fixture(), pending = await f.service.getPending(id(5)), returned = await f.service.getReturnState(id(5));

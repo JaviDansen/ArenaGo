@@ -22,8 +22,10 @@ export class ExperiencesController {
         code: "RESOURCE_NOT_FOUND", detail: "Recurso não encontrado." });
     }
     return { eventId: result.eventId, observedAt: result.observedAt, acceptingNewQueueEntries: result.acceptingNewQueueEntries,
-      experiences: result.experiences.map(experience => ({ id: experience.id, name: experience.name,
+      experiences: result.experiences.map(experience => ({ id: experience.id, name: experience.name, iconKey: experience.iconKey,
         acceptingNewQueueEntries: experience.acceptingNewQueueEntries, waitingCount: experience.waitingCount,
-        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available })) })) };
+        completedCount: experience.completedCount, personalCompletedCount: experience.personalCompletedCount,
+        stations: experience.stations.map(station => ({ id: station.id, label: station.label, available: station.available,
+          completedCount: station.completedCount })) })) };
   }
 }

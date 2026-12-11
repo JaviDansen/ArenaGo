@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Crypto from 'expo-crypto';
 
-import { AuthBackground, Badge, Card } from '../../components/ui';
+import { AuthBackground, Badge, Card, ScreenHeader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { ParticipationContext } from '../../context/ParticipationContext';
 import { createParticipationActionCoordinator, describeParticipationActionError } from '../../services/participationActionService';
@@ -68,8 +68,9 @@ export default function RealEvaluationScreen({ navigation, route }) {
 
   if (!valid || !userId) {
     return (
-      <AuthBackground variant="login" overlayOpacity={0.68} testID="evaluation-unavailable-background">
+      <AuthBackground solid testID="evaluation-unavailable-background">
         <StatusBar style="light" />
+        <ScreenHeader title="Avaliar evento" onBack={() => navigation.goBack()} testID="evaluation-unavailable-header" />
         <View style={styles.unavailable}>
           <Card variant="elevated">
             <Badge label="AVALIAÇÃO INDISPONÍVEL" variant="warning" />

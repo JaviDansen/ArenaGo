@@ -46,7 +46,8 @@
           "cameraPermission": "O ArenaGO precisa de acesso à câmera para ler o QR Code de acesso aos eventos.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "expo-notifications"
     ]
   }
 }

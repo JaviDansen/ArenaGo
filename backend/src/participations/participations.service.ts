@@ -1,3 +1,4 @@
+import { ageBandAtParticipation, captureDeferredEntryAgeBands, lockProfilesForEntry } from './age-band';
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -7,11 +8,15 @@ import type { DatabaseExecutor, DatabaseTransactionExecutor } from "../database/
 import * as schema from "../database/schema";
 import { EventsService } from "../events/events.service";
 import type { EventAvailabilityResult } from "../events/event-availability";
+import { epochMicrosText } from "../events/event-instant";
 import type { JoinEligibilityResult } from "./join-eligibility";
 import { combineJoinEligibility, recombineJoinEligibilityWithAvailability } from "./join-eligibility";
-import type { JsonValue } from "./join-idempotency";
+import type { CompletedJoinOutcome, JoinIntentLookupResult, JsonValue } from "./join-idempotency";
 import {
+  ABANDONED_JOIN_RESULT,
+  classifyCompletedJoin,
   completeIdempotencyOperationWithTx,
+  readJoinIntentWithExecutor,
   reserveJoinIntentWithTx,
 } from "./join-idempotency";
 
@@ -37,6 +42,19 @@ export type CreateParticipationResult =
   | { kind: "request_conflict"; operationId: string }
   | { kind: "in_progress"; operationId: string }
   | { kind: "blocked"; eligibility: JoinEligibilityResult };
+
+/** Identidade de negócio de uma intenção de ingresso: o ator vem sempre da sessão. */
+export interface JoinIntentInput {
+  userId: string;
+  eventId: string;
+  idempotencyKey: string;
+}
+
+/** `abandonedNow` distingue a gravação do abandono de um replay de abandono anterior. */
+export type AbandonJoinIntentResult =
+  | (CompletedJoinOutcome & { abandonedNow?: boolean })
+  | { state: "conflict" }
+  | { state: "in_progress" };
 
 export type ParticipationStatus = "waiting" | "active" | "finished" | "canceled";
 
@@ -83,10 +101,10 @@ export class ParticipationsService {
    *
    * @remarks Operação interna para chamador confiável. A API E08.6 exige Admin/TOTP,
    * justificativa e auditoria, compondo WithTx na mesma transação; este método não expõe rota.
-   * Usa a ordem evento → participações (UUID crescente), sem travar usuários: não lê nem
-   * altera perfis. O lock exclusivo do evento serializa com E03 e demais alternâncias.
+   * Usa a ordem evento → participações (UUID crescente) → autorização/reserva do chamador
+   * → usuários liberados (FOR SHARE, UUID crescente). O evento serializa com E03.
    * Repetições do estado persistido são no-op, inclusive depois do corte; mudanças reais
-   * exigem que o evento ainda aceite ingressos. Nenhum contador ou snapshot é reescrito.
+   * exigem que o evento ainda aceite ingressos. Na liberação, só faixas nulas são completadas.
    */
   async setExternalQueueEnabled(
     eventId: string,
@@ -118,10 +136,8 @@ export class ParticipationsService {
         return { kind: "unchanged", eventId, externalQueueEnabled: enabled, releasedCount: 0 };
       }
 
-      if (!enabled) {
-        // Aguarda também eventuais escritores de participação antes de decidir o horário.
-        // O evento já bloqueado impede que E03 acrescente novos waiting neste intervalo.
-        await tx.select({ id: schema.participations.id })
+      // O evento bloqueado impede que E03 acrescente novos waiting neste intervalo.
+      const waiting = enabled ? [] : await tx.select({ userId: schema.participations.userId })
           .from(schema.participations)
           .where(and(
             eq(schema.participations.eventId, eventId),
@@ -129,9 +145,9 @@ export class ParticipationsService {
           ))
           .orderBy(asc(schema.participations.id))
           .for("update");
-      }
 
       await beforeDecision?.(event.externalQueueEnabled);
+      await lockProfilesForEntry(tx, waiting.map(person => person.userId));
       const clock = await tx.execute<{ decisionAtMs: number }>(
         sql`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "decisionAtMs"`,
       );
@@ -151,10 +167,12 @@ export class ParticipationsService {
       }
 
       // Revalida a janela no UPDATE que altera o evento, após as consultas de prontidão.
-      // A mesma decisão, em milissegundos, é usada pelo evento e pela liberação coletiva.
+      // STAFF-05 (BUG-01): preserva a precisão exata de clock_timestamp() (microssegundos) em
+      // events.updated_at e participations.arena_entered_at, sem arredondamento nem
+      // tolerância artificial, garantindo arena_entered_at >= called_at/joined_at e < official_ends_at.
       const decision = (await tx.execute<{ decisionAtMs: number; changed: boolean }>(sql`
         WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS at), changed AS (
-          UPDATE events e SET external_queue_enabled=${enabled}, updated_at=date_trunc('milliseconds', d.at)
+          UPDATE events e SET external_queue_enabled=${enabled}, updated_at=d.at
           FROM decision d WHERE e.id=${eventId}
             AND e.status NOT IN ('closing','closed') AND e.starts_at <= d.at AND d.at < e.official_ends_at
             AND (e.closure_requested_at IS NULL OR d.at < e.closure_requested_at)
@@ -177,12 +195,17 @@ export class ParticipationsService {
       let releasedCount = 0;
       if (!enabled) {
         const released = await tx.update(schema.participations)
-          .set({ status: "active", arenaEnteredAt: changedAt })
+          .set({
+            status: "active",
+            arenaEnteredAt: sql`(SELECT updated_at FROM events WHERE id = ${eventId})`,
+          })
           .where(and(
             eq(schema.participations.eventId, eventId),
             eq(schema.participations.status, "waiting"),
-          ));
-        releasedCount = released.rowCount ?? 0;
+          ))
+          .returning({ id: schema.participations.id });
+        releasedCount = released.length;
+        await captureDeferredEntryAgeBands(tx, released.map(row => row.id));
       }
       return { kind: "changed", eventId, externalQueueEnabled: enabled, releasedCount, changedAt };
   }
@@ -277,7 +300,7 @@ export class ParticipationsService {
    *
    * @param userId ID interno fornecido por chamador confiável; não é obtido de request público.
    * @param eventId UUID do evento.
-   * @param at Instante absoluto de referência para avaliar a janela do evento.
+   * @param at Instante explícito de referência. Quando omitido, usa o relógio PostgreSQL.
    * @returns Elegibilidade informativa e todos os códigos de impedimento encontrados.
    * @remarks Somente leitura. Não valida sessão/autenticação nem exige e-mail verificado para
    * participante comum. Perfil, versão publicada, jogo e participação podem mudar após a leitura;
@@ -286,10 +309,13 @@ export class ParticipationsService {
   async evaluateJoinEligibility(
     userId: string,
     eventId: string,
-    at: Date,
+    at?: Date,
   ): Promise<JoinEligibilityResult> {
+    const availability = at === undefined
+      ? this.readJoinClock(this.database).then(({ micros }) => this.eventsService.evaluateEventAvailabilityAt(eventId, micros))
+      : this.eventsService.evaluateEventAvailabilityById(eventId, at);
     const [eventAvailability, userRows, profileRows, gameRows, currentParticipationRows] = await Promise.all([
-      this.eventsService.evaluateEventAvailabilityById(eventId, at),
+      availability,
       this.database
         .select({ id: schema.users.id, isActive: schema.users.isActive })
         .from(schema.users)
@@ -393,23 +419,10 @@ export class ParticipationsService {
       .for("update")
       .limit(1);
 
-    // `now()` fica fixo desde BEGIN; clock_timestamp() observa o relógio depois das esperas.
-    const clockRows = await tx.execute<{ observedAtMs: number }>(
-      sql`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "observedAtMs"`,
-    );
-    const observedAtMs = clockRows.rows[0]?.observedAtMs;
-    if (typeof observedAtMs !== "number" || !Number.isFinite(observedAtMs)) {
-      throw new Error("PostgreSQL não retornou um epoch válido para avaliar o ingresso.");
-    }
-
-    const evaluatedAt = new Date(observedAtMs);
-    if (!Number.isFinite(evaluatedAt.getTime())) {
-      throw new Error("PostgreSQL retornou um epoch fora do intervalo de Date.");
-    }
-
-    const eventAvailability = await this.eventsService.evaluateEventAvailabilityById(
+    const observed = await this.readJoinClock(tx);
+    const eventAvailability = await this.eventsService.evaluateEventAvailabilityAt(
       eventId,
-      evaluatedAt,
+      observed.micros,
       tx satisfies DatabaseExecutor,
     );
 
@@ -455,7 +468,23 @@ export class ParticipationsService {
       hasCurrentParticipation: currentParticipationRows.length > 0,
     });
 
-    return { eligibility, evaluatedAt };
+    return { eligibility, evaluatedAt: new Date(observed.iso) };
+  }
+
+  private async readJoinClock(executor: DatabaseExecutor): Promise<{ micros: bigint; iso: string }> {
+    // clock_timestamp() lê depois das esperas. Ambas as representações vêm da mesma amostra.
+    const result = await executor.execute<{ micros: string; iso: string }>(sql`
+      WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS at)
+      SELECT ${epochMicrosText(sql`at`)} AS micros,
+        to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS iso
+      FROM instant
+    `);
+    const row = result.rows[0];
+    if (!row || typeof row.micros !== "string" || !/^-?\d+$/.test(row.micros)
+      || typeof row.iso !== "string" || !Number.isFinite(Date.parse(row.iso))) {
+      throw new Error("PostgreSQL não retornou um instante válido para avaliar o ingresso.");
+    }
+    return { micros: BigInt(row.micros), iso: row.iso };
   }
 
   /** Cria participação, snapshot e resposta idempotente em uma única transação READ COMMITTED. */
@@ -486,6 +515,7 @@ export class ParticipationsService {
 
         const [profile] = await tx
           .select({
+            birthDate: schema.profiles.birthDate,
             gender: schema.profiles.gender,
             otherGender: schema.profiles.otherGender,
             education: schema.profiles.education,
@@ -506,22 +536,11 @@ export class ParticipationsService {
           .where(eq(schema.userGames.userId, input.userId))
           .orderBy(sql`${schema.games.name} COLLATE "C"`, asc(schema.games.id));
 
-        const [decision] = await tx.execute<{ decisionAtMs: number }>(
-          sql`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "decisionAtMs"`,
-        ).then((result) => result.rows);
-        const decisionAtMs = decision?.decisionAtMs;
-        if (typeof decisionAtMs !== "number" || !Number.isFinite(decisionAtMs)) {
-          throw new Error("PostgreSQL não retornou o instante decisivo do ingresso.");
-        }
-        const decisionAt = new Date(decisionAtMs);
-        if (!Number.isFinite(decisionAt.getTime())) {
-          throw new Error("PostgreSQL retornou um instante decisivo fora do intervalo de Date.");
-        }
-
         // Revalida estado e corte oficial após as leituras que podem aguardar locks.
-        const finalAvailability = await this.eventsService.evaluateEventAvailabilityById(
+        const decision = await this.readJoinClock(tx);
+        const finalAvailability = await this.eventsService.evaluateEventAvailabilityAt(
           input.eventId,
-          decisionAt,
+          decision.micros,
           tx satisfies DatabaseExecutor,
         );
         if (!finalAvailability.eventExists || !finalAvailability.eventAcceptingNewEntries) {
@@ -531,7 +550,7 @@ export class ParticipationsService {
         }
 
         const [event] = await tx
-          .select({ externalQueueEnabled: schema.events.externalQueueEnabled })
+          .select({ externalQueueEnabled: schema.events.externalQueueEnabled, timezone: schema.events.timezone })
           .from(schema.events)
           .where(eq(schema.events.id, input.eventId))
           .limit(1);
@@ -550,6 +569,7 @@ export class ParticipationsService {
 
         const participationId = randomUUID();
         const status = event.externalQueueEnabled ? "waiting" : "active";
+        const decisionAt = sql`${decision.iso}::timestamptz`;
         await tx.insert(schema.participations).values({
           id: participationId,
           userId: input.userId,
@@ -581,7 +601,7 @@ export class ParticipationsService {
           questionnaireVersionId: profile.questionnaireVersionId,
           answers,
           gamesSnapshot,
-          ageBandAtEvent: null,
+          ageBandAtEvent: event.externalQueueEnabled ? null : ageBandAtParticipation(profile.birthDate, decision.iso, event.timezone),
           capturedAt: decisionAt,
         });
 
@@ -603,5 +623,51 @@ export class ParticipationsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * R02: consulta somente-leitura de uma intenção de ingresso (sem reservar, travar ou escrever).
+   * Transação `READ ONLY`: o PostgreSQL recusa qualquer escrita acidental. Não cria participação,
+   * não toca fila externa, snapshots nem a reserva da chave.
+   */
+  async lookupJoinIntent(input: JoinIntentInput): Promise<JoinIntentLookupResult> {
+    return this.database.transaction(
+      tx => readJoinIntentWithExecutor(tx, {
+        actorUserId: input.userId, eventId: input.eventId, idempotencyKey: input.idempotencyKey,
+      }),
+      { isolationLevel: "read committed", accessMode: "read only" },
+    );
+  }
+
+  /**
+   * R02: abandona definitivamente uma intenção de ingresso ainda não concluída.
+   *
+   * Usa exatamente o protocolo do ingresso (`reserveJoinIntentWithTx`: evento `FOR UPDATE`,
+   * depois usuário `FOR UPDATE`, depois a chave UNIQUE), portanto compete com o POST original
+   * pela mesma serialização e sem inversão de locks. Se a chave estiver livre, a reserva e o
+   * resultado terminal de abandono são gravados na mesma transação (nunca fica `in_progress`
+   * confirmado). Se o ingresso venceu, devolve o resultado dele sem sobrescrever nem cancelar
+   * a participação. Fingerprint diferente devolve conflito sem tocar no registro existente.
+   */
+  async abandonJoinIntent(input: JoinIntentInput & { expiresAt: Date }): Promise<AbandonJoinIntentResult> {
+    return this.database.transaction(async (tx): Promise<AbandonJoinIntentResult> => {
+      const reservation = await reserveJoinIntentWithTx(tx, {
+        actorUserId: input.userId,
+        eventId: input.eventId,
+        idempotencyKey: input.idempotencyKey,
+        expiresAt: input.expiresAt,
+      });
+      if (reservation.kind === "request_conflict") return { state: "conflict" };
+      if (reservation.kind === "in_progress") return { state: "in_progress" };
+      if (reservation.kind === "replay") {
+        return classifyCompletedJoin({
+          httpStatus: reservation.httpStatus,
+          resultReference: reservation.resultReference,
+          resultPayload: reservation.resultPayload,
+        });
+      }
+      await completeIdempotencyOperationWithTx(tx, reservation.operationId, ABANDONED_JOIN_RESULT);
+      return { state: "abandoned", abandonedNow: true };
+    }, { isolationLevel: "read committed" });
   }
 }

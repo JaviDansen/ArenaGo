@@ -7,22 +7,34 @@ export interface ClientMetadataSource extends IncomingMessage {
 }
 
 /**
- * Sanitiza e valida um endereço IP (IPv4 ou IPv6), removendo o prefixo IPv4-mapped
- * (`::ffff:`) quando aplicável e rejeitando qualquer valor que não seja um IP válido.
+ * Sanitiza IPv4/IPv6 e normaliza IPv4-mapped decimal ou hexadecimal para IPv4.
+ * Rejeita valores inválidos antes de interpretar a representação binária.
  */
 export function sanitizeIpAddress(ip?: string | null): string | null {
   if (!ip || typeof ip !== "string") return null;
   const trimmed = ip.trim();
   if (!trimmed) return null;
 
-  const clean = trimmed.startsWith("::ffff:") ? trimmed.slice(7) : trimmed;
-  if (isIP(clean) !== 0) {
-    return clean;
+  const family = isIP(trimmed);
+  if (!family) return null;
+  if (family === 4) return trimmed;
+  // IPv4-mapped é um prefixo binário de 96 bits, não um prefixo textual.
+  // Expandir também a cauda decimal e :: evita interpretar ::ffff:7f00:1 como IPv6 puro.
+  let expanded = trimmed.toLowerCase().split("%", 1)[0];
+  if (expanded.includes(".")) {
+    const lastColon = expanded.lastIndexOf(":");
+    const octets = expanded.slice(lastColon + 1).split(".").map(Number);
+    expanded = `${expanded.slice(0, lastColon + 1)}${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
   }
-  if (isIP(trimmed) !== 0) {
-    return trimmed;
+  const halves = expanded.split("::");
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const groups = (halves.length === 2 ? [...left, ...Array(8 - left.length - right.length).fill("0"), ...right] : left)
+    .map(group => Number.parseInt(group, 16));
+  if (groups.length === 8 && groups.slice(0, 5).every(group => group === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255].join(".");
   }
-  return null;
+  return trimmed;
 }
 
 export function sanitizeUserAgent(ua?: string | null): string | null {
@@ -46,7 +58,9 @@ export function extractClientMetadata(req: ClientMetadataSource): ClientMetadata
     typeof userAgentHeader === "string" ? userAgentHeader : null,
   );
 
-  // Prioriza o endereço validado pela camada HTTP (`req.ip` com trust proxy desligado por padrão)
+  // req.ip percorre XFF da direita para a esquerda somente nos IPs/CIDRs explicitamente
+  // confiáveis em main.ts. Padrão local: nenhum proxy; não há confiança por número de saltos.
+  // Prioriza o endereço validado pela camada HTTP
   // ou o endereço direto do socket TCP (`req.socket.remoteAddress`), ignorando headers X-Forwarded-For crus.
   const rawIp = req.ip ?? req.socket?.remoteAddress ?? null;
   const ipAddress = sanitizeIpAddress(rawIp);

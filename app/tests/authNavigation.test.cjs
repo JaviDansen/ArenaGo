@@ -31,7 +31,7 @@ const gateExports = loadModule('screens/auth/AuthSessionGate.js', (name) => {
 }).exports;
 
 const appExports = loadModule('App.js', (name) => {
-  if (name === 'react') return { ...require('react'), useAuth: () => authState };
+  if (name === 'react') return { ...require('react'), useAuth: () => authState, useRef: value => ({ current: value }) };
   if (name === 'react/jsx-runtime') return require('react/jsx-runtime');
   if (name === '@react-navigation/native') return { NavigationContainer };
   if (name === '@react-navigation/native-stack') {
@@ -155,7 +155,7 @@ test('logout, troca de conta e alteração de papel descartam a árvore anterior
   assert.notEqual(staff.tree.key, other.tree.key);
   assert.notEqual(staff.tree.key, changedRole.tree.key);
   assert.notEqual(staff.tree.key, logout.tree.key);
-  assert.deepEqual(logout.names, ['Login', 'Welcome', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha']);
+  assert.deepEqual(logout.names, ['Login', 'Welcome', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha', 'EmailVerification']);
   assert.equal(renderStack(session('a', ['staff'], 3)).names[0], 'StaffPending');
 });
 
@@ -216,7 +216,7 @@ test('React Navigation replaces Login with MainTabs immediately when login authe
   const publicTree = renderStack({ isAuthenticated: false, sessionStatus: 'unauthenticated' });
   assert.equal(publicTree.names[0], 'Welcome');
   assert.deepEqual(publicTree.names, [
-    'Welcome', 'Login', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha',
+    'Welcome', 'Login', 'Register', 'Cadastro', 'ForgotPassword', 'EsqueciSenha', 'EmailVerification',
   ]);
 
   const publicRouter = StackRouter(routerOptions(publicTree.names));
@@ -365,7 +365,7 @@ test('ProfileScreen logout calls auth.logout once and leaves navigation to AuthS
   let logoutPromise;
   h.act(() => {
     const button = h.nodes.find(
-      (node) => node.type === 'Pressable' && textOf(node) === 'SAIR DA CONTA'
+      (node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Sair da conta'
     );
     assert.ok(button);
     logoutPromise = button.props.onPress();

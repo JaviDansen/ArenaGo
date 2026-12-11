@@ -1,27 +1,116 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { devNull } from "node:os";
-import { after, afterEach, before, test } from "node:test";
+import { resolve } from "node:path";
+import { after, afterEach, before, beforeEach, test, type TestContext } from "node:test";
+import * as argon2 from "argon2";
 import { NestFactory } from "@nestjs/core";
-import type { INestApplication } from "@nestjs/common";
-import { Pool } from "pg";
+import type { CallHandler, ExecutionContext, INestApplication } from "@nestjs/common";
+import { Pool, type PoolClient } from "pg";
 import { sql, type SQL } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import supertest from "supertest";
+import { finalize } from "rxjs";
 import type * as schema from "../../src/database/schema";
-import { assertAdminRoleManagementTestDatabaseUrls } from "./admin-role-management-db-guard";
+import { EMAIL_DELIVERY, type ResendEmailVerificationMailer } from "../../src/auth/email-verification-mailer";
+import { hashActivationToken, totpCode } from "../../src/auth/totp-activation.crypto";
+import { TotpEnrollmentService } from "../../src/auth/totp-enrollment.service";
+import { DRIZZLE_DATABASE } from "../../src/database/database.module";
+import {
+  assertAdminRoleManagementTestDatabaseUrls,
+  startAdminRoleManagementAfterPreflight,
+} from "./admin-role-management-db-guard";
 
 // A guarda é avaliada antes de importar o módulo da aplicação e de abrir escritas.
 const connectionString = assertAdminRoleManagementTestDatabaseUrls(process.env);
+const originalPgOptions = process.env.PGOPTIONS, originalPgAppName = process.env.PGAPPNAME;
+const campaignName = `admin12-${randomUUID()}`;
+const fixtureName = campaignName + "-fixtures";
+const barrierWindowMs = 8_000;
+const httpTimeout = { response: 35_000, deadline: 40_000 };
+const activeHandlers = new Set<symbol>();
+function observeHandlers(application: INestApplication) {
+  application.useGlobalInterceptors({ intercept: (_context: ExecutionContext, next: CallHandler) => {
+    const id = Symbol("HTTP");
+    activeHandlers.add(id);
+    return next.handle().pipe(finalize(() => activeHandlers.delete(id)));
+  } });
+}
+// Limites de servidor exclusivos do processo de teste, inclusive nos pools do Nest.
+process.env.PGOPTIONS = "-c lock_timeout=20000 -c statement_timeout=25000 -c idle_in_transaction_session_timeout=30000";
+process.env.PGAPPNAME = campaignName;
 process.env.DOTENV_CONFIG_PATH = devNull;
 process.env.STAFF_IDEMPOTENCY_TTL_SECONDS = "60";
 process.env.PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS = "60";
 process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS = "60";
 process.env.EVALUATION_IDEMPOTENCY_TTL_SECONDS = "60";
 process.env.EVENT_CLOSURE_JOB_TEST_ENABLED = "false";
+process.env.TOTP_ENCRYPTION_KEY = Buffer.alloc(32, 31).toString("base64");
+process.env.TOTP_RECOVERY_HMAC_KEY = Buffer.alloc(32, 47).toString("base64");
 
-const pool = new Pool({ connectionString, application_name: `t61d-roles-${randomUUID()}`, max: 8 });
+const pool = new Pool({ connectionString, application_name: fixtureName, max: 8,
+  connectionTimeoutMillis: 5_000, ssl: false });
+const controlPool = new Pool({ connectionString, application_name: campaignName + "-control", max: 1,
+  connectionTimeoutMillis: 5_000, ssl: false,
+  options: "-c lock_timeout=2000 -c statement_timeout=2000 -c idle_in_transaction_session_timeout=5000" });
+
+function requests(application = app) {
+  const agent = supertest(application.getHttpServer());
+  return {
+    get: (path: string) => agent.get(path).timeout(httpTimeout),
+    post: (path: string) => agent.post(path).timeout(httpTimeout),
+  };
+}
+
+let drainageFailure: Error | undefined;
+let shutdownWatchdog: NodeJS.Timeout | undefined;
+const ownedObjects = new Set<string>();
+function reportRemnants() {
+  // Somente identificadores sintéticos; nunca tokens, senhas ou dados dos titulares.
+  console.error("[ADMIN-12] Limpeza bloqueada; preservar evidências:", JSON.stringify({ campaignName, fixtureName,
+    users: [...ownedUsers], events: [...ownedEvents], experiences: [...ownedExperiences],
+    versions: [...ownedVersions], games: [...ownedGames], objects: [...ownedObjects], handlers: activeHandlers.size }));
+}
+function armShutdownWatchdog() {
+  // Encerra exclusivamente este processo dedicado; não envia comandos de término ao PostgreSQL.
+  shutdownWatchdog ??= setTimeout(() => {
+    reportRemnants();
+    console.error("[ADMIN-12] Encerramento local excedeu 15 segundos. Processo de testes encerrado com falha; SQL não atestado como encerrado.");
+    process.exit(1);
+  }, 15_000);
+}
+function blockCleanup(cause: unknown): Error {
+  drainageFailure ??= new Error("Drenagem inconclusiva. Campanha bloqueada; nenhuma limpeza autorizada.", { cause });
+  process.exitCode = 1;
+  reportRemnants();
+  armShutdownWatchdog();
+  return drainageFailure;
+}
+async function finishDatabaseOperations() {
+  if (drainageFailure) throw drainageFailure;
+  try { await drainDatabaseOperations(); }
+  catch (error) { throw blockCleanup(error); }
+}
+async function drainDatabaseOperations() {
+  const busy = () => controlPool.query<{ pid: number; state: string }>(`SELECT pid,state FROM pg_stat_activity
+    WHERE usename=current_user AND application_name=ANY($1::text[])
+      AND (state IS DISTINCT FROM 'idle' OR xact_start IS NOT NULL)`,
+  [[campaignName, fixtureName]]);
+  const deadline = Date.now() + 35_000;
+  let remaining = await busy();
+  while ((remaining.rows.length || activeHandlers.size) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+    remaining = await busy();
+  }
+  if (!remaining.rows.length && !activeHandlers.size) return;
+  throw new Error(`Limite de drenagem excedido. PIDs observados: ${remaining.rows.map(row => row.pid).join(",")}; handlers: ${activeHandlers.size}. Nenhuma sessão PostgreSQL foi terminada.`);
+}
+let poolClosing: Promise<void> | undefined;
+function closeFixturePool() {
+  return poolClosing ??= pool.end();
+}
 const ownedUsers = new Set<string>(), ownedEvents = new Set<string>(), ownedExperiences = new Set<string>();
 const ownedVersions = new Set<string>(), ownedGames = new Set<string>();
 let app: INestApplication;
@@ -83,31 +172,42 @@ async function waitingQueue(eventId: string, userId: string): Promise<{ experien
 }
 
 function send(actor: Account | undefined, path: string, body: object, key: string = randomUUID()) {
-  const request = supertest(app.getHttpServer()).post(`/api/v1${path}`).set("Idempotency-Key", key).send(body);
+  const request = requests().post(`/api/v1${path}`).set("Idempotency-Key", key).send(body);
   if (actor) request.set("Authorization", `Bearer ${actor.token}`);
   return request;
 }
 function grant(actor: Account, body: object, key?: string) { return send(actor, "/admin/roles/grant", body, key); }
 function revoke(actor: Account, grantId: string, key?: string) { return send(actor, "/admin/roles/revoke", { grantId }, key); }
+function staffList(actor: Account, eventId: string, application = app) {
+  return requests(application).get(`/api/v1/admin/events/${eventId}/staff`).set("Authorization", `Bearer ${actor.token}`);
+}
 function problem(response: { status: number; body: Record<string, unknown> }, status: number, code: string) {
   assert.equal(response.status, status, JSON.stringify(response.body)); assert.equal(response.body.code, code);
 }
 
-async function simultaneousRoleRequests<T>(start: () => [Promise<T>, Promise<T>]): Promise<[T, T]> {
+async function simultaneousRoleRequests<T>(start: () => [Promise<T>, Promise<T>], userId?: string): Promise<[T, T]> {
   const client = await pool.connect();
   let transactionOpen = false;
+  let discard = false;
   let pending: [Promise<T>, Promise<T>] | undefined;
   try {
     await client.query("BEGIN"); transactionOpen = true;
     // Mesmo advisory transaction lock usado pelo serviço: ambas as requisições devem chegar até ele.
-    await client.query("SELECT pg_advisory_xact_lock($1::integer,$2::integer)", [0x41524e47, 0x524f4c45]);
+    if (userId) await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
+    else await client.query("SELECT pg_advisory_xact_lock($1::integer,$2::integer)", [0x41524e47, 0x524f4c45]);
     const blocker = (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
     pending = start();
-    const deadline = Date.now() + 8_000;
+    pending.forEach(request => { void request.catch(() => undefined); });
+    const deadline = Date.now() + barrierWindowMs;
     let observed = false;
     while (Date.now() < deadline) {
-      const blocked = await pool.query<{ count: number }>(`SELECT count(DISTINCT pid)::int AS count FROM pg_stat_activity
-        WHERE state='active' AND wait_event_type='Lock' AND $1=ANY(pg_blocking_pids(pid))`, [blocker]);
+      const blocked = await pool.query<{ count: number }>(`WITH RECURSIVE waiting(pid) AS (
+        SELECT pid FROM pg_stat_activity WHERE state='active' AND wait_event_type='Lock'
+          AND $1::int=ANY(pg_blocking_pids(pid))
+        UNION
+        SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid=ANY(pg_blocking_pids(a.pid))
+          WHERE a.state='active' AND a.wait_event_type='Lock'
+        ) SELECT count(DISTINCT pid)::int AS count FROM waiting`, [blocker]);
       if (blocked.rows[0].count === 2) { observed = true; break; }
       if (blocked.rows[0].count > 2) throw new Error("Mais de duas requisições aguardaram o mutex da fixture.");
       await new Promise(resolve => setTimeout(resolve, 20));
@@ -116,36 +216,45 @@ async function simultaneousRoleRequests<T>(start: () => [Promise<T>, Promise<T>]
     await client.query("COMMIT"); transactionOpen = false;
     return await Promise.all(pending);
   } catch (error) {
-    if (transactionOpen) await client.query("ROLLBACK").catch(rollbackError => { throw new AggregateError([error, rollbackError], "Rollback da sincronização idempotente falhou."); });
+    if (transactionOpen) await client.query("ROLLBACK").catch(rollbackError => {
+      discard = true;
+      blockCleanup(rollbackError);
+      throw new AggregateError([error, rollbackError], "Rollback da sincronização idempotente falhou.");
+    });
     throw error;
-  } finally { client.release(); if (pending) await Promise.allSettled(pending); }
+  } finally { client.release(discard); if (pending) await Promise.allSettled(pending); }
 }
 
 before(async () => {
-  const dbName = await pool.query<{ name: string }>("SELECT current_database() AS name");
-  if (dbName.rows[0]?.name !== "arenago_roles_test") throw new Error("[SEGURANÇA BLOQUEADA] Banco de destino incorreto.");
-  const required = await pool.query<{ ready: boolean }>(`SELECT bool_and(to_regclass('public.' || name) IS NOT NULL) AS ready
-    FROM unnest(ARRAY['users','user_roles','sessions','refresh_tokens','user_totp_credentials','user_backup_codes',
-      'totp_activation_tokens','email_verification_tokens','password_reset_tokens','admin_2fa_challenges','audit_logs',
-      'idempotency_operations','events','experiences','stations','participations','queue_entries','service_sessions',
-      'evaluations','participation_profile_snapshots','profiles','questionnaire_versions','games','user_games']) AS required(name)`);
-  if (!required.rows[0]?.ready) throw new Error("[SEGURANÇA BLOQUEADA] Schema/migrations da autenticação e idempotência ausentes.");
-  const historicalAdmins = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM user_roles WHERE role='admin'");
-  if (historicalAdmins.rows[0]?.count !== 0) throw new Error("[SEGURANÇA BLOQUEADA] A prova do último Admin exige banco dedicado sem Admins preexistentes; nenhum registro será removido.");
-  const { AppModule } = await import("../../src/app.module");
-  const token = await import("../../src/auth/token.util"); signAccessToken = token.signAccessToken;
-  app = await NestFactory.create(AppModule, { logger: false });
-  app.setGlobalPrefix("api/v1"); await app.listen(0, "127.0.0.1");
-  const { ParticipationsService } = await import("../../src/participations/participations.service");
-  participationWriter = app.get(ParticipationsService);
+  const expectedMigrations = readMigrationFiles({ migrationsFolder: resolve(__dirname, "../../drizzle") })
+    .map(migration => String(migration.folderMillis));
+  await startAdminRoleManagementAfterPreflight({ connect: () => pool.connect(), end: closeFixturePool },
+    expectedMigrations, async () => {
+      const { environment } = await import("../../src/config/environment");
+      if (environment.NODE_ENV !== "test" || environment.DATABASE_URL !== connectionString
+        || environment.DATABASE_DIRECT_URL !== connectionString) {
+        throw new Error("[SEGURANÇA BLOQUEADA] A configuração do Nest diverge do destino verificado.");
+      }
+      const { AppModule } = await import("../../src/app.module");
+      const token = await import("../../src/auth/token.util"); signAccessToken = token.signAccessToken;
+      app = await NestFactory.create(AppModule, { logger: false });
+      observeHandlers(app);
+      app.setGlobalPrefix("api/v1"); await app.listen(0, "127.0.0.1");
+      const { ParticipationsService } = await import("../../src/participations/participations.service");
+      participationWriter = app.get(ParticipationsService);
+    });
 });
 
-afterEach(async () => {
+async function cleanupOwnedFixtures() {
+  await finishDatabaseOperations();
+  if (ownedObjects.size) throw blockCleanup(new Error("Objetos sintéticos ainda presentes; limpeza de registros bloqueada."));
   const users = [...ownedUsers], events = [...ownedEvents];
   if (!users.length && !events.length) return;
-  const client = await pool.connect();
+  let client: PoolClient | undefined;
   let transactionOpen = false;
+  let discard = false;
   try {
+    client = await pool.connect();
     await client.query("BEGIN"); transactionOpen = true;
     await client.query(`DELETE FROM audit_logs WHERE actor_user_id=ANY($1::uuid[]) OR target_user_id=ANY($1::uuid[]) OR event_id=ANY($2::uuid[])`, [users, events]);
     await client.query("DELETE FROM idempotency_operations WHERE actor_user_id=ANY($1::uuid[])", [users]);
@@ -157,11 +266,11 @@ afterEach(async () => {
     await client.query("DELETE FROM participations WHERE event_id=ANY($1::uuid[])", [events]);
     await client.query("DELETE FROM stations s USING experiences x WHERE s.experience_id=x.id AND x.event_id=ANY($1::uuid[])", [events]);
     await client.query("DELETE FROM experiences WHERE event_id=ANY($1::uuid[])", [events]);
-    await client.query("DELETE FROM user_roles WHERE user_id=ANY($1::uuid[]) OR granted_by=ANY($1::uuid[])", [users]);
     await client.query("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM sessions WHERE user_id=ANY($1::uuid[]))", [users]);
     await client.query("DELETE FROM user_backup_codes WHERE user_id=ANY($1::uuid[])", [users]);
     await client.query("DELETE FROM user_totp_credentials WHERE user_id=ANY($1::uuid[])", [users]);
     await client.query("DELETE FROM totp_activation_tokens WHERE user_id=ANY($1::uuid[]) OR issued_by=ANY($1::uuid[])", [users]);
+    await client.query("DELETE FROM user_roles WHERE user_id=ANY($1::uuid[]) OR granted_by=ANY($1::uuid[])", [users]);
     await client.query("DELETE FROM admin_2fa_challenges WHERE user_id=ANY($1::uuid[])", [users]);
     await client.query("DELETE FROM email_verification_tokens WHERE user_id=ANY($1::uuid[])", [users]);
     await client.query("DELETE FROM password_reset_tokens WHERE user_id=ANY($1::uuid[])", [users]);
@@ -175,16 +284,565 @@ afterEach(async () => {
     await client.query("COMMIT"); transactionOpen = false;
     ownedUsers.clear(); ownedEvents.clear(); ownedExperiences.clear(); ownedVersions.clear(); ownedGames.clear();
   } catch (error) {
-    if (transactionOpen) await client.query("ROLLBACK").catch(cleanupError => { throw new AggregateError([error, cleanupError], "Rollback da limpeza falhou."); });
+    blockCleanup(error);
+    if (transactionOpen && client) await client.query("ROLLBACK").catch(cleanupError => {
+      discard = true;
+      throw new AggregateError([error, cleanupError], "Rollback da limpeza falhou.");
+    });
     throw error;
-  } finally { client.release(); }
-});
+  } finally { if (client) client.release(discard); }
+}
+beforeEach(() => { if (drainageFailure) throw drainageFailure; });
+afterEach(async () => { await cleanupOwnedFixtures(); });
 
 after(async () => {
   const errors: unknown[] = [];
+  try { await finishDatabaseOperations(); } catch (error) { errors.push(error); }
+  armShutdownWatchdog();
+  if (errors.length && app) app.getHttpServer().closeAllConnections();
   try { await app?.close(); } catch (error) { errors.push(error); }
-  try { await pool.end(); } catch (error) { errors.push(error); }
+  try { await closeFixturePool(); } catch (error) { errors.push(new Error("Falha ao encerrar o pool da integração.", { cause: error })); }
+  try { await controlPool.end(); } catch (error) { errors.push(error); }
+  if (originalPgOptions === undefined) delete process.env.PGOPTIONS;
+  else process.env.PGOPTIONS = originalPgOptions;
+  if (originalPgAppName === undefined) delete process.env.PGAPPNAME;
+  else process.env.PGAPPNAME = originalPgAppName;
+  if (!errors.length && shutdownWatchdog) clearTimeout(shutdownWatchdog);
   if (errors.length) throw new AggregateError(errors, "Encerramento da integração T6.1-D falhou.");
+});
+
+test("ADMIN-12 PostgreSQL lê concessões globais, reflete revogação e restringe a busca à conta exata", async () => {
+  const admin = await account({ admin: true });
+  const staff = await account({ staffEventId: await event() });
+  const target = await account();
+  const noSecondFactor = await account({ admin: true, admin2fa: false });
+  const path = "/admin/roles/admins";
+  const list = (actor: Account) => requests().get("/api/v1" + path)
+    .set("Authorization", `Bearer ${actor.token}`);
+  const lookup = (actor: Account, email: string) => send(actor, path + "/lookup", { email });
+  problem(await list(staff), 403, "ADMIN_REQUIRED");
+  problem(await lookup(noSecondFactor, target.email), 401, "ADMIN_2FA_REQUIRED");
+  const granted = await grant(admin, { role: "admin", email: target.email });
+  assert.equal(granted.status, 201);
+
+  const page = await list(admin);
+  assert.equal(page.status, 200, JSON.stringify(page.body));
+  assert.equal(page.headers["cache-control"], "no-store");
+  assert.equal(page.body.total, 3);
+  assert.equal(page.body.nextCursor, null);
+  assert.deepEqual(page.body.items.map((row: { grantId: string }) => row.grantId),
+    [admin.adminRoleId, noSecondFactor.adminRoleId, granted.body.grant.id].sort());
+  const accountFields = { name: "T6.1-D fixture", email: target.email, active: true, emailVerified: true, totpActive: false };
+  assert.deepEqual(page.body.items.find((row: { email: string }) => row.email === target.email),
+    { ...accountFields, grantId: granted.body.grant.id, isSelf: false });
+  assert.deepEqual((await lookup(admin, " " + target.email.toUpperCase() + " ")).body,
+    { account: { ...accountFields, isAdmin: true } });
+  assert.deepEqual((await lookup(admin, "missing-" + target.email)).body, { account: null });
+
+  assert.equal((await revoke(admin, granted.body.grant.id)).status, 200);
+  assert.equal((await list(admin)).body.total, 2);
+  assert.deepEqual((await lookup(admin, target.email)).body, { account: { ...accountFields, isAdmin: false } });
+  assert.ok((await pool.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND role='participante' AND revoked_at IS NULL", [target.id])).rowCount);
+});
+
+const enrollmentPassword = "ADMIN-12.B-fixture-only-password";
+async function enrollmentRig(t: TestContext) {
+  const admin = await account({ admin: true });
+  const holder = await account({ staffEventId: await event() });
+  await pool.query("UPDATE users SET password_hash=$2 WHERE id=$1", [holder.id, await argon2.hash(enrollmentPassword)]);
+  const http = requests();
+  const deliveries: { email: string; token: string }[] = [];
+  const mailer = app.get<ResendEmailVerificationMailer>(EMAIL_DELIVERY);
+  let deliveryFails = false;
+  t.mock.method(mailer, "isAvailable", () => true);
+  t.mock.method(mailer, "sendTotpInvitation", async (email: string, token: string) => {
+    if (deliveryFails) throw new Error("Falha simulada de entrega");
+    deliveries.push({ email, token });
+  });
+  const promote = async () => {
+    const result = await grant(admin, { role: "admin", email: holder.email });
+    assert.equal(result.status, 201);
+    return result.body.grant.id as string;
+  };
+  const invite = (grantId: string, reissue = false) => http.post("/api/v1/admin/roles/totp-invitation")
+    .set("Authorization", `Bearer ${admin.token}`).send({ grantId, reissue });
+  const login = () => http.post("/api/v1/auth/login").send({ email: holder.email, password: enrollmentPassword });
+  const start = (tempToken: string, activationToken: string) => http.post("/api/v1/auth/2fa/enrollment/setup")
+    .send({ tempToken, activationToken });
+  const confirm = (tempToken: string, activationToken: string, code: string) => http.post("/api/v1/auth/2fa/enrollment/confirm")
+    .send({ tempToken, activationToken, code });
+  const code = async (secret: string, offset = 0) => {
+    const { rows: [clock] } = await pool.query<{ now: Date }>("SELECT clock_timestamp() AS now");
+    return totpCode(secret, clock.now.getTime() + offset);
+  };
+  const allowReissue = () => pool.query(`UPDATE audit_logs SET occurred_at=clock_timestamp()-interval '2 minutes'
+    WHERE target_user_id=$1 AND action='admin_totp_invitation_issued'`, [holder.id]);
+  return { admin, holder, promote, invite, http, deliveries, login, start, confirm, code, allowReissue,
+    failDelivery(value: boolean) { deliveryFails = value; } };
+}
+
+async function enrollmentState(userId: string) {
+  return (await pool.query(`SELECT
+    coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM user_totp_credentials t WHERE user_id=$1),'[]') AS credentials,
+    coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_activation_tokens t WHERE user_id=$1),'[]') AS authorizations,
+    coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY jti) FROM admin_2fa_challenges t WHERE user_id=$1),'[]') AS challenges,
+    coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM user_backup_codes t WHERE user_id=$1),'[]') AS codes,
+    coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM audit_logs t WHERE target_user_id=$1),'[]') AS audit`, [userId])).rows[0];
+}
+
+test("ADMIN-12 R2 PostgreSQL falha na auditoria final reverte fisicamente a confirmação inteira", async t => {
+  const r = await enrollmentRig(t);
+  const grantId = await r.promote();
+  assert.equal((await r.invite(grantId)).status, 202);
+  const token = r.deliveries[0].token, login = await r.login();
+  const setup = await r.start(login.body.tempToken, token);
+  assert.equal(setup.status, 200);
+  const before = await enrollmentState(r.holder.id);
+  const suffix = randomUUID().replaceAll("-", "");
+  const name = "admin12_fail_" + suffix;
+  ownedObjects.add(name);
+  let proofFailure: unknown;
+  // Identificadores e UUID vêm exclusivamente desta fixture.
+  try {
+    await pool.query(`CREATE FUNCTION public."${name}"() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.target_user_id='${r.holder.id}'::uuid AND NEW.action='admin_totp_enrollment_confirmed'
+      THEN RAISE EXCEPTION 'controlled enrollment failure'; END IF; RETURN NEW; END $$`);
+    await pool.query(`CREATE TRIGGER "${name}" BEFORE INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION public."${name}"()`);
+    const failed = await r.confirm(login.body.tempToken, token, await r.code(setup.body.secret));
+    problem(failed, 500, "INTERNAL_SERVER_ERROR");
+    assert.deepEqual(await enrollmentState(r.holder.id), before);
+  } catch (error) { proofFailure = error; }
+  const cleanupFailures: unknown[] = [];
+  try {
+    await finishDatabaseOperations();
+    await pool.query(`DROP TRIGGER IF EXISTS "${name}" ON public.audit_logs`);
+    await pool.query(`DROP FUNCTION IF EXISTS public."${name}"()`);
+    ownedObjects.delete(name);
+  } catch (error) { cleanupFailures.push(blockCleanup(error)); }
+  if (cleanupFailures.length) throw new AggregateError([...(proofFailure === undefined ? [] : [proofFailure]), ...cleanupFailures],
+    "Prova de rollback inconclusiva; objetos e fixtures preservados para inspeção.");
+  if (proofFailure !== undefined) throw proofFailure;
+  assert.equal((await r.confirm(login.body.tempToken, token, await r.code(setup.body.secret))).status, 200);
+});
+
+test("ADMIN-12 R2 PostgreSQL limite de emissões persiste após reemissão e nova instância", async t => {
+  const r = await enrollmentRig(t), grantId = await r.promote();
+  assert.equal((await r.invite(grantId)).status, 202);
+  problem(await r.invite(grantId, true), 429, "TOTP_INVITATION_RATE_LIMITED");
+  await pool.query(`UPDATE audit_logs SET occurred_at=clock_timestamp()-interval '10 seconds'
+    WHERE target_user_id=$1 AND action='admin_totp_invitation_issued'`, [r.holder.id]);
+  const freshService = new TotpEnrollmentService(app.get(DRIZZLE_DATABASE), pool, app.get(EMAIL_DELIVERY));
+  await assert.rejects(freshService.invite({ userId: r.admin.id, sessionId: r.admin.sessionId }, grantId, true),
+    error => error instanceof Error && "getStatus" in error && typeof error.getStatus === "function" && error.getStatus() === 429);
+  // Apenas o instante das auditorias próprias avança para fora do cooldown.
+  for (let count = 2; count <= 5; count++) {
+    if (count === 2) {
+      await pool.query(`UPDATE audit_logs SET occurred_at=clock_timestamp()-interval '2 minutes'
+        WHERE target_user_id=$1 AND action='admin_totp_invitation_issued'`, [r.holder.id]);
+    } else await r.allowReissue();
+    assert.equal((await r.invite(grantId, true)).status, 202);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE target_user_id=$1 AND action='admin_totp_invitation_issued'",
+      [r.holder.id])).rows[0].n, count);
+  }
+  await r.allowReissue();
+  const restarted = new TotpEnrollmentService(app.get(DRIZZLE_DATABASE), pool, app.get(EMAIL_DELIVERY));
+  await assert.rejects(restarted.invite({ userId: r.admin.id, sessionId: r.admin.sessionId }, grantId, true),
+    error => error instanceof Error && "getStatus" in error && typeof error.getStatus === "function" && error.getStatus() === 429);
+  const { rows: [pending] } = await pool.query("SELECT count(*)::int AS n FROM totp_activation_tokens WHERE user_id=$1 AND revoked_at IS NULL AND used_at IS NULL", [r.holder.id]);
+  assert.equal(pending.n, 1);
+  await pool.query(`UPDATE audit_logs SET occurred_at=clock_timestamp()-interval '61 minutes'
+    WHERE target_user_id=$1 AND action='admin_totp_invitation_issued'`, [r.holder.id]);
+  assert.equal((await r.invite(grantId, true)).status, 202);
+});
+
+for (const kind of ["setup", "code"] as const) {
+  test(`ADMIN-12 R2 PostgreSQL limite de ${kind} persiste entre convites e instâncias`, async t => {
+    const r = await enrollmentRig(t), grantId = await r.promote();
+    assert.equal((await r.invite(grantId)).status, 202);
+    let token = r.deliveries[0].token, login = await r.login();
+    const setup = await r.start(login.body.tempToken, token);
+    assert.equal(setup.status, 200);
+    const action = kind === "setup" ? "admin_totp_enrollment_setup" : "admin_totp_enrollment_code_rejected";
+    const attempt = () => kind === "setup" ? r.start(login.body.tempToken, token)
+      : r.confirm(login.body.tempToken, token, "invalid");
+    for (let count = kind === "setup" ? 2 : 1; count <= 5; count++) {
+      const reply = await attempt();
+      assert.equal(reply.status, kind === "setup" ? 200 : 400);
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE target_user_id=$1 AND action=$2",
+        [r.holder.id, action])).rows[0].n, count);
+    }
+    problem(await attempt(), 429, "TOTP_ENROLLMENT_RATE_LIMITED");
+    await r.allowReissue();
+    assert.equal((await r.invite(grantId, true)).status, 202);
+    token = r.deliveries[1].token;
+    login = await r.login();
+    if (kind === "code") assert.equal((await r.start(login.body.tempToken, token)).status, 200);
+    const restarted = new TotpEnrollmentService(app.get(DRIZZLE_DATABASE), pool, app.get(EMAIL_DELIVERY));
+    await assert.rejects(restarted.enroll({ tempToken: login.body.tempToken, activationToken: token,
+      ...(kind === "code" ? { code: "invalid" } : {}) }),
+    error => error instanceof Error && "getStatus" in error && typeof error.getStatus === "function" && error.getStatus() === 429);
+    await pool.query(`UPDATE audit_logs SET occurred_at=clock_timestamp()-interval '16 minutes'
+      WHERE target_user_id=$1 AND action=$2`, [r.holder.id, action]);
+    assert.equal((await attempt()).status, kind === "setup" ? 200 : 400);
+  });
+}
+
+test("ADMIN-12.B PostgreSQL promoção, convite, setup, confirmação e novo login preservam os três papéis", async t => {
+  const r = await enrollmentRig(t);
+  const ordinary = await r.login();
+  assert.equal(ordinary.status, 200);
+  assert.deepEqual([...ordinary.body.user.roles].sort(), ["participante", "staff"]);
+  const grantId = await r.promote();
+  problem(await r.http.get("/api/v1/auth/me").set("Authorization", `Bearer ${ordinary.body.accessToken}`), 401, "ADMIN_2FA_REQUIRED");
+  const issued = await r.invite(grantId);
+  assert.equal(issued.status, 202);
+  assert.deepEqual(Object.keys(issued.body).sort(), ["accepted", "expiresAt"]);
+  assert.equal(issued.headers["cache-control"], "no-store");
+  assert.equal(r.deliveries.length, 1);
+  const [{ token, email }] = r.deliveries;
+  assert.equal(email, r.holder.email);
+  const challenge = await r.login();
+  assert.equal(challenge.body.twoFactorFlow, "enrollment");
+  assert.equal(challenge.body.accessToken, undefined);
+  assert.equal(challenge.body.refreshToken, undefined);
+  const tempToken = challenge.body.tempToken as string;
+  const setup = await r.start(tempToken, token);
+  assert.equal(setup.status, 200);
+  assert.equal(setup.headers["cache-control"], "no-store");
+  assert.ok(setup.body.qrRows.length >= 21);
+  assert.deepEqual((await r.start(tempToken, token)).body, setup.body);
+  const secret = setup.body.secret as string;
+  const confirmationCode = await r.code(secret);
+  const responses = await simultaneousRoleRequests(() => [
+    r.confirm(tempToken, token, confirmationCode).then(value => value),
+    r.confirm(tempToken, token, confirmationCode).then(value => value),
+  ], r.holder.id);
+  assert.deepEqual(responses.map(result => result.status).sort(), [200, 403]);
+  const receipt = responses.find(result => result.status === 200)!;
+  assert.deepEqual(Object.keys(receipt.body).sort(), ["activated", "recoveryCodes"]);
+  assert.equal(new Set(receipt.body.recoveryCodes).size, 10);
+  assert.equal(receipt.headers["cache-control"], "no-store");
+  const { rows: [evidence] } = await pool.query(`SELECT t.token_hash, t.admin_grant_id, t.purpose, t.used_at=c.consumed_at AS consumed,
+    tc.last_totp_counter::text AS counter, tc.secret_encrypted,
+    (SELECT count(*)::int FROM user_backup_codes WHERE user_id=t.user_id AND used_at IS NULL) AS backups
+    FROM totp_activation_tokens t JOIN admin_2fa_challenges c ON c.jti=t.challenge_jti
+    JOIN user_totp_credentials tc ON tc.user_id=t.user_id WHERE t.user_id=$1`, [r.holder.id]);
+  assert.equal(evidence.token_hash, hashActivationToken(token));
+  assert.equal(evidence.admin_grant_id, grantId);
+  assert.equal(evidence.purpose, "admin_enrollment");
+  assert.equal(evidence.consumed, true);
+  assert.match(evidence.counter, /^\d+$/);
+  assert.notEqual(evidence.secret_encrypted, secret);
+  assert.equal(evidence.backups, 10);
+  const next = await r.login();
+  assert.equal(next.body.twoFactorFlow, "verify");
+  const verify = (temp: string, code: string) => r.http.post("/api/v1/auth/2fa/verify").send({ tempToken: temp, code });
+  problem(await verify(next.body.tempToken, confirmationCode), 401, "ADMIN_2FA_INVALID");
+  const complete = await verify(next.body.tempToken, receipt.body.recoveryCodes[0]);
+  assert.equal(complete.status, 200);
+  const bearer = `Bearer ${complete.body.accessToken}`;
+  const me = await r.http.get("/api/v1/auth/me").set("Authorization", bearer);
+  assert.equal(me.status, 200);
+  assert.deepEqual([...me.body.roles].sort(), ["admin", "participante", "staff"]);
+  assert.equal((await r.http.get("/api/v1/admin/roles/admins").set("Authorization", bearer)).status, 200);
+  problem(await r.invite(grantId, true), 409, "TOTP_ALREADY_ACTIVATED");
+  const recoveryLogin = await r.login();
+  assert.equal((await verify(recoveryLogin.body.tempToken, receipt.body.recoveryCodes[1])).status, 200);
+  problem(await verify((await r.login()).body.tempToken, receipt.body.recoveryCodes[1]), 401, "ADMIN_2FA_INVALID");
+  assert.equal((await revoke(r.admin, grantId)).status, 200);
+  assert.equal((await pool.query("SELECT is_verified FROM user_totp_credentials WHERE user_id=$1", [r.holder.id])).rows[0].is_verified, true);
+  assert.deepEqual([...(await r.login()).body.user.roles].sort(), ["participante", "staff"]);
+  const regranted = await r.promote();
+  assert.notEqual(regranted, grantId);
+  const returning = await r.login();
+  assert.equal(returning.body.twoFactorFlow, "verify");
+  const restored = await verify(returning.body.tempToken, await r.code(secret, 30_000));
+  assert.equal(restored.status, 200);
+  const restoredBearer = `Bearer ${restored.body.accessToken}`;
+  assert.equal((await r.http.get("/api/v1/auth/me").set("Authorization", restoredBearer)).status, 200);
+  assert.equal((await r.http.get("/api/v1/admin/roles/admins").set("Authorization", restoredBearer)).status, 200);
+  problem(await r.start(returning.body.tempToken, token), 403, "TOTP_ENROLLMENT_INVALID");
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM totp_activation_tokens WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL",
+    [r.holder.id])).rows[0].count, 0);
+});
+
+test("ADMIN-12.B PostgreSQL reemissão concorrente, entrega inconclusiva e desafio substituído", async t => {
+  const r = await enrollmentRig(t);
+  const grantId = await r.promote();
+  r.failDelivery(true);
+  problem(await r.invite(grantId), 503, "TOTP_INVITATION_DELIVERY_UNCONFIRMED");
+  assert.equal(r.deliveries.length, 0);
+  problem(await r.invite(grantId), 409, "TOTP_INVITATION_PENDING");
+  problem(await r.invite(grantId, true), 429, "TOTP_INVITATION_RATE_LIMITED");
+  await r.allowReissue();
+  r.failDelivery(false);
+  const sends = await simultaneousRoleRequests(() => [
+    r.invite(grantId, true).then(value => value), r.invite(grantId, true).then(value => value),
+  ]);
+  assert.deepEqual(sends.map(value => value.status).sort(), [202, 429]);
+  assert.equal(r.deliveries.length, 1);
+  const token = r.deliveries[0].token;
+  const first = await r.login(), replacement = await r.login();
+  const other = await account();
+  assert.equal((await grant(r.admin, { role: "admin", email: other.email })).status, 201);
+  await pool.query("UPDATE users SET password_hash=$2 WHERE id=$1", [other.id, await argon2.hash(enrollmentPassword)]);
+  const foreign = await r.http.post("/api/v1/auth/login").send({ email: other.email, password: enrollmentPassword });
+  assert.equal(foreign.body.twoFactorFlow, "enrollment");
+  problem(await r.start(foreign.body.tempToken, token), 403, "TOTP_ENROLLMENT_INVALID");
+  problem(await r.start(first.body.tempToken, token), 403, "TOTP_ENROLLMENT_INVALID");
+  const setup = await r.start(replacement.body.tempToken, token);
+  assert.equal(setup.status, 200);
+  const newer = await r.login();
+  problem(await r.start(newer.body.tempToken, token), 403, "TOTP_ENROLLMENT_INVALID");
+  problem(await r.confirm(newer.body.tempToken, token, await r.code(setup.body.secret)), 403, "TOTP_ENROLLMENT_INVALID");
+});
+
+test("ADMIN-12.B PostgreSQL revogação no setup invalida convite mesmo após nova concessão", async t => {
+  const r = await enrollmentRig(t);
+  const grantId = await r.promote();
+  assert.equal((await r.invite(grantId)).status, 202);
+  const token = r.deliveries[0].token;
+  const login = await r.login();
+  const setup = await r.start(login.body.tempToken, token);
+  assert.equal(setup.status, 200);
+  // Este desafio nasceu durante a concessão antiga, depois do setup anterior.
+  // Ele continua íntegro e vigente até a rejeição temporal abaixo.
+  const temporal = await r.login();
+  const { verifyTotpChallengeSignature } = await import("../../src/auth/totp-challenge");
+  const claims = verifyTotpChallengeSignature(temporal.body.tempToken)!;
+  assert.equal((await revoke(r.admin, grantId)).status, 200);
+  problem(await r.confirm(login.body.tempToken, token, await r.code(setup.body.secret)), 403, "TOTP_ENROLLMENT_INVALID");
+  const nextGrant = await r.promote();
+  assert.notEqual(nextGrant, grantId);
+  await r.allowReissue();
+  assert.equal((await r.invite(nextGrant)).status, 202);
+  const freshToken = r.deliveries[1].token;
+  const { rows: [temporalProof] } = await pool.query(`SELECT c.consumed_at IS NULL AS unused,c.invalidated_at IS NULL AS valid,
+    c.expires_at>clock_timestamp() AS unexpired,c.created_at<r.granted_at AS predates
+    FROM admin_2fa_challenges c CROSS JOIN user_roles r WHERE c.jti=$1 AND r.id=$2`, [claims.jti, nextGrant]);
+  assert.deepEqual(temporalProof, { unused: true, valid: true, unexpired: true, predates: true });
+  problem(await r.start(temporal.body.tempToken, freshToken), 403, "TOTP_ENROLLMENT_INVALID");
+  const newLogin = await r.login();
+  problem(await r.start(newLogin.body.tempToken, token), 403, "TOTP_ENROLLMENT_INVALID");
+  const { rows: [record] } = await pool.query("SELECT count(*)::int AS count FROM user_backup_codes WHERE user_id=$1", [r.holder.id]);
+  assert.equal(record.count, 0);
+  const positive = await r.start(newLogin.body.tempToken, freshToken);
+  assert.equal(positive.status, 200);
+  assert.equal((await r.confirm(newLogin.body.tempToken, freshToken, await r.code(positive.body.secret))).status, 200);
+});
+
+for (const transition of ["expiração", "revogação"] as const) {
+test(`ADMIN-12.B PostgreSQL revalida ${transition} depois da espera por lock, sem ativação parcial`, async t => {
+  const r = await enrollmentRig(t);
+  const grantId = await r.promote();
+  assert.equal((await r.invite(grantId)).status, 202);
+  const token = r.deliveries[0].token;
+  const { body: login } = await r.login();
+  const setup = await r.start(login.tempToken, token);
+  assert.equal(setup.status, 200);
+  const code = await r.code(setup.body.secret);
+  const blocker = await pool.connect();
+  let pending: Promise<supertest.Response> | undefined;
+  let discard = false;
+  const failures: unknown[] = [];
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [r.holder.id]);
+    const { rows: [backend] } = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    pending = Promise.resolve(r.confirm(login.tempToken, token, code));
+    void pending.catch(() => undefined);
+    let blocked = false;
+    const deadline = Date.now() + barrierWindowMs;
+    while (Date.now() < deadline && !blocked) {
+      const { rows } = await pool.query(`SELECT pid FROM pg_stat_activity
+        WHERE $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE '%email_verified_at IS NOT NULL FOR UPDATE%'`, [backend.pid]);
+      blocked = rows.length === 1;
+      if (!blocked) await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(blocked, true);
+    if (transition === "expiração") {
+      await blocker.query(`UPDATE totp_activation_tokens SET expires_at=clock_timestamp()-interval '1 second'
+        WHERE admin_grant_id=$1`, [grantId]);
+    } else {
+      // O lock do titular representa a decisão de revogação enquanto a confirmação aguarda.
+      await blocker.query("UPDATE user_roles SET revoked_at=clock_timestamp(),revoked_by=$2 WHERE id=$1", [grantId, r.admin.id]);
+    }
+    await blocker.query("COMMIT");
+    const result = await pending;
+    assert.equal(result.status, 403);
+    assert.equal(result.body.code, "TOTP_ENROLLMENT_INVALID");
+    const { rows: [record] } = await pool.query(`SELECT tc.is_verified,t.used_at,
+      (SELECT count(*)::int FROM user_backup_codes WHERE user_id=tc.user_id) AS codes,
+      (SELECT count(*)::int FROM audit_logs WHERE target_user_id=tc.user_id AND action='admin_totp_enrollment_confirmed') AS confirms
+      FROM user_totp_credentials tc JOIN totp_activation_tokens t ON tc.user_id=t.user_id WHERE tc.user_id=$1`, [r.holder.id]);
+    assert.deepEqual(record, { is_verified: false, used_at: null, codes: 0, confirms: 0 });
+  } catch (error) { failures.push(error); }
+  finally {
+    try { await blocker.query("ROLLBACK"); }
+    catch (error) {
+      discard = true;
+      failures.push(new Error("Rollback da barreira de enrollment falhou.", { cause: error }));
+      blockCleanup(error);
+    }
+    finally { blocker.release(discard); if (pending) await Promise.allSettled([pending]); }
+  }
+  if (failures.length) throw new AggregateError(failures, "Falha na prova da barreira de enrollment.");
+});
+}
+
+test("ADMIN-06 PostgreSQL lista apenas vínculos ativos do evento, inclusive contas inelegíveis", async () => {
+  const admin = await account({ admin: true }), targetEvent = await event(), otherEvent = await event();
+  const active = await account({ staffEventId: targetEvent });
+  const unverified = await account({ staffEventId: targetEvent, verified: false });
+  const inactive = await account({ staffEventId: targetEvent, active: false });
+  const removed = await account({ staffEventId: targetEvent });
+  const unrelatedStaff = await account({ staffEventId: otherEvent });
+  const participant = await account();
+  assert.equal((await revoke(admin, removed.staffRoleIds[0])).status, 200);
+
+  const response = await staffList(admin, targetEvent);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.equal(response.body.eventId, targetEvent);
+  assert.deepEqual(response.body.items.map((item: { grantId: string }) => item.grantId),
+    [active, unverified, inactive].map(user => user.staffRoleIds[0]));
+  for (const [index, user] of [active, unverified, inactive].entries()) {
+    const member = response.body.items[index];
+    assert.ok(Number.isFinite(Date.parse(member.grantedAt)));
+    assert.deepEqual(member, { grantId: user.staffRoleIds[0], userId: user.id, name: "T6.1-D fixture",
+      email: user.email, grantedAt: member.grantedAt, eligible: index === 0 });
+  }
+  assert.equal((await revoke(admin, unverified.staffRoleIds[0])).status, 200);
+  const afterRevoke = await staffList(admin, targetEvent);
+  assert.equal(afterRevoke.status, 200);
+  assert.deepEqual(afterRevoke.body.items.map((item: { grantId: string }) => item.grantId),
+    [active.staffRoleIds[0], inactive.staffRoleIds[0]]);
+  problem(await staffList(admin, randomUUID()), 404, "RESOURCE_NOT_FOUND");
+  problem(await staffList(participant, targetEvent), 403, "ADMIN_REQUIRED");
+  problem(await staffList(unrelatedStaff, targetEvent), 403, "ADMIN_REQUIRED");
+  problem(await staffList(await account({ admin: true, admin2fa: false }), targetEvent), 401, "ADMIN_2FA_REQUIRED");
+});
+
+test("ADMIN-06 PostgreSQL GET Staff reflete concessão e revogação pelos endpoints reais", async () => {
+  const admin = await account({ admin: true }), target = await account(), eventId = await event();
+  const created = await grant(admin, { role: "staff", email: target.email, eventId });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const grantId = created.body.grant.id;
+
+  const listed = await staffList(admin, eventId);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  const [member] = listed.body.items;
+  assert.equal(new Date(member.grantedAt).toISOString(), created.body.grant.grantedAt);
+  assert.deepEqual(listed.body, { eventId, items: [{ grantId, userId: target.id, name: "T6.1-D fixture",
+    email: target.email, grantedAt: member.grantedAt, eligible: true }] });
+
+  const revoked = await revoke(admin, member.grantId);
+  assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+  assert.equal(revoked.body.grant.id, grantId);
+  const afterRevoke = await staffList(admin, eventId);
+  assert.equal(afterRevoke.status, 200, JSON.stringify(afterRevoke.body));
+  assert.deepEqual(afterRevoke.body, { eventId, items: [] });
+});
+
+test("ADMIN-06 PostgreSQL GET Staff distingue equipe vazia de evento inexistente", async () => {
+  const admin = await account({ admin: true }), eventId = await event();
+  const response = await staffList(admin, eventId);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.deepEqual(response.body, { eventId, items: [] });
+  problem(await staffList(admin, randomUUID()), 404, "RESOURCE_NOT_FOUND");
+});
+
+test("ADMIN-06 PostgreSQL GET Staff desempata concessões de mesmo instante pelo UUID", async () => {
+  const admin = await account({ admin: true }), eventId = await event();
+  const first = await account(), second = await account();
+  const [lowerId, higherId] = [randomUUID(), randomUUID()].sort();
+  const grantedAt = "2026-01-02T03:04:05.123456Z";
+  await pool.query(`INSERT INTO user_roles(id,user_id,role,event_id,granted_by,granted_at)
+    VALUES($1,$2,'staff',$3,$4,$5::timestamptz), ($6,$7,'staff',$3,$4,$5::timestamptz)`,
+  [higherId, first.id, eventId, admin.id, grantedAt, lowerId, second.id]);
+
+  const response = await staffList(admin, eventId);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.eventId, eventId);
+  assert.deepEqual(response.body.items.map((item: { grantId: string; grantedAt: string }) => [item.grantId, item.grantedAt]),
+    [[lowerId, grantedAt], [higherId, grantedAt]]);
+});
+
+test("ADMIN-06 PostgreSQL GET Staff recupera a concessão em uma nova instância Nest", async () => {
+  const admin = await account({ admin: true }), target = await account(), eventId = await event();
+  const created = await grant(admin, { role: "staff", email: target.email, eventId });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const original = await staffList(admin, eventId);
+  assert.equal(original.status, 200, JSON.stringify(original.body));
+  assert.equal(original.body.eventId, eventId);
+  assert.deepEqual(original.body.items.map((item: { grantId: string }) => item.grantId), [created.body.grant.id]);
+
+  const { AppModule } = await import("../../src/app.module");
+  const { POSTGRES_POOL } = await import("../../src/database/database.module");
+  const freshApp = await NestFactory.create(AppModule, { logger: false });
+  try {
+    observeHandlers(freshApp);
+    freshApp.setGlobalPrefix("api/v1");
+    await freshApp.listen(0, "127.0.0.1");
+    assert.notEqual(freshApp.get(POSTGRES_POOL), app.get(POSTGRES_POOL));
+    const response = await staffList(admin, eventId, freshApp);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.deepEqual(response.body, original.body);
+  } finally {
+    try { await finishDatabaseOperations(); }
+    finally { freshApp.getHttpServer().closeAllConnections(); await freshApp.close(); }
+  }
+});
+
+test("ADMIN-06 PostgreSQL GET Staff recusa Admin sem e-mail verificado sem revelar a existência do evento", async () => {
+  const admin = await account({ admin: true, verified: false }), eventId = await event();
+  await account({ staffEventId: eventId });
+  const existing = await staffList(admin, eventId);
+  const absent = await staffList(admin, randomUUID());
+  problem(existing, 403, "ADMIN_EMAIL_UNVERIFIED");
+  problem(absent, 403, "ADMIN_EMAIL_UNVERIFIED");
+  assert.deepEqual(existing.body, absent.body);
+});
+
+test("ADMIN-06 PostgreSQL GET Staff recupera 80 vínculos persistidos e limpa as fixtures", async t => {
+  const admin = await account({ admin: true }), eventId = await event(), otherEventId = await event();
+  await account({ staffEventId: otherEventId });
+  const expected = new Map<string, Account>();
+  for (let i = 0; i < 80; i++) {
+    const member = await account({ staffEventId: eventId });
+    expected.set(member.staffRoleIds[0], member);
+  }
+  assert.equal(expected.size, 80);
+
+  const startedAt = performance.now();
+  const response = await staffList(admin, eventId);
+  t.diagnostic(`GET Staff com 80 vínculos: ${(performance.now() - startedAt).toFixed(1)} ms no executor local.`);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.deepEqual(Object.keys(response.body).sort(), ["eventId", "items"]);
+  assert.equal(response.body.eventId, eventId);
+  assert.ok(Array.isArray(response.body.items));
+  assert.equal(response.body.items.length, 80);
+  for (const item of response.body.items) {
+    const member = expected.get(item.grantId);
+    assert.ok(member, `Vínculo inesperado ou duplicado: ${item.grantId}`);
+    assert.match(item.grantedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+    assert.ok(Number.isFinite(Date.parse(item.grantedAt)));
+    assert.deepEqual(item, { grantId: member.staffRoleIds[0], userId: member.id, name: "T6.1-D fixture",
+      email: member.email, grantedAt: item.grantedAt, eligible: true });
+    expected.delete(item.grantId);
+  }
+  assert.equal(expected.size, 0);
+
+  const users = [...ownedUsers], events = [...ownedEvents];
+  await cleanupOwnedFixtures();
+  const residue = await pool.query(`SELECT
+    EXISTS (SELECT 1 FROM users WHERE id=ANY($1::uuid[])) AS users,
+    EXISTS (SELECT 1 FROM user_roles WHERE user_id=ANY($1::uuid[]) OR event_id=ANY($2::uuid[])) AS roles,
+    EXISTS (SELECT 1 FROM sessions WHERE user_id=ANY($1::uuid[])) AS sessions,
+    EXISTS (SELECT 1 FROM events WHERE id=ANY($2::uuid[])) AS events`, [users, events]);
+  assert.deepEqual(residue.rows, [{ users: false, roles: false, sessions: false, events: false }]);
 });
 
 test("T6.1-D PostgreSQL concede Admin global com email normalizado sem remover papel participante", async () => {
@@ -281,8 +939,8 @@ test("T6.1-D PostgreSQL concessões simultâneas com a mesma chave têm um únic
   const admin = await account({ admin: true }), target = await account(), key = randomUUID();
   const body = { role: "admin", email: target.email };
   const responses = await simultaneousRoleRequests(() => [
-    Promise.resolve(grant(admin, body, key).timeout({ response: 12_000, deadline: 20_000 })),
-    Promise.resolve(grant(admin, body, key).timeout({ response: 12_000, deadline: 20_000 })),
+    Promise.resolve(grant(admin, body, key).timeout(httpTimeout)),
+    Promise.resolve(grant(admin, body, key).timeout(httpTimeout)),
   ]);
   for (const response of responses) assert.equal(response.status, 201, JSON.stringify(response.body));
   assert.deepEqual(responses[0].body, responses[1].body);
@@ -497,8 +1155,8 @@ test("T6.1-D PostgreSQL revogações simultâneas com a mesma chave têm um úni
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const grantId = created.body.grant.id;
   const responses = await simultaneousRoleRequests(() => [
-    Promise.resolve(revoke(admin, grantId, key).timeout({ response: 12_000, deadline: 20_000 })),
-    Promise.resolve(revoke(admin, grantId, key).timeout({ response: 12_000, deadline: 20_000 })),
+    Promise.resolve(revoke(admin, grantId, key).timeout(httpTimeout)),
+    Promise.resolve(revoke(admin, grantId, key).timeout(httpTimeout)),
   ]);
   for (const response of responses) assert.equal(response.status, 200, JSON.stringify(response.body));
   assert.deepEqual(responses[0].body, responses[1].body);
@@ -616,7 +1274,7 @@ async function prepareStaffAdmissionRace() {
 }
 
 async function waitForEventLockWaiter(blockerPid: number): Promise<number> {
-  const deadline = Date.now() + 8_000;
+  const deadline = Date.now() + barrierWindowMs;
   while (Date.now() < deadline) {
     const blocked = await pool.query<{ pid: number }>(`SELECT pid FROM pg_stat_activity
       WHERE state='active' AND wait_event_type='Lock' AND $1=ANY(pg_blocking_pids(pid))`, [blockerPid]);
@@ -631,6 +1289,7 @@ async function orderedStaffAdmissionRace(first: "revoke" | "admission") {
   const { admin, entrant, eventId, grantId } = await prepareStaffAdmissionRace();
   const client = await pool.connect();
   let transactionOpen = false;
+  let discard = false;
   const pending: Promise<unknown>[] = [];
   try {
     await client.query("BEGIN"); transactionOpen = true;
@@ -643,7 +1302,7 @@ async function orderedStaffAdmissionRace(first: "revoke" | "admission") {
       return joining;
     };
     const startRevocation = () => {
-      const revoking = Promise.resolve(revoke(admin, grantId).timeout({ response: 12_000, deadline: 20_000 }));
+      const revoking = Promise.resolve(revoke(admin, grantId).timeout(httpTimeout));
       pending.push(revoking); revoking.catch(() => undefined);
       return revoking;
     };
@@ -668,9 +1327,13 @@ async function orderedStaffAdmissionRace(first: "revoke" | "admission") {
     assert.equal((await pool.query("SELECT revoked_at IS NOT NULL AS revoked FROM user_roles WHERE id=$1", [grantId])).rows[0].revoked, true);
     return { admission, entrant, eventId, grantId };
   } catch (error) {
-    if (transactionOpen) await client.query("ROLLBACK").catch(rollbackError => { throw new AggregateError([error, rollbackError], "Rollback da fixture concorrente falhou."); });
+    if (transactionOpen) await client.query("ROLLBACK").catch(rollbackError => {
+      discard = true;
+      blockCleanup(rollbackError);
+      throw new AggregateError([error, rollbackError], "Rollback da fixture concorrente falhou.");
+    });
     throw error;
-  } finally { client.release(); await Promise.allSettled(pending); }
+  } finally { client.release(discard); await Promise.allSettled(pending); }
 }
 
 test("T6.1-D PostgreSQL revogação Staff confirmada primeiro bloqueia admissão posterior", async () => {
@@ -699,9 +1362,9 @@ test("T6.1-D PostgreSQL ingresso decidido primeiro é preservado após revogaç�
 test("T6.1-D PostgreSQL revogação Staff tem efeito imediato nas consultas Staff", async () => {
   const admin = await account({ admin: true }), eventId = await event("open"), staff = await account();
   const created = await grant(admin, { role: "staff", email: staff.email, eventId });
-  assert.equal((await supertest(app.getHttpServer()).get(`/api/v1/staff/events/${eventId}/stations`).set("Authorization", `Bearer ${staff.token}`)).status, 200);
+  assert.equal((await requests().get(`/api/v1/staff/events/${eventId}/stations`).set("Authorization", `Bearer ${staff.token}`)).status, 200);
   assert.equal((await revoke(admin, created.body.grant.id)).status, 200);
-  const denied = await supertest(app.getHttpServer()).get(`/api/v1/staff/events/${eventId}/stations`).set("Authorization", `Bearer ${staff.token}`);
+  const denied = await requests().get(`/api/v1/staff/events/${eventId}/stations`).set("Authorization", `Bearer ${staff.token}`);
   problem(denied, 404, "RESOURCE_NOT_FOUND");
 });
 test("T6.1-D PostgreSQL Staff posterior não reabre evento encerrado", async () => {

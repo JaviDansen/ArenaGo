@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../../src/database/schema";
+import { CallNextService } from "../../src/events/call-next.service";
+import { CompleteService } from "../../src/events/complete.service";
 import { EventsService } from "../../src/events/events.service";
 import { ExperiencesService } from "../../src/events/experiences.service";
 import type { EventExperiencesResult } from "../../src/events/experiences.types";
 import { assertSafeTestDatabase } from "./test-db-guard";
+
+if (process.env.NODE_ENV !== "test" || process.env.P02_POSTGRES_CAMPAIGN !== "authorized-local"
+    || process.env.P02_PREFLIGHT_CONFIRMED !== "P02-PREFLIGHT-PASS") {
+  throw new Error("PARTICIPANTE-02 exige autorização de campanha e preflight antes de criar pools.");
+}
 
 // Validar as três fontes, incluindo parâmetros de redirecionamento, antes de criar pools.
 // Os imports do backend carregam a configuração existente; a barreira rejeita destinos
@@ -15,11 +22,14 @@ import { assertSafeTestDatabase } from "./test-db-guard";
 const urls = ["DATABASE_URL", "DATABASE_DIRECT_URL", "EVENTS_TEST_DATABASE_URL"].map((name) => {
   const value = assertSafeTestDatabase(process.env[name]);
   const url = new URL(value);
-  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test") {
-    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test.`);
+  if (url.hostname !== "127.0.0.1" || url.port !== "55432" || url.pathname !== "/arenago_events_test"
+    || url.search || url.hash) {
+    throw new Error(`${name} deve apontar exatamente a 127.0.0.1:55432/arenago_events_test, sem parâmetros.`);
   }
   return value;
 });
+// PARTICIPANTE-02: mesma exigência das suítes E07 — as três fontes precisam ser idênticas.
+if (urls.some((value) => value !== urls[0])) throw new Error("As três URLs explícitas precisam ser idênticas.");
 const servicePool = new Pool({ connectionString: urls[2], application_name: `arena-e06-${randomUUID()}`, max: 3 });
 const fixturePool = new Pool({ connectionString: urls[2], max: 3 });
 const database = drizzle(servicePool, { schema });
@@ -27,6 +37,14 @@ const service = new ExperiencesService(database, new EventsService(database));
 const ids = { events: [] as string[], users: [] as string[], versions: [] as string[] };
 const personalNames = new Map<string, string>();
 const orders = new Map<string, number>();
+// Operações Staff reais (PARTICIPANTE-02 Bloco A), sem reconstruir chamada ou conclusão.
+const caller = new CallNextService(database);
+const completion = new CompleteService(database);
+
+before(async () => {
+  // Confirmar o banco real antes de criar qualquer fixture.
+  assert.equal((await fixturePool.query("SELECT current_database() AS name")).rows[0].name, "arenago_events_test");
+});
 
 after(async () => {
   const errors: unknown[] = [];
@@ -54,6 +72,8 @@ async function cleanup(): Promise<void> {
     await client.query("DELETE FROM stations s USING experiences e WHERE s.experience_id=e.id AND e.event_id=ANY($1::uuid[])", [ids.events]);
     await client.query("DELETE FROM experiences WHERE event_id=ANY($1::uuid[])", [ids.events]);
     await client.query("DELETE FROM user_roles WHERE event_id=ANY($1::uuid[])", [ids.events]);
+    // Intenções criadas pelas operações Staff reais dos cenários P02-A; somente atores das fixtures.
+    await client.query("DELETE FROM idempotency_operations WHERE actor_user_id=ANY($1::uuid[])", [ids.users]);
     await client.query("DELETE FROM events WHERE id=ANY($1::uuid[])", [ids.events]);
     await client.query("DELETE FROM users WHERE id=ANY($1::uuid[])", [ids.users]);
     await client.query("DELETE FROM questionnaire_versions WHERE id=ANY($1::uuid[])", [ids.versions]);
@@ -218,13 +238,17 @@ test("E06 múltiplas experiências, fila compartilhada, estados excluídos, ocup
     assert.equal(state.experiences[1].stations[0].id, completedStation);
     assert.equal(state.experiences[1].stations[0].label, "Estação");
     assert.deepEqual(state.experiences[2].stations, []);
+    // P02-A: pending não conta; a sessão completed da segunda experiência conta uma vez.
+    assert.deepEqual(state.experiences.map((e) => e.completedCount), [0, 1, 0]);
+    assert.deepEqual(state.experiences[0].stations.map((s) => s.completedCount), [0, 0]);
+    assert.equal(state.experiences[1].stations[0].completedCount, 1);
     assert.ok(state.observedAt.getTime() >= (beforeClock.rows[0].at as Date).getTime() - 1);
     const afterClock = await fixturePool.query("SELECT clock_timestamp() AS at");
     assert.ok(state.observedAt.getTime() <= (afterClock.rows[0].at as Date).getTime() + 1);
     assert.deepEqual(Object.keys(state).sort(), ["acceptingNewQueueEntries", "eventId", "experiences", "kind", "observedAt"]);
     for (const experience of state.experiences) {
-      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "id", "name", "stations", "waitingCount"]);
-      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "id", "label"]);
+      assert.deepEqual(Object.keys(experience).sort(), ["acceptingNewQueueEntries", "completedCount", "id", "name", "stations", "waitingCount"]);
+      for (const station of experience.stations) assert.deepEqual(Object.keys(station).sort(), ["available", "completedCount", "id", "label"]);
     }
     const json = JSON.stringify(state);
     for (const secret of [a.userId, a.staffId, called.participation.userId, otherExperience, "example.test", "hash-privado", "resposta privada", ...personalNames.values()]) {
@@ -413,4 +437,159 @@ test("E06 autorização e guardas compartilham snapshot; consulta seguinte obser
   assert.equal(during.acceptingNewQueueEntries, true);
   assert.equal(during.experiences[0].id, experienceId);
   assert.deepEqual(await service.getEventExperiences(a.userId, a.eventId), { kind: "access_denied" });
+});
+
+// PARTICIPANTE-02 Bloco A — preparado; execução somente em campanha PostgreSQL autorizada.
+test("P02-A concluídos contam sessões completed por estação; demais estados, outro evento e espera não interferem", async () => {
+  const a = await createContext();
+  const [experienceA, experienceB] = [randomUUID(), randomUUID()].sort();
+  await addExperience(a.eventId, experienceA, "Just Dance");
+  await addExperience(a.eventId, experienceB, "VR sem estação");
+  const [stationA, stationB] = [randomUUID(), randomUUID()].sort();
+  await addStation(experienceA, true, stationA, "Estação A");
+  await addStation(experienceA, false, stationB, "Estação B");
+  const session = async (stationId: string, status: "completed" | "absent" | "canceled" | "pending", participantName?: string) => {
+    const entry = await addEntry(a.eventId, experienceA, status === "pending" ? "called" : "closed", participantName);
+    await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,
+        resolved_at,resolved_by_user_id,cancel_reason)
+      VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6,
+        CASE WHEN $6::varchar='pending' THEN NULL ELSE clock_timestamp() END,
+        CASE WHEN $6::varchar='pending' THEN NULL ELSE $5::uuid END,
+        CASE WHEN $6::varchar='canceled' THEN 'fixture_canceled' END)`,
+      [randomUUID(), entry.id, experienceA, stationId, a.staffId, status]);
+    return entry;
+  };
+  // Mesma pessoa com duas passagens legítimas concluídas conta duas sessões (não pessoas únicas).
+  const repeated = await session(stationA, "completed", "Repetida P02");
+  await fixturePool.query("UPDATE participations SET current_queue_entry_id=NULL WHERE id=$1", [repeated.participation.id]);
+  const secondEntry = randomUUID();
+  await fixturePool.query(`INSERT INTO queue_entries(id,participation_id,event_id,experience_id,queue_order,status,entered_at,closed_at,close_reason)
+    VALUES($1,$2,$3,$4,$5,'closed',clock_timestamp(),clock_timestamp(),'fixture_completed')`,
+    [secondEntry, repeated.participation.id, a.eventId, experienceA, 1000]);
+  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), secondEntry, experienceA, stationA, a.staffId]);
+  await session(stationB, "completed"); // estação hoje indisponível preserva histórico
+  await session(stationA, "absent");
+  await session(stationA, "canceled");
+  await session(stationA, "pending");
+  for (let i = 0; i < 3; i += 1) await addEntry(a.eventId, experienceA, "waiting");
+  const other = await createContext();
+  const otherExperience = await addExperience(other.eventId);
+  const otherStation = await addStation(otherExperience);
+  const otherEntry = await addEntry(other.eventId, otherExperience, "closed");
+  // A mesma pessoa também tem histórico em outro evento; não entra na contagem deste evento.
+  await fixturePool.query(`UPDATE participations SET user_id=$2,status='finished',finished_at=clock_timestamp(),
+    finish_reason='fixture_finished' WHERE id=$1`, [otherEntry.participation.id, repeated.participation.userId]);
+  await fixturePool.query(`INSERT INTO service_sessions(id,queue_entry_id,experience_id,station_id,called_by_user_id,called_at,status,resolved_at,resolved_by_user_id)
+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),'completed',clock_timestamp(),$5)`, [randomUUID(), otherEntry.id, otherExperience, otherStation, other.staffId]);
+
+  const before = await persistedState();
+  const state = requireState(await service.getEventExperiences(a.userId, a.eventId));
+  assert.deepEqual(state.experiences.map((e) => [e.id, e.waitingCount, e.completedCount]),
+    [[experienceA, 3, 3], [experienceB, 0, 0]]);
+  assert.deepEqual(state.experiences[0].stations.map((s) => [s.id, s.available, s.completedCount]),
+    [[stationA, true, 2], [stationB, false, 1]]);
+  assert.equal(state.experiences[0].personalCompletedCount, 0, "outras pessoas não contam para o titular");
+  const repeatedState = requireState(await service.getEventExperiences(repeated.participation.userId, a.eventId));
+  assert.equal(repeatedState.experiences[0].personalCompletedCount, 2, "duas sessões do titular contam uma vez cada");
+  assert.equal(repeatedState.experiences[1].personalCompletedCount, 0);
+  assert.deepEqual(state.experiences[1].stations, []);
+  assert.equal(JSON.stringify(state).includes(otherExperience), false);
+  assert.equal(await persistedState(), before, "A leitura não altera sessões, filas ou contadores.");
+});
+
+// PARTICIPANTE-02 Bloco A — complementos da auditoria (04/12): operações Staff reais, sem fixture de sessão.
+async function realCall(a: { eventId: string; staffId: string }, experienceId: string, stationId: string) {
+  const result = await caller.callNext({ eventId: a.eventId, staffUserId: a.staffId, experienceId, stationId,
+    idempotencyKey: randomUUID(), expiresAt: new Date("2099-01-01") });
+  assert.ok(result.kind === "created", JSON.stringify(result));
+  return result.serviceSession.id;
+}
+function completeIntent(a: { eventId: string; staffId: string }, serviceSessionId: string) {
+  return { eventId: a.eventId, staffUserId: a.staffId, serviceSessionId, idempotencyKey: randomUUID(), expiresAt: new Date("2099-01-01") };
+}
+async function counters(a: { userId: string; eventId: string }) {
+  const [experience] = requireState(await service.getEventExperiences(a.userId, a.eventId)).experiences;
+  const stationSum = experience.stations.reduce((total, station) => total + station.completedCount, 0);
+  assert.equal(experience.completedCount, stationSum, "Total da experiência = soma das estações.");
+  return { waiting: experience.waitingCount, completed: experience.completedCount, station: experience.stations[0].completedCount };
+}
+async function intentions(staffId: string, idempotencyKey: string) {
+  return (await fixturePool.query(`SELECT count(*)::int AS n FROM idempotency_operations
+    WHERE actor_user_id=$1 AND operation='complete_service_session' AND idempotency_key=$2`, [staffId, idempotencyKey])).rows[0].n as number;
+}
+
+test("P02-A conclusão real pela E07.5 soma uma vez; replay idempotente e nova chave não aumentam o contador", async () => {
+  const a = await createContext();
+  const experienceId = await addExperience(a.eventId);
+  const stationId = await addStation(experienceId);
+  await addEntry(a.eventId, experienceId, "waiting");
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 0, station: 0 });
+
+  const serviceSessionId = await realCall(a, experienceId, stationId);
+  // Chamada pending ainda não é atendimento concluído.
+  assert.deepEqual(await counters(a), { waiting: 0, completed: 0, station: 0 });
+
+  const request = completeIntent(a, serviceSessionId);
+  const first = await completion.complete(request);
+  assert.equal(first.kind, "completed", JSON.stringify(first));
+  assert.deepEqual(await counters(a), { waiting: 0, completed: 1, station: 1 });
+  assert.equal(await intentions(a.staffId, request.idempotencyKey), 1);
+
+  const before = await persistedState();
+  // Replay sequencial e replays simultâneos da mesma intenção devolvem a resposta histórica.
+  assert.deepEqual(await completion.complete(request), { ...first, kind: "replay" });
+  for (const result of await Promise.all([completion.complete(request), completion.complete(request)])) {
+    assert.deepEqual(result, { ...first, kind: "replay" });
+  }
+  // Nova intenção para a mesma sessão não conclui de novo.
+  const other = completeIntent(a, serviceSessionId);
+  assert.deepEqual(await completion.complete(other), { kind: "service_not_pending" });
+  assert.equal(await intentions(a.staffId, other.idempotencyKey), 0);
+
+  assert.equal(await intentions(a.staffId, request.idempotencyKey), 1);
+  assert.equal(await persistedState(), before, "Replay e nova chave não alteram sessões, filas ou participações.");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.deepEqual(await counters(a), { waiting: 0, completed: 1, station: 1 });
+  }
+});
+
+test("P02-A conclusão confirmada durante o snapshot do catálogo: leitura corrente consistente, seguinte inclui", async () => {
+  const a = await createContext();
+  const experienceId = await addExperience(a.eventId);
+  const stationId = await addStation(experienceId);
+  // Uma conclusão anterior real e uma chamada pending real; uma pessoa continua aguardando.
+  await addEntry(a.eventId, experienceId, "waiting");
+  const earlier = await realCall(a, experienceId, stationId);
+  assert.equal((await completion.complete(completeIntent(a, earlier))).kind, "completed");
+  await addEntry(a.eventId, experienceId, "waiting");
+  await addEntry(a.eventId, experienceId, "waiting");
+  const pendingSession = await realCall(a, experienceId, stationId);
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 1, station: 1 });
+
+  const events = new EventsService(database);
+  const evaluate = events.evaluateEventAvailabilityById.bind(events);
+  let committed = false;
+  events.evaluateEventAvailabilityById = async (...args) => {
+    // O snapshot REPEATABLE READ já foi fixado pela verificação de titularidade.
+    const result = await completion.complete(completeIntent(a, pendingSession));
+    assert.equal(result.kind, "completed", JSON.stringify(result));
+    const persisted = await fixturePool.query("SELECT status FROM service_sessions WHERE id=$1", [pendingSession]);
+    assert.equal(persisted.rows[0].status, "completed", "A conclusão precisa estar confirmada antes da consulta do catálogo.");
+    committed = true;
+    return evaluate(...args);
+  };
+  const during = requireState(await new ExperiencesService(database, events).getEventExperiences(a.userId, a.eventId));
+  assert.equal(committed, true);
+  const [current] = during.experiences;
+  // Leitura corrente: o estado anterior inteiro, sem mistura de antes/depois.
+  assert.equal(current.completedCount, 1);
+  assert.equal(current.stations[0].completedCount, 1);
+  assert.equal(current.waitingCount, 1);
+  assert.equal(current.stations[0].available, true);
+  assert.equal(during.acceptingNewQueueEntries, true);
+
+  // Leitura seguinte: a conclusão aparece uma única vez, na estação e no total.
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 2, station: 2 });
+  assert.deepEqual(await counters(a), { waiting: 1, completed: 2, station: 2 });
 });

@@ -8,7 +8,9 @@ import { ProblemException } from '../common/errors/problem.exception';
 import { DRIZZLE_DATABASE } from '../database/database.module';
 import type * as schema from '../database/schema';
 import { EventsService } from '../events/events.service';
+import { captureDeferredEntryAgeBands, lockProfilesForEntry } from './age-band';
 import { completeIdempotencyOperationWithTx, createRequestFingerprint, reserveIdempotencyOperationWithTx } from './join-idempotency';
+import { NoopStaffCallPublisher, StaffCallPublisher, publishCommittedStaffCall, type StaffCallOccurrence } from '../staff-notifications/staff-call-publisher';
 
 type Action = 'call' | 'confirm' | 'absent' | 'remove';
 type Intent = MutationSession & { eventId: string; callId?: string; idempotencyKey: string; expiresAt: Date };
@@ -41,20 +43,22 @@ function refuse(code: string, status: 400 | 401 | 404 | 409 = 409): never {
 const ensure = (ok: unknown): void => { if (!ok) throw new Error('EXTERNAL_CALL_TRANSACTION_INTEGRITY'); };
 const iso = (value: string | Date) => new Date(value).toISOString();
 interface CallRow extends Record<string, unknown> { id: string; participationId: string; status: string; calledAt: string }
-interface Person extends Record<string, unknown> { id: string; status: string; order: string }
+interface Person extends Record<string, unknown> { id: string; status: string; order: string; recipientUserId: string }
 
 @Injectable()
 export class StaffEntryCallService {
   constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>,
-    @Inject(EventsService) private readonly events: EventsService) {}
+    @Inject(EventsService) private readonly events: EventsService,
+    @Inject(StaffCallPublisher) private readonly publisher: StaffCallPublisher = new NoopStaffCallPublisher()) {}
 
   async execute(action: Action, input: Intent) {
     if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 128 || !Number.isFinite(input.expiresAt.getTime()) ||
       !z.uuid().safeParse(input.eventId).success || (action !== 'call' && !z.uuid().safeParse(input.callId).success)) refuse('VALIDATION_ERROR',400);
-    return this.database.transaction(async tx => {
+    let occurrence: StaffCallOccurrence | undefined;
+    const outcome = await this.database.transaction(async tx => {
       const event = await tx.execute(sql`SELECT id FROM events WHERE id=${input.eventId} FOR UPDATE`);
       // Todas as pessoas antes de chamadas/identidade: mesma ordem das liberações coletivas.
-      const people = (await tx.execute<Person>(sql`SELECT id,status,external_queue_order::text AS "order"
+      const people = (await tx.execute<Person>(sql`SELECT id,status,external_queue_order::text AS "order",user_id AS "recipientUserId"
         FROM participations WHERE event_id=${input.eventId} AND status='waiting' ORDER BY id FOR UPDATE`)).rows;
       const calls = (await tx.execute<CallRow>(sql`SELECT id,participation_id AS "participationId",status,called_at AS "calledAt"
         FROM external_entry_calls WHERE event_id=${input.eventId} AND (status='pending' OR id=${input.callId ?? null}::uuid)
@@ -102,14 +106,15 @@ export class StaffEntryCallService {
         if (target.status !== 'pending') refuse('ENTRY_CALL_NOT_PENDING');
         call = target;
         ensure(people.some(p => p.id === call.participationId));
-        if (action === 'confirm') {
-          const clock = (await tx.execute<{ at: string }>(sql`SELECT clock_timestamp() AS at`)).rows[0];
-          const availability = await this.events.evaluateEventAvailabilityById(input.eventId,new Date(clock.at),tx);
-          if (!availability.eventExists || !availability.eventAcceptingNewEntries) refuse('EVENT_ENTRY_UNAVAILABLE');
-        }
       }
       let resolvedAt: string | null = null, requeued = false;
       const before = people.find(p => p.id === call.participationId)!;
+      if (action === 'confirm') {
+        await lockProfilesForEntry(tx, [before.recipientUserId]);
+        const clock = (await tx.execute<{ at: string }>(sql`SELECT clock_timestamp() AS at`)).rows[0];
+        const availability = await this.events.evaluateEventAvailabilityById(input.eventId,new Date(clock.at),tx);
+        if (!availability.eventExists || !availability.eventAcceptingNewEntries) refuse('EVENT_ENTRY_UNAVAILABLE');
+      }
       if (action !== 'call') {
         // Uma decisão temporal em SQL após todos os locks; nenhuma margem residual admite ingresso.
         const resolution = (await tx.execute<{ at: string; requeue: boolean; order: string | null }>(sql`
@@ -143,6 +148,7 @@ export class StaffEntryCallService {
             FROM external_entry_calls c WHERE p.id=c.participation_id AND p.event_id=c.event_id
               AND c.id=${call.id} AND p.status='waiting' AND p.current_queue_entry_id IS NULL RETURNING p.id`);
           ensure(changed.rows.length === 1);
+          if (action === 'confirm') await captureDeferredEntryAgeBands(tx, [call.participationId]);
         }
       }
       const person = (await tx.execute<{ id: string; status: string; arenaEnteredAt: string | null; finishReason: string | null; externalQueueOrder: string | null }>(sql`
@@ -159,7 +165,13 @@ export class StaffEntryCallService {
             newOrder:person.externalQueueOrder,requeued})}::jsonb,clock_timestamp()) RETURNING id`);
       ensure(audit.rows.length === 1);
       await completeIdempotencyOperationWithTx(tx,reservation.operationId,{httpStatus:200,resultReference:call.id,resultPayload:result});
-      await authorize(); return result;
+      await authorize();
+      if (action === 'call') occurrence = { type: 'external_entry_called', callId: result.call.id,
+        eventId: result.eventId, participationId: result.participation.id,
+        recipientUserId: before.recipientUserId, calledAt: result.call.calledAt };
+      return result;
     }, { isolationLevel: 'read committed' });
+    if (occurrence) publishCommittedStaffCall(this.publisher, occurrence);
+    return outcome;
   }
 }

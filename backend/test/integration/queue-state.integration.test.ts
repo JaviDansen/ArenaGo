@@ -354,7 +354,7 @@ test("E07.2 contrato não expõe Staff, outras pessoas ou credenciais", async ()
   const entry = await enqueue(c, c.experienceId); await call(c, c.experienceId, entry.queueEntryId, c.stationIds[1], c.staffId);
   const result = await state(c); const json = JSON.stringify(result);
   for (const secret of [...privateNames, c.userId, c.staffId, p.userId, p.participationId, "private-password-hash", "example.test"]) assert.equal(json.includes(secret), false);
-  assert.deepEqual(Object.keys(result).sort(), ["currentQueueEntry", "kind", "observedAt", "participationId"]);
+  assert.deepEqual(Object.keys(result).sort(), ["currentQueueEntry", "kind", "observedAt", "participationId", "recentResults"]);
   assert.ok(result.currentQueueEntry?.status === "called");
   assert.deepEqual(Object.keys(result.currentQueueEntry).sort(), ["experienceId", "experienceName", "id", "position", "queueOrder", "serviceSession", "status"]);
   assert.deepEqual(Object.keys(result.currentQueueEntry.serviceSession).sort(), ["calledAt", "id", "station", "status"]);
@@ -374,5 +374,86 @@ test("E07.2 inconsistências permitidas pelo DDL são falhas explícitas, sem fa
     if (mode === "external_with_queue") await fixturePool.query("UPDATE participations SET status='waiting',arena_entered_at=NULL WHERE id=$1", [c.participationId]);
     const before = await snapshot(); await assert.rejects(service.getParticipationQueue(c.userId, c.participationId), { name: "QueueStateIntegrityError" });
     assert.equal(await snapshot(), before);
+  }
+});
+
+/** Only directed fixture writes; resolution and queue closure share the persisted instant. */
+async function resolvedResult(c: Awaited<ReturnType<typeof context>>, kind: "completed" | "absent" | "staff_removed", called = true, stationIndex = 0) {
+  const entry = await enqueue(c, c.experienceId);
+  const sessionId = called ? await call(c, c.experienceId, entry.queueEntryId, c.stationIds[stationIndex], c.staffId) : null;
+  await fixtureMutation(c, c.experienceId, called ? c.stationIds[stationIndex] : null, async tx => {
+    if (sessionId) {
+      await tx.query(`UPDATE service_sessions SET status=$2,resolved_at=clock_timestamp(),resolved_by_user_id=$3,
+        cancel_reason=CASE WHEN $2::varchar='canceled' THEN 'staff_queue_removed' END WHERE id=$1`,
+      [sessionId, kind === "staff_removed" ? "canceled" : kind, c.staffId]);
+      await tx.query(`UPDATE queue_entries q SET status='closed',closed_at=s.resolved_at,close_reason=$2
+        FROM service_sessions s WHERE q.id=$1 AND s.id=$3 AND s.queue_entry_id=q.id`,
+      [entry.queueEntryId, kind === "staff_removed" ? "staff_queue_removed" : kind, sessionId]);
+    } else {
+      assert.equal(kind, "staff_removed");
+      await tx.query("UPDATE queue_entries SET status='closed',closed_at=clock_timestamp(),close_reason='staff_queue_removed' WHERE id=$1", [entry.queueEntryId]);
+    }
+    await tx.query("UPDATE participations SET current_queue_entry_id=NULL WHERE id=$1", [c.participationId]);
+  });
+  return { entry, sessionId };
+}
+
+test("REF01 PostgreSQL resultados preservam estação, ocorrências repetidas, escopo e ausência de escrita na leitura", async () => {
+  const c = await context();
+  const first = await resolvedResult(c, "completed", true, 0), second = await resolvedResult(c, "completed", true, 1);
+  const absent = await resolvedResult(c, "absent");
+  const waitingRemoval = await resolvedResult(c, "staff_removed", false), calledRemoval = await resolvedResult(c, "staff_removed");
+  const voluntary = await enqueue(c, c.experienceId); await close(c, c.experienceId, voluntary.queueEntryId);
+  const olderParticipation = randomUUID(), olderQueue = randomUUID();
+  await fixturePool.query(`INSERT INTO participations(id,user_id,event_id,status,joined_at,arena_entered_at,finished_at,finish_reason)
+    VALUES($1,$2,$3,'finished',clock_timestamp()-interval '3 hours',clock_timestamp()-interval '3 hours',
+      clock_timestamp()-interval '2 hours','voluntary')`, [olderParticipation, c.userId, c.eventId]);
+  await fixturePool.query(`INSERT INTO queue_entries(id,participation_id,event_id,experience_id,queue_order,status,entered_at,closed_at,close_reason)
+    VALUES($1,$2,$3,$4,$5,'closed',clock_timestamp()-interval '3 hours',clock_timestamp()-interval '2 hours','staff_queue_removed')`,
+  [olderQueue, olderParticipation, c.eventId, c.experienceId, (baseOrder - 1n).toString()]);
+  const other = await participant(c.eventId), otherEntry = await enqueue(other, c.experienceId);
+  await close(other, c.experienceId, otherEntry.queueEntryId);
+  const before = await snapshot(), read = await state(c);
+  assert.equal(await snapshot(), before);
+  assert.deepEqual(read.recentResults.map(r => r.queueEntryId), [first.entry.queueEntryId, second.entry.queueEntryId,
+    absent.entry.queueEntryId, waitingRemoval.entry.queueEntryId, calledRemoval.entry.queueEntryId]);
+  assert.deepEqual(read.recentResults.map(r => r.kind), ["completed", "completed", "absent", "staff_removed", "staff_removed"]);
+  assert.deepEqual(read.recentResults.map(r => r.stationLabel), ["E072 Estação 1", "E072 Estação 2", null, null, null]);
+  assert.ok(read.recentResults.every(r => r.experienceId === c.experienceId && r.experienceName === "E072 Just Dance" && r.requeuedEntryId === null));
+  assert.deepEqual((await state(other)).recentResults, []);
+  assert.deepEqual(await service.getParticipationQueue(other.userId, c.participationId), { kind: "access_denied" });
+  await fixturePool.query("UPDATE participations SET status='finished',finished_at=clock_timestamp(),finish_reason='voluntary' WHERE id=$1", [c.participationId]);
+  assert.deepEqual((await state(c)).recentResults, []);
+});
+
+test("REF01 PostgreSQL ausência exige recibo correspondente e sucessora waiting vigente", async () => {
+  const scenarios = ["wrong_successor", "requeued_false", "wrong_session_payload", "wrong_previous", "wrong_order",
+    "wrong_actor", "wrong_reference", "wrong_operation", "wrong_status", "valid"] as const;
+  for (const scenario of scenarios) {
+    // Cada caso tem participação e operação próprias; um recibo terminal nunca é alterado.
+    const c = await context(), absent = await resolvedResult(c, "absent"), successor = await enqueue(c, c.experienceId);
+    assert.equal((await state(c)).recentResults[0].requeuedEntryId, null, `sem recibo: ${scenario}`);
+    const payload = { requeued: scenario !== "requeued_false",
+      serviceSession: { id: scenario === "wrong_session_payload" ? randomUUID() : absent.sessionId, status: "absent" },
+      previousQueueEntry: { id: scenario === "wrong_previous" ? randomUUID() : absent.entry.queueEntryId,
+        status: "closed", closeReason: "absent" },
+      newQueueEntry: { id: scenario === "wrong_successor" ? randomUUID() : successor.queueEntryId,
+        status: "waiting", queueOrder: scenario === "wrong_order" ? "1" : successor.queueOrder } };
+    const operationId = randomUUID(), actor = scenario === "wrong_actor" ? c.userId : c.staffId;
+    const operation = scenario === "wrong_operation" ? "another_operation" : "absent_service_session";
+    const reference = scenario === "wrong_reference" ? randomUUID() : absent.sessionId;
+    const status = scenario === "wrong_status" ? 409 : 200;
+    // Identidade fixada na reserva; atualiza-se somente in_progress -> completed.
+    await fixturePool.query(`INSERT INTO idempotency_operations(id,actor_user_id,operation,idempotency_key,request_hash,status,
+      created_at,expires_at) VALUES($1,$2,$3,$4,$5,'in_progress',clock_timestamp(),clock_timestamp()+interval '1 hour')`,
+    [operationId, actor, operation, randomUUID(), "0".repeat(64)]);
+    await fixturePool.query(`UPDATE idempotency_operations SET status='completed',http_status=$2,result_reference=$3,result_payload=$4::jsonb
+      WHERE id=$1 AND status='in_progress'`, [operationId, status, reference, JSON.stringify(payload)]);
+    assert.equal((await state(c)).recentResults[0].requeuedEntryId,
+      scenario === "valid" ? successor.queueEntryId : null, `prova do recibo: ${scenario}`);
+    if (scenario === "valid") {
+      await call(c, c.experienceId, successor.queueEntryId, c.stationIds[0], c.staffId);
+      assert.equal((await state(c)).recentResults[0].requeuedEntryId, null, "nova chamada retira a indicação de espera");
+    }
   }
 });

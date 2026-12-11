@@ -1,5 +1,7 @@
 # ArenaGo — regressões independentes
 
+> **Leitura atual — 10/12/2026:** esta é uma suíte independente com histórico próprio. As tabelas RED/GREEN abaixo descrevem o commit antigo, não o HEAD atual. A recuperação posterior está em [QA_RECOVERY](../../docs/qa/QA_RECOVERY_IMPLEMENTACAO.md); campanhas recentes, versões e limites estão no [QA consolidado](../../docs/qa/QA_ARENAGO.md). Não executar scripts antigos para presumir a cobertura atual.
+
 Base examinada: `77381cf00f435f63063ef1d558c932aad5f9c472`.
 Esta pasta adiciona apenas testes, infraestrutura de teste e documentação.
 Nenhum arquivo de produção ou teste de integração existente precisa ser alterado

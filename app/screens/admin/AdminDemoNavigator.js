@@ -1,50 +1,60 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import AdminCreateEventScreen from './AdminCreateEventScreen';
-import { AdminDemoProvider, getAdminDemoOwnerKey } from './AdminDemoContext';
-import AdminEventBiScreen from './AdminEventBiScreen';
-import AdminEventCloseScreen from './AdminEventCloseScreen';
-import AdminEventDetailScreen from './AdminEventDetailScreen';
-import AdminEventExperiencesScreen from './AdminEventExperiencesScreen';
-import AdminEventQueueScreen from './AdminEventQueueScreen';
-import AdminEventScheduleScreen from './AdminEventScheduleScreen';
-import AdminEventsScreen from './AdminEventsScreen';
-import AdminEventStaffScreen from './AdminEventStaffScreen';
-import AdminExperienceDetailScreen from './AdminExperienceDetailScreen';
-import AdminHistoryScreen from './AdminHistoryScreen';
-import AdminOverviewScreen from './AdminOverviewScreen';
-import AdminPanelScreen from './AdminPanelScreen';
-import AdminStationDetailScreen from './AdminStationDetailScreen';
+import { adminReadOwner } from './useAdminEvents';
+import AdminHomeScreen from './AdminHomeScreen';
+import AdminRealEventsScreen from './AdminRealEventsScreen';
+import AdminRealEventScreen from './AdminRealEventScreen';
+import AdminEventSetupScreen from './AdminEventSetupScreen';
+import { randomUUID } from 'expo-crypto';
+import { bindStaffSession } from './adminStaffSession';
+import { AdminStaffSession, AdminSetupIntents } from './adminSetupIntents';
+import AdminEventManagementInfoScreen from './AdminEventManagementInfoScreen';
+import AdminGeneralBiScreen from './AdminGeneralBiScreen';
+import AdminRealHistoryScreen from './AdminRealHistoryScreen';
+import AdminHistorySummaryScreen from './AdminHistorySummaryScreen';
+import AdminHistoryDetailsScreen from './AdminHistoryDetailsScreen';
+import AdminEventBiAudienceScreen from './AdminEventBiAudienceScreen';
+import AdminExperienceCatalogScreen from './AdminExperienceCatalogScreen';
+import AdminUsersPermissionsScreen from './AdminUsersPermissionsScreen';
+import AdminBottomBar from './components/AdminBottomBar';
 
-const Stack = createNativeStackNavigator();
-
-// Pilha do Admin autenticado; as operações continuam demonstrativas. O provedor fica aqui para
-// que todo o estado simulado seja descartado ao sair da área. A key amarrada à
-// conta e à geração da sessão remonta provedor e telas se a identidade mudar.
-// O cabeçalho nativo fica oculto porque cada tela desenha o seu.
+const Stack = createNativeStackNavigator(), Tabs = createBottomTabNavigator();
+function AdminTabs() {
+  return <Tabs.Navigator screenOptions={{ headerShown: false }} tabBar={({ state, navigation }) =>
+    <AdminBottomBar active={state.routes[state.index].name} onSelect={name => {
+      const route = state.routes.find(item => item.name === name);
+      const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+      if (!event.defaultPrevented) navigation.navigate(name);
+    }} onLongPress={name => navigation.emit({ type: 'tabLongPress', target: state.routes.find(item => item.name === name).key })} />}>
+    <Tabs.Screen name="Home" component={AdminHomeScreen} />
+    <Tabs.Screen name="Histórico" component={AdminRealHistoryScreen} />
+    <Tabs.Screen name="BI" component={AdminGeneralBiScreen} />
+  </Tabs.Navigator>;
+}
+// Keep the entry name used by App.js. Demo sources remain available for later
+// migrations, but none of their mutation routes are registered for real events.
 export default function AdminDemoNavigator() {
-  const ownerKey = getAdminDemoOwnerKey(useAuth());
-  // Defesa adicional inclusive se este componente for montado por uma rota antiga.
-  if (!ownerKey) return null;
-  return (
-    <AdminDemoProvider key={ownerKey}>
-      <Stack.Navigator initialRouteName="AdminPanel" screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="AdminPanel" component={AdminPanelScreen} options={{ title: 'Painel Administrativo' }} />
-        <Stack.Screen name="AdminEvents" component={AdminEventsScreen} options={{ title: 'Gerenciar Eventos' }} />
-        <Stack.Screen name="AdminCreateEvent" component={AdminCreateEventScreen} options={{ title: 'Criar Evento' }} />
-        <Stack.Screen name="AdminEventDetail" component={AdminEventDetailScreen} options={{ title: 'Detalhe do Evento' }} />
-        <Stack.Screen name="AdminEventSchedule" component={AdminEventScheduleScreen} options={{ title: 'Alterar Horários' }} />
-        <Stack.Screen name="AdminEventQueue" component={AdminEventQueueScreen} options={{ title: 'Fila Externa' }} />
-        <Stack.Screen name="AdminEventClose" component={AdminEventCloseScreen} options={{ title: 'Encerrar Evento' }} />
-        <Stack.Screen name="AdminEventExperiences" component={AdminEventExperiencesScreen} options={{ title: 'Experiências do Evento' }} />
-        <Stack.Screen name="AdminExperienceDetail" component={AdminExperienceDetailScreen} options={{ title: 'Experiência' }} />
-        <Stack.Screen name="AdminStationDetail" component={AdminStationDetailScreen} options={{ title: 'Estação' }} />
-        <Stack.Screen name="AdminEventStaff" component={AdminEventStaffScreen} options={{ title: 'Staff do Evento' }} />
-        <Stack.Screen name="AdminHistory" component={AdminHistoryScreen} options={{ title: 'Histórico' }} />
-        <Stack.Screen name="AdminEventBi" component={AdminEventBiScreen} options={{ title: 'BI do Evento' }} />
-        <Stack.Screen name="AdminOverview" component={AdminOverviewScreen} options={{ title: 'Visão Geral' }} />
+  const auth = useAuth();
+  const owner = adminReadOwner(auth);
+  const setupIntents = useMemo(() => new Map(), [owner, auth.httpClient]);
+  if (!owner) return null;
+  const staff = auth.getAdminStaffSession?.((manager, isProviderActive) => bindStaffSession(manager, randomUUID, isProviderActive));
+  return <AdminSetupIntents.Provider value={setupIntents}>
+    <AdminStaffSession.Provider value={staff}>
+      <Stack.Navigator key={owner} initialRouteName="AdminTabs" screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="AdminTabs" component={AdminTabs} />
+        <Stack.Screen name="AdminExperienceCatalog" component={AdminExperienceCatalogScreen} />
+        <Stack.Screen name="AdminUsersPermissions" component={AdminUsersPermissionsScreen} />
+        <Stack.Screen name="AdminEvents" component={AdminRealEventsScreen} />
+        <Stack.Screen name="AdminRealEvent" component={AdminRealEventScreen} />
+        <Stack.Screen name="AdminEventManagementInfo" component={AdminEventManagementInfoScreen} />
+        <Stack.Screen name="AdminEventSetup" component={AdminEventSetupScreen} />
+        <Stack.Screen name="AdminHistorySummary" component={AdminHistorySummaryScreen} />
+        <Stack.Screen name="AdminHistoryDetails" component={AdminHistoryDetailsScreen} />
+        <Stack.Screen name="AdminEventBiAudience" component={AdminEventBiAudienceScreen} />
       </Stack.Navigator>
-    </AdminDemoProvider>
-  );
+    </AdminStaffSession.Provider>
+  </AdminSetupIntents.Provider>;
 }

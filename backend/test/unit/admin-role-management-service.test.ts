@@ -65,6 +65,45 @@ function revokeTarget(role = "staff", revoked = false): Step[] {
 }
 function denied(kind: string) { return (error: unknown) => error instanceof AdminRoleManagementError && error.kind === kind; }
 
+const adminAccount = { name: "Conta de teste", email: "account@example.test", active: true,
+  emailVerified: true, totpActive: false };
+
+test("ADMIN-12 lista somente concessões globais vigentes com cursor e projeção mínima", async () => {
+  const items = Array.from({ length: 21 }, (_, i) => ({ ...adminAccount, grantId: id(i + 50), isSelf: i === 0 }));
+  const f = fixture([...authorization(), step(
+    /role='admin' AND event_id IS NULL AND revoked_at IS NULL.*WHERE r.id > .*ORDER BY r.id LIMIT/s,
+    { total: 35, items }), sessionStep()]);
+  const page = await f.service.listAdmins(actor, id(49));
+  assert.deepEqual(page, { total: 35, items: items.slice(0, 20), nextCursor: id(69) });
+  assert.doesNotMatch(f.queries[5], /password|secret|recovery|token|verified_at AS/i);
+  assert.equal(f.reservations.length, 0); f.done();
+});
+
+test("ADMIN-12 busca exata preserva status de elegibilidade e distingue ausência", async () => {
+  const sql = /EXISTS .*r.event_id IS NULL AND r.revoked_at IS NULL.*WHERE lower\(btrim\(u.email\)\)=\$1/s;
+  for (const account of [null, { ...adminAccount, active: false, emailVerified: false, isAdmin: true }]) {
+    const f = fixture([...authorization(), step(sql, ...(account ? [account] : [])), sessionStep()]);
+    assert.deepEqual(await f.service.lookupAccount(actor, adminAccount.email), { account });
+    assert.equal(f.reservations.length, 0); f.done();
+  }
+});
+
+test("ADMIN-12 leituras verificam papel, conta, sessão e 2FA antes de consultar os dados", async () => {
+  for (const action of ["list", "lookup"] as const) {
+    for (const [index, row, kind] of [
+      [0, { active: false }, "account_inactive"], [1, null, "admin_required"], [2, null, "invalid_session"],
+      [3, { ...session, expired: true }, "session_expired"], [3, { ...session, secondFactor: false }, "admin_2fa_required"],
+      [4, { verified: false }, "actor_email_unverified"],
+    ] as const) {
+      const steps = authorization().slice(0, index + 1);
+      steps[index] = { ...steps[index], rows: row ? [row] : [] };
+      const f = fixture(steps);
+      await assert.rejects(action === "list" ? f.service.listAdmins(actor) : f.service.lookupAccount(actor, adminAccount.email), denied(kind));
+      f.done();
+    }
+  }
+});
+
 test("T6.1-D serviço concede Staff com lock do evento, fingerprint e resposta idempotente mínima", async () => {
   const f = fixture([...grantPrefix(), ...grantRows(), step(/WITH decision.*admin_role_granted/s,
     { ...grantView, grantedAt: at, auditCount: 1 }), sessionStep()]);

@@ -17,10 +17,10 @@ import { DRIZZLE_DATABASE, POSTGRES_POOL } from "../../src/database/database.mod
 
 const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`, userId = id(1), pid = id(2), at = "2026-11-03T15:00:00.123456Z";
 const eligibility = { participationId: pid, participationStatus: "finished", completedServicesCount: 2, eligible: true, submitted: false, pending: true, firstSubmissionDeadlineAt: at, reason: null };
-const routes = [`/participations/${pid}/evaluation-eligibility`, "/evaluations/pending", `/participations/${pid}/evaluation`, "/participations/history", "/participations/return-state"];
+const routes = [`/participations/${pid}/evaluation-eligibility`, "/evaluations/pending", `/participations/${pid}/evaluation`, "/participations/history", "/participations/return-state", `/participations/${pid}/completed-experiences`];
 const calls: unknown[][] = []; let missing = false, failure: Error | undefined;
-const responses = [eligibility, { items: [] }, { evaluation: null, eligibility }, { items: [], nextCursor: null }, { recentFinalization: null, pendingEvaluationParticipationIds: [] }];
-function read(index: number, ...args: unknown[]) { calls.push([index, ...args]); if (failure) throw failure; return missing && (index === 0 || index === 2) ? null : responses[index]; }
+const responses = [eligibility, { items: [] }, { evaluation: null, eligibility }, { items: [], nextCursor: null }, { recentFinalization: null, pendingEvaluationParticipationIds: [] }, { participationId: pid, items: [] }];
+function read(index: number, ...args: unknown[]) { calls.push([index, ...args]); if (failure) throw failure; return missing && [0, 2, 5].includes(index) ? null : responses[index]; }
 @Module({ controllers: [EvaluationReadController], providers: [SessionAuthGuard,
   { provide: AuthService, useValue: { async authenticateBearerToken(token: string) {
     if (token === "admin-no-2fa") throw new ProblemException({ typeSlug: "admin-2fa-required", title: "2FA", status: 401, code: "ADMIN_2FA_REQUIRED", detail: "2FA obrigatório." });
@@ -28,7 +28,8 @@ function read(index: number, ...args: unknown[]) { calls.push([index, ...args]);
     return { userId, sessionId: id(3), roles: token === "participant" ? [] : [token] };
   } } },
   { provide: EvaluationReadService, useValue: { getEligibility: (...args: unknown[]) => read(0, ...args), getPending: (...args: unknown[]) => read(1, ...args),
-    getEvaluation: (...args: unknown[]) => read(2, ...args), getHistory: (...args: unknown[]) => read(3, ...args), getReturnState: (...args: unknown[]) => read(4, ...args) } },
+    getEvaluation: (...args: unknown[]) => read(2, ...args), getHistory: (...args: unknown[]) => read(3, ...args), getReturnState: (...args: unknown[]) => read(4, ...args),
+    getCompletedExperiences: (...args: unknown[]) => read(5, ...args) } },
 ] }) class HttpModule {}
 let app: INestApplication;
 before(async () => { app = await NestFactory.create(HttpModule, { logger: false }); app.setGlobalPrefix("api/v1"); app.useGlobalFilters(new ProblemDetailsExceptionFilter()); await app.listen(0, "127.0.0.1"); });
@@ -44,10 +45,11 @@ for (const route of routes) test(`E08.10 HTTP ${route} exige sessão antes de co
   problem(await get(route, "admin-no-2fa"), 401, "ADMIN_2FA_REQUIRED"); assert.equal(calls.length, 0);
 });
 test("E08.10 HTTP UUIDs inválidos recebem 400, maiúsculas normalizam e 404 é neutro", async () => {
-  reset(); for (const index of [0, 2]) { problem(await get(routes[index].replace(pid, "bad")), 400, "VALIDATION_ERROR"); assert.equal(calls.length, 0); }
+  reset(); for (const index of [0, 2, 5]) { problem(await get(routes[index].replace(pid, "bad")), 400, "VALIDATION_ERROR"); assert.equal(calls.length, 0); }
   assert.equal((await get(routes[0].replace(pid, pid.toUpperCase()))).status, 200); assert.equal(calls[0][2], pid);
   missing = true; const absent = await get(routes[0].replace(pid, id(99))), foreign = await get(routes[0]); problem(absent, 404, "RESOURCE_NOT_FOUND"); assert.deepEqual(absent.body, foreign.body);
   problem(await get(routes[2]), 404, "RESOURCE_NOT_FOUND");
+  problem(await get(routes[5]), 404, "RESOURCE_NOT_FOUND");
 });
 test("E08.10 HTTP Admin e Staff usam a própria identidade e query não concede titularidade", async () => {
   reset(); for (const token of ["admin", "staff", "participant"]) { assert.equal((await get(routes[0], token).query({ userId: id(99), actor: id(9) }).set("Idempotency-Key", "")).status, 200); }

@@ -1,8 +1,8 @@
 'use strict';
 
 // Utilitário de preparação exclusivamente local. Não carrega dotenv nem aceita URL.
-const { createHash, randomUUID } = require('node:crypto');
-const { readFileSync } = require('node:fs');
+const { randomUUID } = require('node:crypto');
+const { verifyHistoricalMigrationCheckout } = require('./verify-historical-migration-checkout.cjs');
 const path = require('node:path');
 const readline = require('node:readline/promises');
 const { Writable } = require('node:stream');
@@ -15,7 +15,7 @@ const ROLE = 'arenago_staff_a4';
 const EXPECTED_TAGS = [
   '0001_identity_profile', '0002_events_base', '0003_credentials_roles',
   '0004_event_operations', '0005_idempotency', '0006_admin_2fa_login',
-  '0007_staff_idempotency_preparation', '0008_external_entry_calls',
+  '0007_staff_idempotency_preparation', '0008_external_entry_calls', '0009_experience_templates',
 ];
 const ACCOUNTS = [
   { name: 'Homologacao Admin', email: 'staff-homolog-admin@arenago.invalid' },
@@ -83,17 +83,8 @@ function validateLaunch(env, args, stdinIsTTY, stdoutIsTTY) {
   }
 }
 
-function expectedMigrations() {
-  const folder = path.resolve(__dirname, '../drizzle');
-  const journal = JSON.parse(readFileSync(path.join(folder, 'meta/_journal.json'), 'utf8'));
-  if (journal.version !== '7' || journal.dialect !== 'postgresql' || !Array.isArray(journal.entries)
-      || journal.entries.length !== EXPECTED_TAGS.length) throw new Error('Journal incompatível.');
-  return journal.entries.map((entry, index) => {
-    if (entry.idx !== index || entry.tag !== EXPECTED_TAGS[index] || !Number.isSafeInteger(entry.when)
-        || (index > 0 && entry.when <= journal.entries[index - 1].when)) throw new Error('Journal incompatível.');
-    const sql = readFileSync(path.join(folder, `${entry.tag}.sql`), 'utf8');
-    return { when: String(entry.when), hash: createHash('sha256').update(sql).digest('hex') };
-  });
+function expectedMigrations(folder = path.resolve(__dirname, '../drizzle')) {
+  return verifyHistoricalMigrationCheckout(folder, EXPECTED_TAGS);
 }
 
 async function question(prompt, hidden = false) {

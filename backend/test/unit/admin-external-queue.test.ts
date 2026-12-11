@@ -12,6 +12,8 @@ import { ADMIN_EXTERNAL_QUEUE_OPERATION, AdminExternalQueueService, externalQueu
 import type { AdminExternalQueueInput } from "../../src/events/admin-external-queue.types";
 
 const at = new Date("2026-11-03T15:00:00Z");
+const releasedIds = [1, 2, 3].map(n => `00000000-0000-4000-8000-00000000000${n}`);
+const waitingUsers = [6, 5, 4].map(n => `00000000-0000-4000-8000-00000000000${n}`);
 const input: AdminExternalQueueInput = { userId: "admin", sessionId: "session", eventId: "event", enabled: false,
   reason: "Operação autorizada", idempotencyKey: "intent", expiresAt: new Date("2099-01-01") };
 function fixture(options: { enabled?: boolean; absent?: boolean; active?: boolean; admin?: boolean; missingSession?: boolean;
@@ -25,7 +27,8 @@ function fixture(options: { enabled?: boolean; absent?: boolean; active?: boolea
     const text = config.text; queries.push({ text, params });
     if (/^(begin|commit|rollback)/.test(text)) return { rows: [] };
     if (text.startsWith("select") && text.includes('from "events"')) return { rows: options.absent ? [] : [[options.enabled ?? true]] };
-    if (text.startsWith("select") && text.includes('from "participations"')) return { rows: [] };
+    if (text.startsWith("select") && text.includes('from "participations"')) return { rows: waitingUsers.map(id => [id]) };
+    if (text.includes("ORDER BY u.id FOR SHARE OF u")) return { rows: [] };
     if (text.includes("FROM users WHERE")) return { rows: [{ active: options.active ?? true }] };
     if (text.includes("SELECT id FROM user_roles")) return { rows: options.admin === false ? [] : [{ id: "role" }] };
     if (text.includes("SELECT id FROM sessions")) return { rows: options.missingSession ? [] : [{ id: "session" }] };
@@ -42,7 +45,11 @@ function fixture(options: { enabled?: boolean; absent?: boolean; active?: boolea
     }
     if (text.includes('AS "decisionAtMs"')) return { rows: [{ decisionAtMs: at.getTime() }] };
     if (text.startsWith('update "events"')) { if (options.fail === "event") throw marker; return { rows: [], rowCount: 1 }; }
-    if (text.startsWith('update "participations"')) { if (options.fail === "release") throw marker; return { rows: [], rowCount: 3 }; }
+    if (text.startsWith('update "participations"')) {
+      if (options.fail === "release") throw marker;
+      return { rows: releasedIds.map(id => [id]), rowCount: releasedIds.length };
+    }
+    if (text.includes("UPDATE participation_profile_snapshots")) return { rows: [], rowCount: 3 };
     if (text.includes("INSERT INTO audit_logs")) { if (options.fail === "audit") throw marker; return { rows: options.auditCount === 0 ? [] : [{ id: "audit" }] }; }
     if (text.startsWith('update "idempotency_operations"')) { if (options.fail === "complete") throw marker; return { rows: [["reservation", 200, input.eventId, {}]] }; }
     throw new Error(`SQL não previsto E08.6: ${text}`);
@@ -65,8 +72,17 @@ test("E08.6 compõe E05 real, auditoria e idempotência em um único tx READ COM
     externalQueueEnabled: false, releasedCount: 3, changedAt: at });
   assert.equal(f.queries.filter(q => q.text.startsWith("begin")).length, 1); assert.equal(f.queries[0].text,"begin isolation level read committed");
   const order = ['from "events"','from "participations"',"FROM users WHERE","SELECT id FROM user_roles","SELECT id FROM sessions",
-    'insert into "idempotency_operations"','AS "decisionAtMs"','UPDATE events e SET external_queue_enabled','update "participations"',"INSERT INTO audit_logs",'update "idempotency_operations"'];
-  for(let n=1;n<order.length;n++) assert.ok(f.queries.findIndex(q=>q.text.includes(order[n-1])) < f.queries.findIndex(q=>q.text.includes(order[n])),order[n]);
+    'insert into "idempotency_operations"','ORDER BY u.id FOR SHARE OF u','AS "decisionAtMs"',
+    'UPDATE events e SET external_queue_enabled','update "participations"',"UPDATE participation_profile_snapshots",
+    "INSERT INTO audit_logs",'update "idempotency_operations"'];
+  let previous = -1;
+  for (const statement of order) {
+    const position = f.queries.findIndex(q => q.text.includes(statement));
+    assert.ok(position > previous, statement);
+    previous = position;
+  }
+  assert.deepEqual(f.queries.find(q => q.text.includes("ORDER BY u.id FOR SHARE OF u"))?.params, [waitingUsers]);
+  assert.deepEqual(f.queries.find(q => q.text.includes("UPDATE participation_profile_snapshots"))?.params[0], releasedIds);
   assert.match(f.queries.find(q=>q.text.includes('from "events"'))!.text,/for update/);
   assert.match(f.queries.find(q=>q.text.includes('from "participations"'))!.text,/order by.*for update/);
   assert.equal(f.queries.at(-1)?.text,"commit");

@@ -5,6 +5,7 @@ import { POSTGRES_POOL } from "../database/database.module";
 import { environment } from "../config/environment";
 import { ProblemException } from "../common/errors/problem.exception";
 import { verifyTotpChallenge } from "./totp-challenge";
+import type { TempTwoFactorTokenClaims } from "./token.util";
 import {
   decryptTotpSecret, encryptTotpSecret, generateRecoveryCodes, generateTotpSecret,
   hashActivationToken, readTotpKeys, totpUri, verifyTotpCode, type TotpKeys,
@@ -43,7 +44,7 @@ export class TotpActivationService {
       await this.lockBootstrapRole(client, user.id);
       const credential = await this.lockCredential(client, user.id);
       await this.requireInitialActivation(client, user.id, credential);
-      await client.query("UPDATE totp_activation_tokens SET revoked_at=clock_timestamp() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
+      await client.query("UPDATE totp_activation_tokens SET revoked_at=clock_timestamp() WHERE user_id=$1 AND purpose='bootstrap' AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
       // A autorização nova invalida também o segredo pendente vinculado à anterior.
       await client.query("DELETE FROM user_totp_credentials WHERE user_id=$1 AND is_verified=false", [user.id]);
       const raw = randomBytes(32).toString("base64url");
@@ -63,6 +64,7 @@ export class TotpActivationService {
     return this.transaction(async client => {
       const user = await this.lockAccount(client, "id", claims.sub);
       await this.lockBootstrapRole(client, user.id);
+      await this.lockChallenge(client, claims);
       const credential = await this.lockCredential(client, user.id);
       await this.requireInitialActivation(client, user.id, credential);
       const authorization = await this.lockAuthorization(client, user.id, input.activationToken);
@@ -89,6 +91,7 @@ export class TotpActivationService {
     const result = await this.transaction<ActivationConfirmed | { error: ProblemException }>(async client => {
       const user = await this.lockAccount(client, "id", claims.sub);
       await this.lockBootstrapRole(client, user.id);
+      await this.lockChallenge(client, claims);
       const credential = await this.lockCredential(client, user.id);
       await this.requireInitialActivation(client, user.id, credential);
       const authorization = await this.lockAuthorization(client, user.id, input.activationToken);
@@ -157,7 +160,7 @@ export class TotpActivationService {
   private async lockAuthorization(client: PoolClient, userId: string, raw: string): Promise<Authorization> {
     if (typeof raw !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(raw)) throw problem(403, "TOTP_AUTHORIZATION_INVALID");
     const result = await client.query<Authorization>(`SELECT id,expires_at FROM totp_activation_tokens
-      WHERE user_id=$1 AND token_hash=$2 AND issued_by IS NULL AND used_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
+      WHERE user_id=$1 AND token_hash=$2 AND issued_by IS NULL AND purpose='bootstrap' AND used_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
     [userId, hashActivationToken(raw)]);
     if (result.rowCount !== 1) throw problem(403, "TOTP_AUTHORIZATION_INVALID");
     return result.rows[0];
@@ -167,10 +170,21 @@ export class TotpActivationService {
     const result = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");
     const now = new Date(result.rows[0].now).getTime();
     if (!Number.isFinite(now)) throw new Error("Relógio indisponível.");
-    this.challenge(token, now);
+    const claims = this.challenge(token, now);
+    // A conta continua bloqueada: reset/login não podem invalidar o desafio entre esta leitura e o commit.
+    await this.lockChallenge(client, claims, now);
     const expiresAt = new Date(authorization.expires_at).getTime();
     if (!Number.isFinite(expiresAt) || expiresAt <= now) throw problem(403, "TOTP_AUTHORIZATION_INVALID");
     return now;
+  }
+
+  private async lockChallenge(client: PoolClient, claims: TempTwoFactorTokenClaims, now?: number): Promise<void> {
+    const result = await client.query(`SELECT jti FROM admin_2fa_challenges
+      WHERE jti=$1::uuid AND user_id=$2::uuid AND issued_at=to_timestamp($3) AND expires_at=to_timestamp($4)
+        AND consumed_at IS NULL AND invalidated_at IS NULL
+        AND ($5::timestamptz IS NULL OR (issued_at<=$5::timestamptz AND expires_at>$5::timestamptz)) FOR UPDATE`,
+    [claims.jti, claims.sub, claims.iat, claims.exp, now === undefined ? null : new Date(now).toISOString()]);
+    if (result.rowCount !== 1) throw problem(401, "TOTP_CHALLENGE_INVALID");
   }
 
   private async limit(client: PoolClient, userId: string, action: string): Promise<void> {

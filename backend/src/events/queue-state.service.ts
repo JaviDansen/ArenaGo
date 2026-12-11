@@ -4,6 +4,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { DRIZZLE_DATABASE } from "../database/database.module";
 import type * as schema from "../database/schema";
 import type { ParticipationQueueResult } from "./queue-state.types";
+import { readRecentQueueResults } from "./queue-results.read";
 
 interface AccessRow extends Record<string, unknown> {
   id: string;
@@ -60,7 +61,7 @@ function count(value: string, positive: boolean): number {
   return Number(exact);
 }
 
-/** E07.2: duas leituras no mesmo snapshot; sem locks de linha, limpeza ou mutações. */
+/** Same read-only snapshot for the current entry and its persisted recent resolutions. */
 @Injectable()
 export class QueueStateService {
   constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>) {}
@@ -121,10 +122,11 @@ export class QueueStateService {
       ensure(result.rows.length === 1, "participação mudou dentro do snapshot ou atendimento duplicado.");
       const row = result.rows[0];
       const currentCount = count(row.currentCount, false);
-      const empty: ParticipationQueueResult = { kind: "ok", participationId: owner.id, observedAt, currentQueueEntry: null };
+      const empty: ParticipationQueueResult = { kind: "ok", participationId: owner.id, observedAt, currentQueueEntry: null, recentResults: [] };
       if (owner.currentId === null) {
         ensure(row.id === null && currentCount === 0, "entrada corrente sem ponteiro.");
-        return empty;
+        return { ...empty, recentResults: owner.participationStatus === "active" && !ended
+          ? await readRecentQueueResults(tx, owner, userId) : [] };
       }
       ensure(row.id === owner.currentId && currentCount === 1, "ponteiro não corresponde à entrada corrente.");
       ensure(row.status === "waiting" || row.status === "called", "ponteiro para entrada encerrada ou desconhecida.");
@@ -143,12 +145,12 @@ export class QueueStateService {
       if (row.status === "waiting") {
         ensure(row.sessionId === null, "entrada waiting já possui atendimento.");
         ensure(row.position !== null, "posição ausente.");
-        return { kind: "ok", participationId: owner.id, observedAt,
+        return { kind: "ok", participationId: owner.id, observedAt, recentResults: await readRecentQueueResults(tx, owner, userId),
           currentQueueEntry: { ...entry, status: "waiting", position: count(row.position, true), serviceSession: null } };
       }
       ensure(row.position === null && row.sessionId !== null && row.sessionStatus === "pending"
         && row.calledAtMs !== null && row.stationId !== null && row.stationLabel !== null, "chamada sem atendimento pending válido.");
-      return { kind: "ok", participationId: owner.id, observedAt,
+      return { kind: "ok", participationId: owner.id, observedAt, recentResults: await readRecentQueueResults(tx, owner, userId),
         currentQueueEntry: { ...entry, status: "called", position: null,
           serviceSession: { id: row.sessionId, status: "pending", calledAt: instant(row.calledAtMs, "calledAt"),
             station: { id: row.stationId, label: row.stationLabel } } } };

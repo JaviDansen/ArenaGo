@@ -11,6 +11,7 @@ import { ParticipationsService } from "../../src/participations/participations.s
 
 const eventId = "00000000-0000-4000-8000-000000000001";
 const decisionAt = new Date("2026-10-28T15:00:00Z");
+const releasedIds = [2, 3, 4].map(n => `00000000-0000-4000-8000-00000000000${n}`);
 
 function fixture(options: {
   enabled?: boolean;
@@ -23,6 +24,7 @@ function fixture(options: {
   hasStaff?: boolean;
   hasStation?: boolean;
   failRelease?: boolean;
+  failAgeCapture?: boolean;
   decisiveClock?: number;
 } = {}) {
   const queries: Array<{ text: string; params: unknown[] }> = [];
@@ -34,6 +36,9 @@ function fixture(options: {
       if (query.startsWith("select") && query.includes('from "events"')) {
         return { rows: options.exists === false ? [] : [[options.enabled ?? true]], rowCount: 1 };
       }
+      if (query.startsWith("select") && query.includes('from "participations"')) {
+        return { rows: releasedIds.map(id => [id]), rowCount: releasedIds.length };
+      }
       if (query.includes('UPDATE events e SET external_queue_enabled')) {
         const at = options.decisiveClock ?? options.clock ?? decisionAt.getTime();
         const cutoff = (options.officialEndsAt ?? new Date('2026-10-28T16:00:00Z')).getTime();
@@ -44,7 +49,10 @@ function fixture(options: {
       }
       if (query.startsWith('update "participations"')) {
         if (options.failRelease) throw new Error("falha de persistência da liberação");
-        return { rows: [], rowCount: 3 };
+        return { rows: releasedIds.map(id => [id]), rowCount: releasedIds.length };
+      }
+      if (options.failAgeCapture && query.includes("UPDATE participation_profile_snapshots")) {
+        throw new Error("falha de captura da faixa etária");
       }
       return { rows: [], rowCount: 0 };
     },
@@ -90,13 +98,24 @@ test("E05 libera waiting na mesma transação e usa o relógio após todos os lo
   assert.match(queries[1].text, /from "events".*for update/);
   assert.match(queries[2].text, /from "participations".*order by.*for update/);
   assert.deepEqual(queries[2].params, [eventId, "waiting"]);
-  assert.match(queries[3].text, /clock_timestamp\(\)/);
+  assert.match(queries[3].text, /ORDER BY u.id FOR SHARE OF u/);
+  assert.deepEqual(queries[3].params, [releasedIds]);
+  assert.match(queries[4].text, /clock_timestamp\(\)/);
   const writes = queries.filter((q) => q.text.startsWith("update") || q.text.includes('UPDATE events e SET external_queue_enabled'));
   assert.equal(writes.length, 2);
   assert.match(writes[0].text, /clock_timestamp\(\)[\s\S]*UPDATE events e SET[\s\S]*d.at < e.official_ends_at/);
   assert.deepEqual(writes[0].params, [false, eventId]);
-  assert.match(writes[1].text, /^update "participations" set "status" = \$1, "arena_entered_at" = \$2 where/);
-  assert.deepEqual(writes[1].params, ["active", decisionAt.toISOString(), eventId, "waiting"]);
+  // Copia o instante PostgreSQL integral; não aceita Date/ISO como parâmetro da liberação.
+  assert.match(writes[1].text, /^update "participations" set "status" = \$1, "arena_entered_at" = \(SELECT updated_at FROM events WHERE id = \$2\) where/);
+  assert.deepEqual(writes[1].params, ["active", eventId, eventId, "waiting"]);
+  assert.doesNotMatch(writes[0].text + writes[1].text, /date_trunc|date_bin|round\(/i);
+  assert.match(writes[0].text, /updated_at\s*=\s*d\.at/);
+  const ageCapture = queries.find(q => q.text.includes("UPDATE participation_profile_snapshots"));
+  assert.ok(ageCapture && queries.indexOf(ageCapture) > queries.indexOf(writes[1]));
+  assert.deepEqual(ageCapture.params[0], releasedIds);
+  assert.match(ageCapture.text, /p\.arena_entered_at AT TIME ZONE e\.timezone/);
+  assert.match(ageCapture.text, /s\.age_band_at_event IS NULL/);
+  assert.match(ageCapture.text, /SET age_band_at_event = CASE/);
   assert.equal(queries.at(-1)?.text, "commit");
 });
 
@@ -171,4 +190,14 @@ test("E05 relógio inválido e falha na liberação abortam a transação", asyn
   const failed = fixture({ failRelease: true });
   await assert.rejects(failed.service.setExternalQueueEnabled(eventId, false));
   assert.equal(failed.queries.at(-1)?.text, "rollback");
+  const failedCapture = fixture({ failAgeCapture: true });
+  await assert.rejects(failedCapture.service.setExternalQueueEnabled(eventId, false), (error: unknown) => {
+    let cause: unknown = error instanceof Error ? error.cause : undefined;
+    while (cause instanceof Error) {
+      if (cause.message === "falha de captura da faixa etária") return true;
+      cause = cause.cause;
+    }
+    return false;
+  });
+  assert.equal(failedCapture.queries.at(-1)?.text, "rollback");
 });

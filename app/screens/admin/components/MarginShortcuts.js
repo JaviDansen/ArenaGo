@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { shiftLocal } from '../adminTime';
 import AdminButton from './AdminButton';
-import { adminColors } from './adminTheme';
+import { adminColors } from './AdminAccentTheme';
 
 const SHORTCUTS = [0, 30, 60];
 

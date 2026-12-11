@@ -107,3 +107,15 @@ test('replay legado válido é preservado sem nova admissão',async()=>{
   assert.deepEqual(await f.service.confirm({...intent(),participationId:id(4)}),payload);
   assert.deepEqual(f.state.people.map(p=>p.status),['waiting','waiting']);
 });
+test("STAFF-05 BUG-01: decisão da alternância preserva d.at exato em microssegundos (sem truncar nem arredondar)", async () => {
+  const f = entryFixture();
+  await f.service.setEnabled({ ...intent(), enabled: false });
+  const decisive = f.queries.filter(q => q.text.includes("UPDATE events e SET external_queue_enabled"));
+  assert.equal(decisive.length, 1);
+  assert.match(decisive[0].text, /updated_at=d\.at\b/);
+  assert.match(decisive[0].text, /EXTRACT\(EPOCH FROM d\.at\)\*1000/);
+  assert.doesNotMatch(decisive[0].text, /date_trunc\('milliseconds'/);
+  const released = f.queries.find(q => q.text.startsWith('update "participations"'));
+  assert.ok(released);
+  assert.match(released.text, /arena_entered_at.*SELECT updated_at FROM events/i);
+});

@@ -6,6 +6,7 @@ import { EventsService } from "../../../src/events/events.service";
 import type { EventAvailabilityResult } from "../../../src/events/event-availability";
 import { ParticipationsService } from "../../../src/participations/participations.service";
 import { StaffEntryService } from "../../../src/participations/staff-entry.service";
+import type { StaffCallPublisher } from "../../../src/staff-notifications/staff-call-publisher";
 
 export const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const actor = { userId: id(1), sessionId: id(2), eventId: id(3) };
@@ -15,10 +16,11 @@ export function deferred() { let resolve!: () => void; const promise = new Promi
 type Receipt = { id: string; hash: string; status: string; httpStatus: number | null; reference: string | null; payload: unknown };
 type ExternalCall = {id:string;participationId:string;status:string;calledAt:string;resolvedAt:string|null};
 type State = { calls: ExternalCall[]; lastOrder: number; enabled: boolean; people: Array<{ id: string; name: string; status: string; order?: string; arenaEnteredAt?: string | null; finishReason?: string | null }>; receipts: Map<string, Receipt> };
-export function entryFixture() {
+export function entryFixture(publisher?: StaffCallPublisher) {
   const flags = { exists: true, staff: true, active: true, verified: true, revoked: false, expired: false,
     admin: false, secondFactor: true, manage: true, fail: false, cutoffAtDecision: false,
-    hold: null as null | { entered: () => void; until: Promise<void> } };
+    hold: null as null | { entered: () => void; until: Promise<void> },
+    onCommit: null as null | (() => Promise<void>), failCommit: false };
   const state: State = { calls: [], lastOrder: 2, enabled: true, people: [{ id: id(4), name: "Ana", status: "waiting", order: '1' },
     { id: id(5), name: "Bia", status: "waiting", order: '2' }], receipts: new Map() };
   const orderedWaiting = () => state.people.filter(p => p.status === 'waiting').sort((a,b) =>
@@ -40,6 +42,10 @@ export function entryFixture() {
         const text = config.text; queries.push({ text, params });
         if (text.startsWith("begin")) return { rows: [] };
         if (text === "commit" || text === "rollback") {
+          if (text === "commit") {
+            await flags.onCommit?.();
+            if (flags.failCommit) throw new Error("SYNTHETIC_COMMIT_FAILURE");
+          }
           if (text === "rollback" && snapshot) Object.assign(state, snapshot);
           unlock?.(); unlock = undefined; return { rows: [] };
         }
@@ -47,7 +53,8 @@ export function entryFixture() {
           await lock();
           return { rows: !flags.exists ? [] : text.includes('from "events"') ? [[state.enabled]] : [{ id: actor.eventId }] };
         }
-        if (text.includes('from "participations"') && /for update/i.test(text)) return { rows: state.people.filter(p => p.status === "waiting").map(p => [p.id]) };
+        if (text.includes('from "participations"') && /for update/i.test(text)) return { rows: state.people.filter(p => p.status === "waiting").map(p => [id(104+state.people.indexOf(p))]) };
+        if (text.includes("ORDER BY u.id FOR SHARE OF u")) return { rows: [] };
         if (text.includes('SELECT id, external_queue_order::text')) return { rows: state.people.filter(p => p.status === "waiting").slice(0, 1).map(p => ({ id: p.id, order: "1" })) };
         if (text.includes("SELECT id FROM users") || text.includes("SELECT id FROM user_roles") || text.includes("SELECT id FROM sessions")) return { rows: [{ id: id(9) }] };
         if (text.includes('AS "secondFactor"')) return { rows: [{ revoked: flags.revoked, expired: flags.expired,
@@ -58,7 +65,7 @@ export function entryFixture() {
           ? [{ enabled: state.enabled, observedAt: at }] : [] };
         if (text.includes('AS residual')) return {rows:[{residual: state.enabled && !flags.cutoffAtDecision}]};
         if (text.includes('SELECT c.id,c.participation_id')) return {rows: state.calls.filter(c=>c.status==='pending').map(c=>({...c,displayName:state.people.find(p=>p.id===c.participationId)?.name}))};
-        if (text.includes('SELECT id,status,external_queue_order')) return {rows:state.people.filter(p=>p.status==='waiting').map((p,i)=>({...p,order:p.order??String(i+1)}))};
+        if (text.includes('SELECT id,status,external_queue_order')) return {rows:state.people.filter(p=>p.status==='waiting').map((p,i)=>({...p,order:p.order??String(i+1),recipientUserId:id(104+state.people.indexOf(p))}))};
         if (text.includes('FROM external_entry_calls') && text.includes('FOR UPDATE')) return {rows:state.calls.filter(c=>c.status==='pending'||params.includes(c.id))};
         if (text.includes('INSERT INTO external_entry_calls')) {
           if (!state.enabled||!flags.manage||flags.cutoffAtDecision) return {rows:[]};
@@ -108,8 +115,9 @@ export function entryFixture() {
         if (text.startsWith('update "participations"')) {
           const waiting = state.people.filter(p => p.status === "waiting"); waiting.forEach(p => { p.status = "active"; });
           state.calls.filter(c=>c.status==='pending').forEach(c=>{c.status='canceled';c.resolvedAt=at;});
-          return { rows: [], rowCount: waiting.length };
+          return { rows: waiting.map(p => [p.id]), rowCount: waiting.length };
         }
+        if (text.includes('UPDATE participation_profile_snapshots')) return { rows: [], rowCount: 0 };
         if (text.includes('AS "decisionAtMs"')) return { rows: [{ decisionAtMs: Date.parse(at) }] };
         if (text.includes("SELECT clock_timestamp() AS at")) return { rows: [{ at }] };
         if (text.includes("INSERT INTO audit_logs")) { if (flags.fail) throw new Error("PRIVATE_ENTRY_DATABASE"); return { rows: [{ id: id(70) }], rowCount: 1 }; }
@@ -128,5 +136,5 @@ export function entryFixture() {
   events.evaluateEventAvailabilityById = async (_id, observed) => ({ eventExists: true,
     eventAcceptingNewEntries: flags.manage && !(flags.cutoffAtDecision && observed.getTime() >= Date.parse(at) + 1000) } as EventAvailabilityResult);
   const participations = new ParticipationsService(database, events);
-  return { calls: new StaffEntryCallService(database,events), database, events, participations, service: new StaffEntryService(database, events, participations), flags, state, queries };
+  return { calls: new StaffEntryCallService(database,events,publisher), database, events, participations, service: new StaffEntryService(database, events, participations), flags, state, queries };
 }

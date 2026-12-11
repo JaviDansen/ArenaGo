@@ -1,34 +1,26 @@
+import { assertAdminRoleManagementTestDatabaseUrls, startAdminRoleManagementAfterPreflight } from './admin-role-management-db-guard';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { resolve } from 'node:path';
+import { ageBandAtParticipation } from '../../src/participations/age-band';
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import * as schema from "../../src/database/schema";
 import type { DatabaseTransactionExecutor } from "../../src/database/database-executor";
 import { EventsService } from "../../src/events/events.service";
 import { ParticipationsService } from "../../src/participations/participations.service";
 
-const databaseUrlValue = process.env.DATABASE_URL;
-const testDatabaseUrlValue = process.env.EVENTS_TEST_DATABASE_URL;
-if (!databaseUrlValue || !testDatabaseUrlValue) {
-  throw new Error("DATABASE_URL e EVENTS_TEST_DATABASE_URL precisam apontar ao banco descartável arenago_events_test.");
-}
-const databaseUrl = new URL(databaseUrlValue);
-const testDatabaseUrl = new URL(testDatabaseUrlValue);
-const isLocal = (hostname: string) => ["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname);
-const isAuthorized = (url: URL) => isLocal(url.hostname)
-  && url.port === "55432"
-  && url.pathname.replace(/^\//, "") === "arenago_events_test";
-if (!isAuthorized(databaseUrl) || !isAuthorized(testDatabaseUrl)
-  || databaseUrl.hostname !== testDatabaseUrl.hostname
-  || databaseUrl.port !== testDatabaseUrl.port
-  || databaseUrl.pathname !== testDatabaseUrl.pathname) {
-  throw new Error("Ambas as URLs precisam apontar ao mesmo localhost:55432/arenago_events_test.");
-}
-
+const testDatabaseUrlValue = assertAdminRoleManagementTestDatabaseUrls(process.env);
 const appName = `arena-join-create-${randomUUID()}`;
 const servicePool = new Pool({ connectionString: testDatabaseUrlValue, application_name: appName, max: 6 });
 const fixturePool = new Pool({ connectionString: testDatabaseUrlValue, max: 4 });
+let preflightPassed = false;
+before(async () => {
+  const migrations = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../drizzle') }).map(m => String(m.folderMillis));
+  await startAdminRoleManagementAfterPreflight({ connect: () => servicePool.connect(), end: async () => undefined }, migrations, async () => { preflightPassed = true; });
+});
 const database = drizzle(servicePool, { schema });
 const service = new ParticipationsService(database, new EventsService(database));
 const fixtureTime = new Date();
@@ -44,10 +36,22 @@ interface Fixtures {
   games: string[];
   participations: string[];
 }
+const pendingJoins: Array<ReturnType<ParticipationsService['createParticipation']>> = [];
+function trackedJoin(input: Parameters<ParticipationsService['createParticipation']>[0]) {
+  const promise = service.createParticipation(input);
+  pendingJoins.push(promise);
+  void promise.catch(() => undefined); // Observe immediately; after() still reports rejected results.
+  return promise;
+}
 const fixtures: Fixtures = { users: [], events: [], roles: [], experiences: [], stations: [], versions: [], games: [], participations: [] };
 after(async () => {
-  await cleanup();
-  await Promise.all([servicePool.end(), fixturePool.end()]);
+  const errors: unknown[] = [];
+  const joins = await Promise.allSettled(pendingJoins);
+  for (const result of joins) if (result.status === 'rejected') errors.push(result.reason);
+  try { if (preflightPassed) await cleanup(); } catch (error) { errors.push(error); }
+  const ended = await Promise.allSettled([servicePool.end(), fixturePool.end()]);
+  for (const result of ended) if (result.status === 'rejected') errors.push(result.reason);
+  if (errors.length) throw new AggregateError(errors, 'Falha na limpeza ou encerramento dos pools de ingresso.');
 });
 
 async function createUser(active = true, verified = false): Promise<string> {
@@ -139,6 +143,26 @@ async function cleanup(): Promise<void> {
   fixtures.versions.length = 0;
   fixtures.games.length = 0;
   fixtures.participations.length = 0;
+}
+
+async function rollbackLocker(client: PoolClient, primary: unknown): Promise<never> {
+  try { await client.query('ROLLBACK'); }
+  catch (rollbackError) {
+    throw new AggregateError([primary, rollbackError], 'Falha primaria e rollback do locker.', { cause: rollbackError });
+  }
+  throw primary;
+}
+
+async function acquireLocker(table: 'events' | 'users', id: string): Promise<PoolClient> {
+  const client = await fixturePool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
+    return client;
+  } catch (error) {
+    try { return await rollbackLocker(client, error); }
+    finally { client.release(true); }
+  }
 }
 
 async function waitUntilBlocked(): Promise<void> {
@@ -253,16 +277,16 @@ test("ingresso direto à arena e concorrência da mesma chave produzem efeito ú
   const userId = await createUser();
   await completeProfile(userId);
   const key = randomUUID();
-  const locker = await fixturePool.connect();
-  await locker.query("BEGIN");
-  await locker.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
-  const firstRun = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
-  const secondRun = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
+  const locker = await acquireLocker('events', eventId);
+  const firstRun = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
+  const secondRun = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
   try {
     await waitUntilBlocked();
-  } finally {
     await locker.query("COMMIT");
-    locker.release();
+  } catch (error) {
+    await rollbackLocker(locker, error);
+  } finally {
+    locker.release(true);
   }
   const [firstResult, secondResult] = await Promise.all([firstRun, secondRun]);
   assert.equal(firstResult.kind, "created");
@@ -270,10 +294,16 @@ test("ingresso direto à arena e concorrência da mesma chave produzem efeito ú
   fixtures.participations.push(firstResult.participationId);
   assert.equal(secondResult.kind, "replay");
   if (secondResult.kind === "replay") assert.equal(secondResult.participationId, firstResult.participationId);
-  const row = await fixturePool.query("SELECT status,external_queue_order,arena_entered_at,joined_at FROM participations WHERE id=$1", [firstResult.participationId]);
+  const row = await fixturePool.query(
+    `SELECT p.status,p.external_queue_order,p.arena_entered_at,p.joined_at,s.age_band_at_event
+     FROM participations p JOIN participation_profile_snapshots s ON s.participation_id=p.id WHERE p.id=$1`,
+    [firstResult.participationId],
+  );
   assert.equal(row.rows[0].status, "active");
   assert.equal(row.rows[0].external_queue_order, null);
   assert.equal(row.rows[0].arena_entered_at.getTime(), row.rows[0].joined_at.getTime());
+  assert.equal(row.rows[0].age_band_at_event,
+    ageBandAtParticipation('1990-02-03', row.rows[0].arena_entered_at.toISOString(), 'America/Sao_Paulo'));
 });
 
 test("FIFO cresce em concorrência, conflito por pedido diferente e reingresso criam histórico novo", async () => {
@@ -299,6 +329,11 @@ test("FIFO cresce em concorrência, conflito por pedido diferente e reingresso c
   const conflictingReuse = await service.createParticipation({ userId: userA, eventId: anotherEvent, idempotencyKey: keyA, expiresAt });
   assert.deepEqual(conflictingReuse, { kind: "request_conflict", operationId: (await fixturePool.query("SELECT id FROM idempotency_operations WHERE actor_user_id=$1 AND idempotency_key=$2", [userA, keyA])).rows[0].id });
 
+  const firstRelease = await service.setExternalQueueEnabled(eventId, false);
+  assert.equal(firstRelease.kind, 'changed');
+  if (firstRelease.kind !== 'changed') assert.fail('A fila deve liberar as duas participações.');
+  assert.equal(firstRelease.releasedCount, 2);
+  assert.equal((await service.setExternalQueueEnabled(eventId, true)).kind, 'changed');
   await fixturePool.query("UPDATE participations SET status='finished',finished_at=clock_timestamp(),finish_reason='participant_finished' WHERE id=$1", [joinA.participationId]);
   const rejoin = await service.createParticipation({ userId: userA, eventId, idempotencyKey: randomUUID(), expiresAt });
   assert.equal(rejoin.kind, "created");
@@ -306,6 +341,22 @@ test("FIFO cresce em concorrência, conflito por pedido diferente e reingresso c
   fixtures.participations.push(rejoin.participationId);
   const history = await fixturePool.query("SELECT count(*)::int AS count FROM participation_profile_snapshots WHERE participation_id=ANY($1::uuid[])", [[joinA.participationId, rejoin.participationId]]);
   assert.equal(history.rows[0].count, 2);
+  const waiting = await fixturePool.query('SELECT age_band_at_event FROM participation_profile_snapshots WHERE participation_id=$1', [rejoin.participationId]);
+  assert.equal(waiting.rows[0].age_band_at_event, null);
+  await fixturePool.query("UPDATE profiles SET birth_date='2010-01-01' WHERE user_id=$1", [userA]);
+  const secondRelease = await service.setExternalQueueEnabled(eventId, false);
+  assert.equal(secondRelease.kind, 'changed');
+  if (secondRelease.kind !== 'changed') assert.fail('A fila deve liberar o reingresso.');
+  assert.equal(secondRelease.releasedCount, 1);
+  const bands = await fixturePool.query(
+    `SELECT p.id,p.arena_entered_at,s.age_band_at_event FROM participations p
+     JOIN participation_profile_snapshots s ON s.participation_id=p.id WHERE p.id=ANY($1::uuid[])`,
+    [[joinA.participationId,rejoin.participationId]],
+  );
+  assert.equal(bands.rows.find(r=>r.id===joinA.participationId).age_band_at_event,'35_plus');
+  const readmitted = bands.rows.find(r=>r.id===rejoin.participationId);
+  assert.equal(readmitted.age_band_at_event,
+    ageBandAtParticipation('2010-01-01',readmitted.arena_entered_at.toISOString(),'America/Sao_Paulo'));
   const lastOrder = await fixturePool.query("SELECT external_last_order::text FROM events WHERE id=$1", [eventId]);
   assert.equal(lastOrder.rows[0].external_last_order, "3");
 });
@@ -383,19 +434,16 @@ test("fechamento confirmado enquanto o ingresso aguarda o lock é respeitado", a
   const userId = await createUser();
   await completeProfile(userId);
   const key = randomUUID();
-  const locker = await fixturePool.connect();
-  await locker.query("BEGIN");
-  await locker.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
-  const attempt = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
+  const locker = await acquireLocker('events', eventId);
+  const attempt = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
   try {
     await waitUntilBlocked();
     await locker.query("UPDATE events SET status='closed' WHERE id=$1", [eventId]);
     await locker.query("COMMIT");
   } catch (error) {
-    await locker.query("ROLLBACK").catch(() => undefined);
-    throw error;
+    await rollbackLocker(locker, error);
   } finally {
-    locker.release();
+    locker.release(true);
   }
   assert.equal((await attempt).kind, "blocked");
   const persisted = await fixturePool.query(
@@ -414,19 +462,16 @@ test("corte oficial atingido durante espera pelo lock impede e reverte o ingress
   const cutoff = new Date(Date.now() + 1_000);
   await fixturePool.query("UPDATE events SET official_ends_at=$2,operational_deadline_at=$3 WHERE id=$1", [eventId, cutoff, new Date(cutoff.getTime() + 30 * 60_000)]);
   const key = randomUUID();
-  const locker = await fixturePool.connect();
-  await locker.query("BEGIN");
-  await locker.query("SELECT id FROM events WHERE id=$1 FOR UPDATE", [eventId]);
-  const attempt = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
+  const locker = await acquireLocker('events', eventId);
+  const attempt = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
   try {
     await waitUntilBlocked();
     while (Date.now() < cutoff.getTime()) await new Promise((resolve) => setTimeout(resolve, 10));
     await locker.query("COMMIT");
   } catch (error) {
-    await locker.query("ROLLBACK").catch(() => undefined);
-    throw error;
+    await rollbackLocker(locker, error);
   } finally {
-    locker.release();
+    locker.release(true);
   }
   assert.equal((await attempt).kind, "blocked");
   const persisted = await fixturePool.query(
@@ -444,19 +489,16 @@ test("snapshot lê o perfil confirmado antes de liberar o lock do usuário", asy
   const userId = await createUser();
   await completeProfile(userId);
   const key = randomUUID();
-  const locker = await fixturePool.connect();
-  await locker.query("BEGIN");
-  await locker.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
-  const attempt = service.createParticipation({ userId, eventId, idempotencyKey: key, expiresAt });
+  const locker = await acquireLocker('users', userId);
+  const attempt = trackedJoin({ userId, eventId, idempotencyKey: key, expiresAt });
   try {
     await waitUntilBlocked();
     await locker.query("UPDATE profiles SET gender='Feminino',education='Médio' WHERE user_id=$1", [userId]);
     await locker.query("COMMIT");
   } catch (error) {
-    await locker.query("ROLLBACK").catch(() => undefined);
-    throw error;
+    await rollbackLocker(locker, error);
   } finally {
-    locker.release();
+    locker.release(true);
   }
   const result = await attempt;
   assert.equal(result.kind, "created");

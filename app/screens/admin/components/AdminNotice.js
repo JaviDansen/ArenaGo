@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { adminColors, adminSpacing } from './adminTheme';
+import { adminColors, adminSpacing } from './AdminAccentTheme';
 
 const tones = {
   info: { background: adminColors.infoSurface, border: adminColors.info, text: adminColors.info },

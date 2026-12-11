@@ -17,6 +17,8 @@ export const events = pgTable(
   {
     id: uuid("id").primaryKey(),
     name: varchar("name", { length: 180 }).notNull(),
+    iconKey: varchar("icon_key", { length: 32 }),
+    location: varchar("location", { length: 240 }),
     accessCodeNormalized: varchar("access_code_normalized", { length: 64 }).notNull(),
     timezone: varchar("timezone", { length: 80 }).notNull(),
     startsAt: instant("starts_at").notNull(),
@@ -32,6 +34,7 @@ export const events = pgTable(
     updatedAt: instant("updated_at").notNull(),
   },
   (table) => [
+    check("ck_events_icon", sql`${table.iconKey} IS NULL OR ${table.iconKey} IN ('music','gamepad','fighting','computer','vr','racing','competition','target','sports','strategy','arcade','other')`),
     uniqueIndex("uq_events_access_code").on(table.accessCodeNormalized),
     check("ck_events_status", sql`${table.status} IN ('scheduled','open','closing','closed')`),
     check("ck_events_time", sql`${table.startsAt} < ${table.officialEndsAt} AND ${table.officialEndsAt} <= ${table.operationalDeadlineAt} AND ${table.operationalDeadlineAt} <= ${table.officialEndsAt} + interval '1 hour'`),

@@ -74,6 +74,7 @@ export function Card({
   accessibilityLabel,
   accessibilityHint,
   accessibilityState,
+  palette,
 }) {
   const isClickable = typeof onPress === 'function';
   const isDisabled = Boolean(disabled);
@@ -85,6 +86,7 @@ export function Card({
   const cardStyles = [
     styles.base,
     styles[`variant_${variant}`] || styles.variant_default,
+    palette && variant === 'highlight' && { borderColor: palette.primary },
     isClickable && styles.clickableMinTarget,
     { padding },
     resolvedCustomStyle,
@@ -106,6 +108,7 @@ export function Card({
         style={({ pressed }) => [
           cardStyles,
           pressed && !isDisabled && styles.pressed,
+          pressed && !isDisabled && palette && { borderColor: palette.accent },
         ]}
         accessibilityRole={accessibilityRole || 'button'}
         accessibilityLabel={accessibilityLabel}

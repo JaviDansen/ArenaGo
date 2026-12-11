@@ -38,6 +38,9 @@ export const idempotencyOperations = pgTable(
   (table) => [
     unique("uq_idempotency_actor_operation_key").on(table.actorUserId, table.operation, table.idempotencyKey),
     index("ix_idempotency_expires").on(table.expiresAt),
+    // Exact absence receipt lookup; does not scan the staff actor's operation history.
+    index("ix_idempotency_absence_receipt").on(table.actorUserId, table.resultReference)
+      .where(sql`${table.operation} = 'absent_service_session' AND ${table.status} = 'completed' AND ${table.httpStatus} = 200`),
     check("ck_idempotency_status", sql`${table.status} IN ('in_progress','completed')`),
     check("ck_idempotency_http_status", sql`(${table.status} = 'in_progress' AND ${table.httpStatus} IS NULL) OR (${table.status} = 'completed' AND ${table.httpStatus} IS NOT NULL)`),
     // Etapa A: ainda não existe caminho autorizado para prova ou compactação.

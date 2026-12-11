@@ -11,7 +11,7 @@ import AdminMissing from './components/AdminMissing';
 import AdminNotice from './components/AdminNotice';
 import AdminScreen from './components/AdminScreen';
 import AdminSuggestions from './components/AdminSuggestions';
-import { adminColors } from './components/adminTheme';
+import { adminColors } from './components/AdminAccentTheme';
 import { useAdminDemo } from './AdminDemoContext';
 import {
   addStation,

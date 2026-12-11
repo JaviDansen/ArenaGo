@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { loadModule, createParticipantUiStubs } = require('./helpers/questionnaireHarness.cjs');
+const { loadModule, nodes, createParticipantUiStubs, createParticipantThemeStub } = require('./helpers/questionnaireHarness.cjs');
 
 function renderHomeFlow(participation, extra = {}) {
   let contextWrites = 0;
@@ -20,12 +20,18 @@ function renderHomeFlow(participation, extra = {}) {
     };
     if (name === '@react-navigation/native') return { useIsFocused: () => false };
     if (name === '../../context/AuthContext') return { useAuth: () => null };
+    if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
+    if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
     if (name === '../../services/participationHistoryService') return { fetchReturnEvaluationHistoryItem() { assert.fail('unexpected read'); } };
     if (name === 'react-native') return {
       Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: (styles) => styles },
     };
     if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
     if (name === '../../components/ui') return createParticipantUiStubs();
+    if (name === '../../theme') return createParticipantThemeStub();
     if (name === '../../components/ScreenContainer') return { __esModule: true, default: 'ScreenContainer' };
     if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
     if (name === '../arena/RealArenaScreen') {
@@ -38,6 +44,7 @@ function renderHomeFlow(participation, extra = {}) {
       return { __esModule: true, default: 'ArenaQueueScreen' };
     }
     if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
+    if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
     return require(name);
   });
   const rendered = screen.exports.default({ navigation });
@@ -64,6 +71,13 @@ test('HomeFlow shows a real participation without routing to simulated Arena scr
   assert.equal(result.rendered.props.participation, participation);
   assert.equal(result.rendered.props.onRefresh, refreshParticipation);
   assert.equal(result.contextWrites, 0);
+});
+
+test('REFINAMENTO-01.R1: HomeFlow initializes the external queue card with the theme border', () => {
+  const participation = { source: 'server', status: 'waiting', eventId: 'event-a', externalQueue: { position: 2 } };
+  const { rendered } = renderHomeFlow(participation, { status: 'ready', refreshParticipation() {} });
+  const queue = nodes(rendered);
+  assert.ok(queue.some(node => node.props?.style?.borderColor === createParticipantThemeStub().colors.border.subtle));
 });
 
 test('HomeFlow renders the real Arena for an active server participation', () => {

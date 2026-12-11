@@ -21,6 +21,8 @@ const view = { id: grantId, userId: targetId, role: "admin" as const, eventId: n
   grantedAt: "2026-11-06T12:00:00.000Z", revokedAt: null as string | null };
 let result = { grant: { ...view } }, failure: Error | undefined;
 const grants: AdminRoleMutationInput[] = [], revocations: AdminRoleRevokeInput[] = [];
+const reads: { userId: string; sessionId: string; value?: string }[] = [];
+const publicAccount = { name: "Conta sintética", email: "target@example.test", active: true, emailVerified: true, totpActive: false };
 @Module({ controllers: [AdminRoleManagementController], providers: [SessionAuthGuard, AdminIdempotencyPolicy,
   { provide: AuthService, useValue: { authenticateBearerToken: async (token: string) => {
     if (token !== "unit-admin") throw new ProblemException({ typeSlug: "invalid-access-token", title: "Token inválido",
@@ -28,6 +30,16 @@ const grants: AdminRoleMutationInput[] = [], revocations: AdminRoleRevokeInput[]
     return { userId, sessionId, roles: ["admin"] };
   } } },
   { provide: AdminRoleManagementService, useValue: {
+    listAdmins: async (actor: { userId: string; sessionId: string }, cursor?: string) => {
+      reads.push({ ...actor, value: cursor });
+      if (failure) throw failure;
+      return { items: [{ ...publicAccount, grantId, isSelf: false }], total: 1, nextCursor: null };
+    },
+    lookupAccount: async (actor: { userId: string; sessionId: string }, email: string) => {
+      reads.push({ ...actor, value: email });
+      if (failure) throw failure;
+      return { account: email === publicAccount.email ? { ...publicAccount, isAdmin: false } : null };
+    },
     grant: async (input: AdminRoleMutationInput) => { grants.push(input); if (failure) throw failure; return result; },
     revoke: async (input: AdminRoleRevokeInput) => { revocations.push(input); if (failure) throw failure; return result; },
   } },
@@ -44,12 +56,46 @@ after(async () => {
   try { await app?.close(); }
   finally { if (previousTtl === undefined) delete process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS; else process.env.ADMIN_IDEMPOTENCY_TTL_SECONDS = previousTtl; }
 });
-function reset() { grants.length = 0; revocations.length = 0; failure = undefined; result = { grant: { ...view } }; }
+function reset() { grants.length = 0; revocations.length = 0; reads.length = 0; failure = undefined; result = { grant: { ...view } }; }
 function post(route = routes[0]) { return supertest(app.getHttpServer()).post(route).set("Authorization", "Bearer unit-admin").set("Idempotency-Key", "opaque"); }
 function problem(response: supertest.Response, status: number, code: string) {
   assert.equal(response.status, status); assert.equal(response.body.status, status); assert.equal(response.body.code, code);
   assert.match(response.headers["content-type"], /application\/problem\+json/);
 }
+
+test("ADMIN-12 HTTP lista e busca pelo contrato mínimo, com sessão confiável e sem cache", async () => {
+  reset();
+  const path = "/api/v1/admin/roles/admins";
+  const request = supertest(app.getHttpServer());
+  const list = await request.get(path).set("Authorization", "Bearer unit-admin").query({ cursor: grantId.toUpperCase() });
+  assert.equal(list.status, 200); assert.equal(list.headers["cache-control"], "no-store");
+  assert.deepEqual(list.body, { items: [{ ...publicAccount, grantId, isSelf: false }], total: 1, nextCursor: null });
+  const found = await post(path + "/lookup").send({ email: "  TARGET@Example.Test " });
+  assert.equal(found.status, 200); assert.equal(found.headers["cache-control"], "no-store");
+  assert.deepEqual(found.body, { account: { ...publicAccount, isAdmin: false } });
+  assert.deepEqual(reads, [{ userId, sessionId, value: grantId }, { userId, sessionId, value: publicAccount.email }]);
+  const missing = await post(path + "/lookup").send({ email: "missing@example.test" });
+  assert.equal(missing.status, 200); assert.deepEqual(missing.body, { account: null });
+  assert.equal(grants.length + revocations.length, 0);
+});
+
+test("ADMIN-12 HTTP barra consultas anônimas, busca parcial e campos extras", async () => {
+  reset();
+  const path = "/api/v1/admin/roles/admins";
+  const request = supertest(app.getHttpServer());
+  const list = () => request.get(path).set("Authorization", "Bearer unit-admin");
+  problem(await request.get(path), 401, "MISSING_ACCESS_TOKEN");
+  problem(await request.post(path + "/lookup").send({ email: publicAccount.email }), 401, "MISSING_ACCESS_TOKEN");
+  problem(await list().query({ email: publicAccount.email }), 400, "VALIDATION_ERROR");
+  problem(await list().query({ cursor: "any" }), 400, "VALIDATION_ERROR");
+  problem(await post(path + "/lookup").send({ email: "target" }), 400, "VALIDATION_ERROR");
+  problem(await post(path + "/lookup").send({ email: publicAccount.email, userId }), 400, "VALIDATION_ERROR");
+  assert.equal(reads.length, 0);
+  failure = new AdminRoleManagementError("admin_required");
+  problem(await list(), 403, "ADMIN_REQUIRED");
+  failure = new AdminRoleManagementError("admin_2fa_required");
+  problem(await post(path + "/lookup").send({ email: publicAccount.email }), 401, "ADMIN_2FA_REQUIRED");
+});
 
 test("T6.1-D HTTP concede Admin com identidade da sessão, e-mail normalizado e TTL compartilhado", async () => {
   reset(); const now = Date.now();

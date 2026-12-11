@@ -1,7 +1,7 @@
+import participantColors from '../../theme/participantColors';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -14,7 +14,8 @@ import { AuthBackground } from '../../components/ui/AuthBackground';
 import { Button, MIN_TOUCH_TARGET } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { InputField } from '../../components/ui/InputField';
-import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { AuthBrandHeader } from './AuthBrandHeader';
+import AdminTotpEnrollment from './AdminTotpEnrollment';
 import { AuthContext } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
 import { validateLoginForm } from '../../utils/validation';
@@ -32,15 +33,18 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
   const [errors, setErrors] = useState({});
   const [authError, setAuthError] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const submissionSequence = useRef(0);
   const snapshot = typeof auth?.getSnapshot === 'function' ? auth.getSnapshot() : auth;
   const challenge = snapshot?.adminChallenge;
+  const enrolling = challenge?.twoFactorFlow === 'enrollment';
   const twoFactorNotice = challenge
     ? `${challenge.message} ${challenge.isTotpConfigured
       ? 'Informe o código do segundo fator (TOTP) para concluir o acesso administrativo.'
-      : 'Solicite a configuração do TOTP pelo procedimento administrativo existente. A ativação exige autorização específica e não está disponível nesta tela.'}`
+      : enrolling ? 'Use a autorização enviada ao seu e-mail verificado para configurar o aplicativo autenticador.'
+        : 'Solicite a configuração do TOTP pelo procedimento administrativo existente. A ativação exige autorização específica e não está disponível nesta tela.'}`
     : '';
 
   const sessionNotice = snapshot?.authNotice || '';
@@ -55,6 +59,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
       cancel();
       setIsSubmitting(false);
       setTwoFactorCode('');
+      setUseRecoveryCode(false);
       setPassword('');
       setShowPassword(false);
       setAuthError('');
@@ -68,6 +73,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
     submittingRef.current = false;
     setIsSubmitting(false);
     setTwoFactorCode('');
+    setUseRecoveryCode(false);
     setAuthError('');
     setPassword('');
     setShowPassword(false);
@@ -75,8 +81,8 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
 
   async function handleVerifyTwoFactor() {
     if (submittingRef.current || isSubmitting || !challenge?.isTotpConfigured) return;
-    if (!/^[0-9]{6}$/.test(twoFactorCode)) {
-      setAuthError('Informe o código TOTP de seis dígitos.');
+    if (!(useRecoveryCode ? /^[a-f0-9]{32}$/ : /^[0-9]{6}$/).test(twoFactorCode)) {
+      setAuthError(useRecoveryCode ? 'Informe um código de recuperação válido.' : 'Informe o código TOTP de seis dígitos.');
       return;
     }
     if (typeof auth?.verifyAdminTwoFactor !== 'function') {
@@ -160,6 +166,7 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
       if (result?.status === 'requires_2fa' || result?.requires2FA === true) {
         setPassword('');
         setTwoFactorCode('');
+        setUseRecoveryCode(false);
         return;
       }
 
@@ -246,226 +253,230 @@ export default function LoginScreen({ navigation, route, auth: propAuth }) {
   );
 
   return (
-    <AuthBackground variant="login" testID="login-background">
+    <AuthBackground variant="loginWelcome" logoTopScrim testID="login-background">
       <StatusBar style="light" />
 
-      <ScreenHeader
-        title="ArenaGO"
+      <AuthBrandHeader
         onBack={() => { handleCancelTwoFactor(); if (!challenge) navigation.goBack(); }}
         testID="login-header"
       />
 
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Cabeçalho textual com hierarquia clara */}
-          <View style={styles.heroHeader}>
-            <Text style={styles.kicker}>ACESSO À CONTA</Text>
-            <Text style={styles.title}>De volta ao jogo.</Text>
-            <Text style={styles.subtitle}>
-              {challenge ? 'Confirme o segundo fator para concluir seu acesso.' : 'Informe suas credenciais para entrar na sua conta.'}
-            </Text>
-          </View>
+        {/* Cabeçalho textual com hierarquia clara */}
+        <View style={styles.heroHeader}>
+          <Text style={styles.kicker}>ACESSO À CONTA</Text>
+          <Text style={styles.title}>De volta ao jogo.</Text>
+          <Text style={styles.subtitle}>
+            {challenge ? 'Confirme o segundo fator para concluir seu acesso.' : 'Informe suas credenciais para entrar na sua conta.'}
+          </Text>
+        </View>
 
-          {/* Superfície de formulário com contraste refinado sobre os inputs */}
-          <View style={styles.formSurface}>
-              {sessionNotice && !authError && !twoFactorNotice ? (
-                <Card
-                  variant="default"
-                  padding={spacing.md}
-                  style={styles.sessionNoticeCard}
-                  testID="login-session-notice"
-                >
-                  <Text style={styles.sessionNoticeText}>{sessionNotice}</Text>
-                </Card>
-              ) : null}
-
-              {twoFactorNotice ? (
-                <Card
-                  variant="default"
-                  padding={spacing.md}
-                  style={styles.twoFactorCard}
-                  testID="login-2fa-notice"
-                >
-                  <Text style={styles.twoFactorTitle}>Verificação em duas etapas exigida</Text>
-                  <Text style={styles.twoFactorText}>{twoFactorNotice}</Text>
-                </Card>
-              ) : null}
-
-              {authError ? (
-                <Card
-                  variant="default"
-                  padding={spacing.md}
-                  style={styles.authErrorCard}
-                  testID="login-auth-error"
-                >
-                  <Text style={styles.authErrorText} accessibilityRole="alert">
-                    {authError}
-                  </Text>
-                </Card>
-              ) : null}
-
-              {challenge ? (
-                <>
-                  {challenge.isTotpConfigured ? (
-                    <>
-                      <InputField
-                        label="Código TOTP"
-                        placeholder="Código de seis dígitos"
-                        value={twoFactorCode}
-                        onChangeText={(text) => { setTwoFactorCode(text.replace(/\D/g, '').slice(0, 6)); setAuthError(''); }}
-                        keyboardType="number-pad"
-                        maxLength={6}
-                        autoCorrect={false}
-                        textContentType="oneTimeCode"
-                        editable={!isSubmitting}
-                        accessibilityLabel="Código TOTP"
-                      />
-                      <Button
-                        title={isSubmitting ? 'Verificando...' : 'Verificar código'}
-                        variant="primary"
-                        size="lg"
-                        onPress={handleVerifyTwoFactor}
-                        disabled={isSubmitting}
-                        loading={isSubmitting}
-                        accessibilityLabel="Verificar código"
-                      />
-                    </>
-                  ) : null}
-                  <Button
-                    title="Cancelar verificação"
-                    variant="secondary"
-                    size="lg"
-                    onPress={handleCancelTwoFactor}
-                    accessibilityLabel="Cancelar verificação"
-                  />
-                </>
-              ) : (
-                <>
-              <InputField
-                label="E-mail"
-                required
-                placeholder="seu.email@exemplo.com"
-                value={email}
-                editable={!isSubmitting}
-                error={errors.email}
-                onChangeText={(text) => {
-                  setEmail(text);
-                  if (errors.email) {
-                    setErrors((prev) => ({ ...prev, email: null }));
-                  }
-                  if (authError) {
-                    setAuthError('');
-                  }
-                }}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                containerStyle={styles.fieldContainer}
-                testID="login-email-input"
-              />
-
-              <InputField
-                label="Senha"
-                required
-                placeholder="Digite sua senha"
-                value={password}
-                editable={!isSubmitting}
-                error={errors.password}
-                onChangeText={(text) => {
-                  setPassword(text);
-                  if (errors.password) {
-                    setErrors((prev) => ({ ...prev, password: null }));
-                  }
-                  if (authError) {
-                    setAuthError('');
-                  }
-                }}
-                secureTextEntry={!showPassword}
-                rightIcon={passwordToggle}
-                containerStyle={styles.fieldContainer}
-                testID="login-password-input"
-              />
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.forgotPasswordContainer,
-                  isSubmitting && styles.disabledControl,
-                  pressed && !isSubmitting && styles.pressedControl,
-                ]}
-                onPress={() => navigation.navigate('ForgotPassword')}
-                disabled={isSubmitting}
-                accessibilityRole="button"
-                accessibilityLabel="Esqueceu sua senha?"
-                accessibilityState={{ disabled: isSubmitting }}
-                testID="login-forgot-password-button"
+        {/* Superfície de formulário com contraste refinado sobre os inputs */}
+        <View style={styles.formSurface}>
+            {sessionNotice && !authError && !twoFactorNotice ? (
+              <Card palette={participantColors}
+                variant="default"
+                padding={spacing.md}
+                style={styles.sessionNoticeCard}
+                testID="login-session-notice"
               >
-                <Text style={styles.forgotPasswordText}>Esqueceu sua senha?</Text>
-              </Pressable>
+                <Text style={styles.sessionNoticeText}>{sessionNotice}</Text>
+              </Card>
+            ) : null}
 
-              <Button
-                title={isSubmitting ? 'Entrando...' : 'Entrar na conta'}
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={isSubmitting}
-                disabled={isSubmitting}
-                onPress={handleLogin}
-                accessibilityLabel="Entrar na conta"
-                style={styles.submitButton}
-                testID="login-submit-button"
-              />
-                </>
-              )}
-            </View>
+            {twoFactorNotice ? (
+              <Card palette={participantColors}
+                variant="default"
+                padding={spacing.md}
+                style={styles.twoFactorCard}
+                testID="login-2fa-notice"
+              >
+                <Text style={styles.twoFactorTitle}>Verificação em duas etapas exigida</Text>
+                <Text style={styles.twoFactorText}>{twoFactorNotice}</Text>
+              </Card>
+            ) : null}
 
-            {/* Navegação cruzada para Cadastro */}
-            {!challenge ? <Pressable
+            {authError ? (
+              <Card palette={participantColors}
+                variant="default"
+                padding={spacing.md}
+                style={styles.authErrorCard}
+                testID="login-auth-error"
+              >
+                <Text style={styles.authErrorText} accessibilityRole="alert">
+                  {authError}
+                </Text>
+              </Card>
+            ) : null}
+
+            {challenge ? (
+              enrolling ? <AdminTotpEnrollment key={challenge.expiresAt} auth={auth} onLeave={handleCancelTwoFactor} />
+              : <>
+                {challenge.isTotpConfigured ? (
+                  <>
+                    <InputField palette={participantColors}
+                      label={useRecoveryCode ? 'Código de recuperação' : 'Código TOTP'}
+                      placeholder={useRecoveryCode ? 'Código de uso único' : 'Código de seis dígitos'}
+                      value={twoFactorCode}
+                      onChangeText={(text) => {
+                        setTwoFactorCode(useRecoveryCode ? text.toLowerCase().replace(/[^a-f0-9]/g, '').slice(0, 32)
+                          : text.replace(/\D/g, '').slice(0, 6));
+                        setAuthError('');
+                      }}
+                      keyboardType={useRecoveryCode ? 'default' : 'number-pad'}
+                      maxLength={useRecoveryCode ? 32 : 6}
+                      autoCorrect={false}
+                      textContentType="oneTimeCode"
+                      editable={!isSubmitting}
+                      accessibilityLabel={useRecoveryCode ? 'Código de recuperação' : 'Código TOTP'}
+                    />
+                    <Button palette={participantColors}
+                      title={useRecoveryCode ? 'Usar código TOTP' : 'Usar código de recuperação'}
+                      variant="secondary" disabled={isSubmitting}
+                      onPress={() => { setUseRecoveryCode(!useRecoveryCode); setTwoFactorCode(''); setAuthError(''); }} />
+                    <Button palette={participantColors}
+                      title={isSubmitting ? 'Verificando...' : 'Verificar código'}
+                      variant="primary"
+                      size="lg"
+                      onPress={handleVerifyTwoFactor}
+                      disabled={isSubmitting}
+                      loading={isSubmitting}
+                      accessibilityLabel="Verificar código"
+                    />
+                  </>
+                ) : null}
+                <Button palette={participantColors}
+                  title="Cancelar verificação"
+                  variant="secondary"
+                  size="lg"
+                  onPress={handleCancelTwoFactor}
+                  accessibilityLabel="Cancelar verificação"
+                />
+              </>
+            ) : (
+              <>
+            <InputField palette={participantColors}
+              label="E-mail"
+              required
+              placeholder="seu.email@exemplo.com"
+              value={email}
+              editable={!isSubmitting}
+              error={errors.email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (errors.email) {
+                  setErrors((prev) => ({ ...prev, email: null }));
+                }
+                if (authError) {
+                  setAuthError('');
+                }
+              }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              containerStyle={styles.fieldContainer}
+              testID="login-email-input"
+            />
+
+            <InputField palette={participantColors}
+              label="Senha"
+              required
+              placeholder="Digite sua senha"
+              value={password}
+              editable={!isSubmitting}
+              error={errors.password}
+              onChangeText={(text) => {
+                setPassword(text);
+                if (errors.password) {
+                  setErrors((prev) => ({ ...prev, password: null }));
+                }
+                if (authError) {
+                  setAuthError('');
+                }
+              }}
+              secureTextEntry={!showPassword}
+              rightIcon={passwordToggle}
+              containerStyle={styles.fieldContainer}
+              testID="login-password-input"
+            />
+
+            <Pressable
               style={({ pressed }) => [
-                styles.switchAuthContainer,
+                styles.forgotPasswordContainer,
                 isSubmitting && styles.disabledControl,
                 pressed && !isSubmitting && styles.pressedControl,
               ]}
-              onPress={() => navigation.navigate('Register')}
+              onPress={() => navigation.navigate('ForgotPassword')}
               disabled={isSubmitting}
               accessibilityRole="button"
-              accessibilityLabel="Ainda não tem cadastro? Crie sua conta"
+              accessibilityLabel="Esqueceu sua senha?"
               accessibilityState={{ disabled: isSubmitting }}
-              testID="login-switch-register-button"
+              testID="login-forgot-password-button"
             >
-              <Text style={styles.switchAuthText}>
-                Ainda não tem cadastro? Crie sua conta
-              </Text>
+              <Text style={styles.forgotPasswordText}>Esqueceu sua senha?</Text>
             </Pressable>
-            : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+
+            <Button palette={participantColors}
+              title={isSubmitting ? 'Entrando...' : 'Entrar na conta'}
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={isSubmitting}
+              disabled={isSubmitting}
+              onPress={handleLogin}
+              accessibilityLabel="Entrar na conta"
+              style={styles.submitButton}
+              testID="login-submit-button"
+            />
+              </>
+            )}
+          </View>
+
+          {/* Navegação cruzada para Cadastro */}
+          {!challenge ? <Pressable
+            style={({ pressed }) => [
+              styles.switchAuthContainer,
+              isSubmitting && styles.disabledControl,
+              pressed && !isSubmitting && styles.pressedControl,
+            ]}
+            onPress={() => navigation.navigate('Register')}
+            disabled={isSubmitting}
+            accessibilityRole="button"
+            accessibilityLabel="Ainda não tem cadastro? Crie sua conta"
+            accessibilityState={{ disabled: isSubmitting }}
+            testID="login-switch-register-button"
+          >
+            <Text style={styles.switchAuthText}>
+              Ainda não tem cadastro? Crie sua conta
+            </Text>
+          </Pressable>
+          : null}
+      </ScrollView>
     </AuthBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardView: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
   scrollView: {
     flex: 1,
     backgroundColor: 'transparent',
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     paddingHorizontal: spacing.layout.screenPaddingHorizontal,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xxxl,
+    paddingBottom: spacing.xl,
   },
   heroHeader: {
     marginBottom: spacing.lg,
@@ -473,7 +484,7 @@ const styles = StyleSheet.create({
   },
   kicker: {
     ...typography.tag,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     marginBottom: spacing.xxs,
   },
   title: {
@@ -504,7 +515,7 @@ const styles = StyleSheet.create({
   },
   visibilityButtonText: {
     ...typography.caption,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.bold,
   },
   sessionNoticeCard: {
@@ -550,7 +561,7 @@ const styles = StyleSheet.create({
   },
   forgotPasswordText: {
     ...typography.body,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.semiBold,
   },
   submitButton: {
@@ -558,6 +569,7 @@ const styles = StyleSheet.create({
   },
   switchAuthContainer: {
     marginTop: spacing.lg,
+    backgroundColor: 'rgba(11, 11, 18, 0.86)',
     minHeight: MIN_TOUCH_TARGET,
     minWidth: MIN_TOUCH_TARGET,
     alignItems: 'center',
@@ -568,7 +580,7 @@ const styles = StyleSheet.create({
   },
   switchAuthText: {
     ...typography.body,
-    color: colors.brand.primaryLight,
+    color: participantColors.accent,
     fontWeight: typography.weights.bold,
     textAlign: 'center',
   },

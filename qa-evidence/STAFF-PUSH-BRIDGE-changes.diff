@@ -1,0 +1,697 @@
+diff --git a/backend/src/events/call-next.service.ts b/backend/src/events/call-next.service.ts
+index dee0fd9d3a7b93ac23f602f8b4ce7f55ffc0c1a7..d006f6e471a45899900a89a9d887c670384a9475 100644
+--- a/backend/src/events/call-next.service.ts
++++ b/backend/src/events/call-next.service.ts
+@@ -8,6 +8,7 @@ import type * as schema from "../database/schema";
+ import { completeIdempotencyOperationWithTx, createRequestFingerprint, reserveIdempotencyOperationWithTx } from "../participations/join-idempotency";
+ import type { JsonValue } from "../participations/join-idempotency";
+ import type { CalledNext, CallNextBlock, CallNextInput, CallNextResult } from "./call-next.types";
++import { NoopStaffCallPublisher, StaffCallPublisher, publishCommittedStaffCall, type StaffCallOccurrence } from "../staff-notifications/staff-call-publisher";
+ 
+ export const CALL_NEXT_OPERATION = "call_next";
+ 
+@@ -46,7 +47,8 @@ function replay(payload: JsonValue | null, input: CallNextInput): CalledNext {
+ /** E07.4: reserva o primeiro waiting na estação, sem resolver presença ou chamar automaticamente. */
+ @Injectable()
+ export class CallNextService {
+-  constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>) {}
++  constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>,
++    @Inject(StaffCallPublisher) private readonly publisher: StaffCallPublisher = new NoopStaffCallPublisher()) {}
+ 
+   /** Contrato interno E07; os controllers usam exclusivamente a entrada autenticada. */
+   async callNext(input: CallNextInput): Promise<CallNextResult> {
+@@ -63,7 +65,8 @@ export class CallNextService {
+       throw new Error("Chave de idempotência ou expiração inválida.");
+     }
+     try {
+-      return await mutationTransaction(this.database, context, async (tx): Promise<CallNextResult> => {
++      let occurrence: StaffCallOccurrence | undefined;
++      const outcome = await mutationTransaction(this.database, context, async (tx): Promise<CallNextResult> => {
+         const event = await tx.execute(sql`SELECT id FROM events WHERE id=${input.eventId} FOR SHARE`);
+         if (!event.rows.length) block({ kind: "staff_event_forbidden" });
+         const experience = await tx.execute(sql`SELECT id FROM experiences
+@@ -108,7 +111,7 @@ export class CallNextService {
+           FROM queue_entries WHERE experience_id=${input.experienceId} AND event_id=${input.eventId} AND status='waiting'
+           ORDER BY queue_order, id LIMIT 1`);
+         const first = candidate.rows[0]; if (!first) block({ kind: "queue_empty" });
+-        const person = await tx.execute<{ status: string; currentId: string | null }>(sql`SELECT status, current_queue_entry_id AS "currentId"
++        const person = await tx.execute<{ status: string; currentId: string | null; recipientUserId: string }>(sql`SELECT status, current_queue_entry_id AS "currentId", user_id AS "recipientUserId"
+           FROM participations WHERE id=${first.participationId} AND event_id=${input.eventId} FOR UPDATE`);
+         ensure(person.rows.length === 1 && person.rows[0].status === "active" && person.rows[0].currentId === first.id,
+           "primeiro waiting sem participação ativa e ponteiro coerente.");
+@@ -148,8 +151,13 @@ export class CallNextService {
+           station: { id: input.stationId, label: station.rows[0].label }, status: "pending", calledAt } };
+         await completeIdempotencyOperationWithTx(tx, reservation.operationId, { httpStatus: 201,
+           resultReference: sessionId, resultPayload: { serviceSession: { ...result.serviceSession, calledAt: calledAt.toISOString() } } });
++        occurrence = { type: "station_called", serviceSessionId: sessionId, eventId: input.eventId,
++          participationId: first.participationId, recipientUserId: person.rows[0].recipientUserId,
++          calledAt: calledAt.toISOString() };
+         return { kind: "created", ...result };
+       }, { isolationLevel: "read committed" });
++      if (occurrence) publishCommittedStaffCall(this.publisher, occurrence);
++      return outcome;
+     } catch (error) {
+       if (error instanceof CallNextRollback) return error.result;
+       throw error;
+diff --git a/backend/src/events/events.module.ts b/backend/src/events/events.module.ts
+index 79c6b0ed4e8d871f2adac55e824dcd697ad24baa..8ea5755d8d1aa6706e851ee4448dcd38660827df 100644
+--- a/backend/src/events/events.module.ts
++++ b/backend/src/events/events.module.ts
+@@ -1,4 +1,5 @@
+ import { Module } from "@nestjs/common";
++import { StaffCallPublicationModule } from "../staff-notifications/staff-call-publication.module";
+ import { DatabaseModule } from "../database/database.module";
+ import { EventsService } from "./events.service";
+ import { ExperiencesService } from "./experiences.service";
+@@ -42,7 +43,7 @@ import { StaffEntryNoStoreGuard } from "../participations/staff-entry.controller
+ 
+ /** Agrupa os serviços de Events e reutiliza o acesso PostgreSQL compartilhado. */
+ @Module({
+-  imports: [DatabaseModule, AuthModule],
++  imports: [DatabaseModule, AuthModule, StaffCallPublicationModule],
+   controllers: [StaffCalledRemovalController, EvaluationWriteController, EvaluationReadController, ParticipationLifecycleController, StaffOperationsController, StaffQueriesController, StaffHistoryController, StaffStationStateController, StaffQueueRemovalController, ExperienceQueueControlController, StationAvailabilityController, ParticipantQueueController, ExperiencesController],
+   providers: [CalledRemovalService, EventsService, StaffQueriesService, StaffHistoryService, StaffStationStateService, StaffQueueRemovalService, StaffEntryNoStoreGuard, StaffHistoryNoStoreGuard, StationAvailabilityService, ExperienceQueueControlService, ExperiencesService, QueueEntryService, QueueStateService, QueueWithdrawalService, CallNextService, CompleteService, AbsentService, StaffIdempotencyPolicy, ParticipantQueueIdempotencyPolicy, EventClosureService, EventClosurePolicy, EventClosureScheduler, EvaluationReadService, EvaluationWriteService, EvaluationWriteIdempotencyPolicy, ParticipationLifecycleService, ParticipationQueryService],
+   exports: [EventsService, StaffQueriesService, StationAvailabilityService, ExperienceQueueControlService, ExperiencesService, QueueEntryService, QueueStateService, QueueWithdrawalService, CallNextService, CompleteService, AbsentService, EventClosureService, EvaluationReadService, EvaluationWriteService, ParticipationLifecycleService, ParticipationQueryService],
+diff --git a/backend/src/participations/participations.module.ts b/backend/src/participations/participations.module.ts
+index d262beb66328b090a8e9aaab36ae47885d6c7bd0..7b0c6b8177ed5a42f8e294818d064ee92bad006c 100644
+--- a/backend/src/participations/participations.module.ts
++++ b/backend/src/participations/participations.module.ts
+@@ -1,5 +1,6 @@
+ import { StaffEntryCallService } from './staff-entry-call.service';
+ import { Module } from "@nestjs/common";
++import { StaffCallPublicationModule } from "../staff-notifications/staff-call-publication.module";
+ import { DatabaseModule } from "../database/database.module";
+ import { EventsModule } from "../events/events.module";
+ import { AuthModule } from "../auth/auth.module";
+@@ -12,7 +13,7 @@ import { StaffIdempotencyPolicy } from "../events/staff-idempotency.policy";
+ 
+ /** Prepara as consultas de participação e reutiliza Events e a conexão Drizzle compartilhada. */
+ @Module({
+-  imports: [DatabaseModule, EventsModule, AuthModule],
++  imports: [DatabaseModule, EventsModule, AuthModule, StaffCallPublicationModule],
+   controllers: [ParticipantAdmissionController, StaffEntryController],
+   providers: [StaffEntryCallService, ParticipationsService, ParticipantQueueIdempotencyPolicy, StaffEntryService, StaffEntryNoStoreGuard, StaffIdempotencyPolicy],
+   exports: [ParticipationsService],
+diff --git a/backend/src/participations/staff-entry-call.service.ts b/backend/src/participations/staff-entry-call.service.ts
+index a13a803337e7c15fc5fcb18236a9aa9b439e0198..0640c6646ab4f4cfa4f7d837fc40eabb372380b9 100644
+--- a/backend/src/participations/staff-entry-call.service.ts
++++ b/backend/src/participations/staff-entry-call.service.ts
+@@ -9,6 +9,7 @@ import { DRIZZLE_DATABASE } from '../database/database.module';
+ import type * as schema from '../database/schema';
+ import { EventsService } from '../events/events.service';
+ import { completeIdempotencyOperationWithTx, createRequestFingerprint, reserveIdempotencyOperationWithTx } from './join-idempotency';
++import { NoopStaffCallPublisher, StaffCallPublisher, publishCommittedStaffCall, type StaffCallOccurrence } from '../staff-notifications/staff-call-publisher';
+ 
+ type Action = 'call' | 'confirm' | 'absent' | 'remove';
+ type Intent = MutationSession & { eventId: string; callId?: string; idempotencyKey: string; expiresAt: Date };
+@@ -41,20 +42,22 @@ function refuse(code: string, status: 400 | 401 | 404 | 409 = 409): never {
+ const ensure = (ok: unknown): void => { if (!ok) throw new Error('EXTERNAL_CALL_TRANSACTION_INTEGRITY'); };
+ const iso = (value: string | Date) => new Date(value).toISOString();
+ interface CallRow extends Record<string, unknown> { id: string; participationId: string; status: string; calledAt: string }
+-interface Person extends Record<string, unknown> { id: string; status: string; order: string }
++interface Person extends Record<string, unknown> { id: string; status: string; order: string; recipientUserId: string }
+ 
+ @Injectable()
+ export class StaffEntryCallService {
+   constructor(@Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>,
+-    @Inject(EventsService) private readonly events: EventsService) {}
++    @Inject(EventsService) private readonly events: EventsService,
++    @Inject(StaffCallPublisher) private readonly publisher: StaffCallPublisher = new NoopStaffCallPublisher()) {}
+ 
+   async execute(action: Action, input: Intent) {
+     if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 128 || !Number.isFinite(input.expiresAt.getTime()) ||
+       !z.uuid().safeParse(input.eventId).success || (action !== 'call' && !z.uuid().safeParse(input.callId).success)) refuse('VALIDATION_ERROR',400);
+-    return this.database.transaction(async tx => {
++    let occurrence: StaffCallOccurrence | undefined;
++    const outcome = await this.database.transaction(async tx => {
+       const event = await tx.execute(sql`SELECT id FROM events WHERE id=${input.eventId} FOR UPDATE`);
+       // Todas as pessoas antes de chamadas/identidade: mesma ordem das liberações coletivas.
+-      const people = (await tx.execute<Person>(sql`SELECT id,status,external_queue_order::text AS "order"
++      const people = (await tx.execute<Person>(sql`SELECT id,status,external_queue_order::text AS "order",user_id AS "recipientUserId"
+         FROM participations WHERE event_id=${input.eventId} AND status='waiting' ORDER BY id FOR UPDATE`)).rows;
+       const calls = (await tx.execute<CallRow>(sql`SELECT id,participation_id AS "participationId",status,called_at AS "calledAt"
+         FROM external_entry_calls WHERE event_id=${input.eventId} AND (status='pending' OR id=${input.callId ?? null}::uuid)
+@@ -159,7 +162,13 @@ export class StaffEntryCallService {
+             newOrder:person.externalQueueOrder,requeued})}::jsonb,clock_timestamp()) RETURNING id`);
+       ensure(audit.rows.length === 1);
+       await completeIdempotencyOperationWithTx(tx,reservation.operationId,{httpStatus:200,resultReference:call.id,resultPayload:result});
+-      await authorize(); return result;
++      await authorize();
++      if (action === 'call') occurrence = { type: 'external_entry_called', callId: result.call.id,
++        eventId: result.eventId, participationId: result.participation.id,
++        recipientUserId: before.recipientUserId, calledAt: result.call.calledAt };
++      return result;
+     }, { isolationLevel: 'read committed' });
++    if (occurrence) publishCommittedStaffCall(this.publisher, occurrence);
++    return outcome;
+   }
+ }
+diff --git a/backend/test/unit/call-next.test.ts b/backend/test/unit/call-next.test.ts
+index 292973ff0f605669ddb84c0892e81517d670c334..90b6adbbade780d66f83e1193afbca562c73d537 100644
+--- a/backend/test/unit/call-next.test.ts
++++ b/backend/test/unit/call-next.test.ts
+@@ -8,17 +8,110 @@ import * as schema from "../../src/database/schema";
+ import { CALL_NEXT_OPERATION, CallNextIntegrityError, CallNextService, createCallNextFingerprint } from "../../src/events/call-next.service";
+ import type { CallNextInput } from "../../src/events/call-next.types";
+ import { createRequestFingerprint } from "../../src/participations/join-idempotency";
++import type { StaffCallPublisher, StaffCallOccurrence } from "../../src/staff-notifications/staff-call-publisher";
++import { deferred } from "./helpers/staff-entry-fixture";
+ 
+ const input: CallNextInput = { staffUserId: "staff", eventId: "event", experienceId: "experience", stationId: "station",
+   idempotencyKey: "call-intent", expiresAt: new Date("2099-01-01") };
+ const at = new Date("2026-11-02T18:00:00Z");
+ 
++const drainPublication = () => new Promise<void>(resolve => setImmediate(resolve));
++
++test("PUSH-BRIDGE estação só publica após confirmação efetiva do commit, com destinatário oficial", { timeout: 2000 }, async () => {
++  const entered = deferred(), release = deferred();
++  const published: StaffCallOccurrence[] = [];
++  const f = fixture({ publisher: { publish: value => { published.push(value); } },
++    onCommit: async () => { entered.resolve(); await release.promise; } });
++  const auth = sessionScenario(f.service, input.staffUserId);
++  const operation = f.service.callNextAuthenticated(input, auth.context);
++  await entered.promise;
++  assert.equal(published.length, 0);
++  release.resolve();
++  const result = await operation;
++  assert.equal(result.kind, "created");
++  if (result.kind !== "created") assert.fail("Esperada criação nova");
++  await drainPublication();
++  assert.deepEqual(published, [{ type: "station_called", serviceSessionId: result.serviceSession.id,
++    eventId: input.eventId, participationId: "person", recipientUserId: "recipient", calledAt: at.toISOString() }]);
++  assert.equal(Object.isFrozen(published[0]), true);
++  assert.equal(JSON.stringify(result).includes("recipient"), false);
++});
++
++for (const options of [
++  { reservation: "replay" }, { reservation: "conflict" }, { reservation: "in_progress" },
++  { empty: true }, { availability: "unavailable" }, { pending: true }, { missing: "staff" },
++  { fail: "complete" }, { failCommit: true },
++] as const) {
++  test("PUSH-BRIDGE estação não publica replay/recusa/rollback: " + JSON.stringify(options), async () => {
++    const published: StaffCallOccurrence[] = [];
++    const f = fixture({ ...options, publisher: { publish: value => { published.push(value); } } });
++    if ("fail" in options || "failCommit" in options) await assert.rejects(f.service.callNext(input));
++    else assert.notEqual((await f.service.callNext(input)).kind, "created");
++    await drainPublication();
++    assert.deepEqual(published, []);
++  });
++}
++
++test("PUSH-BRIDGE revalidação final da sessão recusa antes do commit e não publica", async () => {
++  const published: StaffCallOccurrence[] = [];
++  const f = fixture({ publisher: { publish: value => { published.push(value); } } });
++  const auth = sessionScenario(f.service, input.staffUserId);
++  const database = Reflect.get(f.service, "database") as { $client: {
++    query: (config: { text: string }, params: unknown[]) => Promise<unknown>;
++  } };
++  const query = database.$client.query.bind(database.$client);
++  let completed = false;
++  database.$client.query = async (config, params) => {
++    if (completed && config.text.includes("SELECT s.revoked_at IS NOT NULL AS revoked")) {
++      return { rows: [{ revoked: true, expired: false, active: true, admin: false, staff: true }] };
++    }
++    const result = await query(config, params);
++    if (config.text.includes('update "idempotency_operations"')) completed = true;
++    return result;
++  };
++  await assert.rejects(f.service.callNextAuthenticated(input, auth.context));
++  assert.equal(completed, true);
++  assert.equal(f.queries.at(-1)?.text, "rollback");
++  await drainPublication();
++  assert.deepEqual(published, []);
++});
++
++test("PUSH-BRIDGE duas novas sessões internas legítimas não compartilham identidade de ocorrência", async () => {
++  const published: StaffCallOccurrence[] = [];
++  const publisher = { publish: (value: StaffCallOccurrence) => { published.push(value); } };
++  await fixture({ publisher }).service.callNext(input);
++  await fixture({ publisher }).service.callNext({ ...input, idempotencyKey: "second-intent" });
++  await drainPublication();
++  assert.equal(published.length, 2);
++  assert.ok(published[0].type === "station_called" && published[1].type === "station_called");
++  assert.notEqual(published[0].serviceSessionId, published[1].serviceSessionId);
++  assert.equal(published[0].participationId, published[1].participationId);
++});
++
++for (const mode of ["throw", "reject", "pending"] as const) {
++  test(`PUSH-BRIDGE estação preserva sucesso com publicador ${mode}`, { timeout: 2000 }, async () => {
++    let attempts = 0;
++    const f = fixture({ publisher: { publish: () => {
++      attempts++;
++      if (mode === "throw") throw new Error("SYNTHETIC_PRIVATE_FAILURE");
++      if (mode === "reject") return Promise.reject(new Error("SYNTHETIC_PRIVATE_FAILURE"));
++      return new Promise<void>(() => {});
++    } } });
++    assert.equal((await f.service.callNext(input)).kind, "created");
++    await drainPublication();
++    assert.equal(attempts, 1);
++    assert.equal(f.queries.filter(q => q.text.includes("INSERT INTO service_sessions")).length, 1);
++    assert.equal(f.queries.at(-1)?.text, "commit");
++  });
++}
++
+ function fixture(options: {
+   missing?: "event" | "experience" | "station" | "staff"; availability?: string; pending?: boolean; empty?: boolean;
+   operating?: boolean; endedAtInsert?: boolean; participantStatus?: string; pointer?: string | null;
+   entryCount?: number; priorSession?: boolean; calledCount?: number; clock?: number;
+   reservation?: "replay" | "conflict" | "in_progress"; invalidReplay?: boolean;
+   fail?: "insert" | "entry" | "complete";
++  publisher?: StaffCallPublisher; onCommit?: () => Promise<void>; failCommit?: boolean;
+ } = {}) {
+   const queries: Array<{ text: string; params: unknown[] }> = [];
+   const marker = new Error(`E074_${options.fail}`);
+@@ -26,6 +119,11 @@ function fixture(options: {
+     station: { id: input.stationId, label: "Estação" }, status: "pending", calledAt: at.toISOString() } };
+   const client = { async query(config: { text: string }, params: unknown[]) {
+     const text = config.text; queries.push({ text, params });
++    if (text === "commit") {
++      await options.onCommit?.();
++      if (options.failCommit) throw marker;
++      return { rows: [] };
++    }
+     if (text.includes("SELECT id FROM events")) return { rows: options.missing === "event" ? [] : [{ id: input.eventId }] };
+     if (text.includes("SELECT id FROM experiences")) return { rows: options.missing === "experience" ? [] : [{ id: input.experienceId }] };
+     if (text.includes("SELECT availability, label")) return { rows: options.missing === "station" ? [] : [{ availability: options.availability ?? "available", label: "Estação" }] };
+@@ -37,7 +135,7 @@ function fixture(options: {
+     if (text.includes("AS operating")) return { rows: [{ operating: options.operating ?? true }] };
+     if (text.includes("WHERE station_id=")) return { rows: options.pending ? [{ id: "occupied" }] : [] };
+     if (text.includes('participation_id AS "participationId"')) return { rows: options.empty ? [] : [{ id: "entry", participationId: "person" }] };
+-    if (text.includes('AS "currentId"')) return { rows: [{ status: options.participantStatus ?? "active", currentId: options.pointer === undefined ? "entry" : options.pointer }] };
++    if (text.includes('AS "currentId"')) return { rows: [{ status: options.participantStatus ?? "active", currentId: options.pointer === undefined ? "entry" : options.pointer, recipientUserId: "recipient" }] };
+     if (text.includes("SELECT id FROM queue_entries")) return { rows: options.entryCount === 0 ? [] : [{ id: "entry" }] };
+     if (text.includes("WHERE queue_entry_id=")) return { rows: options.priorSession ? [{ id: "prior" }] : [] };
+     if (text.includes("INSERT INTO service_sessions")) {
+@@ -54,7 +152,7 @@ function fixture(options: {
+     }
+     return { rows: [] };
+   } };
+-  return { service: new CallNextService(drizzle(client as unknown as Client, { schema })), queries, marker };
++  return { service: new CallNextService(drizzle(client as unknown as Client, { schema }), options.publisher), queries, marker };
+ }
+ 
+ test("E07.4 fingerprint vincula evento, experiência e estação em namespace próprio", () => {
+diff --git a/backend/test/unit/helpers/staff-entry-fixture.ts b/backend/test/unit/helpers/staff-entry-fixture.ts
+index d41e47dcc5422c3eb1bf1947347022945c34194e..e55188bc934fe83c03ee390a4929ed0a674abeb1 100644
+--- a/backend/test/unit/helpers/staff-entry-fixture.ts
++++ b/backend/test/unit/helpers/staff-entry-fixture.ts
+@@ -6,6 +6,7 @@ import { EventsService } from "../../../src/events/events.service";
+ import type { EventAvailabilityResult } from "../../../src/events/event-availability";
+ import { ParticipationsService } from "../../../src/participations/participations.service";
+ import { StaffEntryService } from "../../../src/participations/staff-entry.service";
++import type { StaffCallPublisher } from "../../../src/staff-notifications/staff-call-publisher";
+ 
+ export const id = (n: number) => `abcdef00-0000-4000-8000-${String(n).padStart(12, "0")}`;
+ export const actor = { userId: id(1), sessionId: id(2), eventId: id(3) };
+@@ -15,10 +16,11 @@ export function deferred() { let resolve!: () => void; const promise = new Promi
+ type Receipt = { id: string; hash: string; status: string; httpStatus: number | null; reference: string | null; payload: unknown };
+ type ExternalCall = {id:string;participationId:string;status:string;calledAt:string;resolvedAt:string|null};
+ type State = { calls: ExternalCall[]; lastOrder: number; enabled: boolean; people: Array<{ id: string; name: string; status: string; order?: string; arenaEnteredAt?: string | null; finishReason?: string | null }>; receipts: Map<string, Receipt> };
+-export function entryFixture() {
++export function entryFixture(publisher?: StaffCallPublisher) {
+   const flags = { exists: true, staff: true, active: true, verified: true, revoked: false, expired: false,
+     admin: false, secondFactor: true, manage: true, fail: false, cutoffAtDecision: false,
+-    hold: null as null | { entered: () => void; until: Promise<void> } };
++    hold: null as null | { entered: () => void; until: Promise<void> },
++    onCommit: null as null | (() => Promise<void>), failCommit: false };
+   const state: State = { calls: [], lastOrder: 2, enabled: true, people: [{ id: id(4), name: "Ana", status: "waiting", order: '1' },
+     { id: id(5), name: "Bia", status: "waiting", order: '2' }], receipts: new Map() };
+   const orderedWaiting = () => state.people.filter(p => p.status === 'waiting').sort((a,b) =>
+@@ -40,6 +42,10 @@ export function entryFixture() {
+         const text = config.text; queries.push({ text, params });
+         if (text.startsWith("begin")) return { rows: [] };
+         if (text === "commit" || text === "rollback") {
++          if (text === "commit") {
++            await flags.onCommit?.();
++            if (flags.failCommit) throw new Error("SYNTHETIC_COMMIT_FAILURE");
++          }
+           if (text === "rollback" && snapshot) Object.assign(state, snapshot);
+           unlock?.(); unlock = undefined; return { rows: [] };
+         }
+@@ -58,7 +64,7 @@ export function entryFixture() {
+           ? [{ enabled: state.enabled, observedAt: at }] : [] };
+         if (text.includes('AS residual')) return {rows:[{residual: state.enabled && !flags.cutoffAtDecision}]};
+         if (text.includes('SELECT c.id,c.participation_id')) return {rows: state.calls.filter(c=>c.status==='pending').map(c=>({...c,displayName:state.people.find(p=>p.id===c.participationId)?.name}))};
+-        if (text.includes('SELECT id,status,external_queue_order')) return {rows:state.people.filter(p=>p.status==='waiting').map((p,i)=>({...p,order:p.order??String(i+1)}))};
++        if (text.includes('SELECT id,status,external_queue_order')) return {rows:state.people.filter(p=>p.status==='waiting').map((p,i)=>({...p,order:p.order??String(i+1),recipientUserId:id(104+state.people.indexOf(p))}))};
+         if (text.includes('FROM external_entry_calls') && text.includes('FOR UPDATE')) return {rows:state.calls.filter(c=>c.status==='pending'||params.includes(c.id))};
+         if (text.includes('INSERT INTO external_entry_calls')) {
+           if (!state.enabled||!flags.manage||flags.cutoffAtDecision) return {rows:[]};
+@@ -128,5 +134,5 @@ export function entryFixture() {
+   events.evaluateEventAvailabilityById = async (_id, observed) => ({ eventExists: true,
+     eventAcceptingNewEntries: flags.manage && !(flags.cutoffAtDecision && observed.getTime() >= Date.parse(at) + 1000) } as EventAvailabilityResult);
+   const participations = new ParticipationsService(database, events);
+-  return { calls: new StaffEntryCallService(database,events), database, events, participations, service: new StaffEntryService(database, events, participations), flags, state, queries };
++  return { calls: new StaffEntryCallService(database,events,publisher), database, events, participations, service: new StaffEntryService(database, events, participations), flags, state, queries };
+ }
+diff --git a/backend/src/staff-notifications/staff-call-publisher.ts b/backend/src/staff-notifications/staff-call-publisher.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f7ea977078310c1d91716f39bbe1586e87257f9
+--- /dev/null
++++ b/backend/src/staff-notifications/staff-call-publisher.ts
+@@ -0,0 +1,36 @@
++import { Injectable, Logger } from "@nestjs/common";
++
++type CallRecipient = {
++  readonly eventId: string;
++  readonly participationId: string;
++  readonly recipientUserId: string;
++  /** Instante oficial serializado em ISO UTC; não é o relógio do publicador. */
++  readonly calledAt: string;
++};
++
++export type StaffCallOccurrence = CallRecipient & (
++  | { readonly type: "external_entry_called"; readonly callId: string }
++  | { readonly type: "station_called"; readonly serviceSessionId: string }
++);
++
++/** Porta interna. O adaptador deve retornar prontamente e não bloquear com trabalho síncrono. */
++export abstract class StaffCallPublisher {
++  abstract publish(occurrence: StaffCallOccurrence): void | Promise<void>;
++}
++
++@Injectable()
++export class NoopStaffCallPublisher extends StaffCallPublisher {
++  publish(_occurrence: StaffCallOccurrence): void { /* transporte ainda não configurado */ }
++}
++
++const logger = new Logger("StaffCallPublication");
++
++/** Invocar somente depois de a Promise da transação raiz confirmar COMMIT.
++ * Não aguarda adaptador/rede. Captura throw, rejeição e thenables sem expor payload/erro privado.
++ * Não fornece durabilidade: uma queda entre COMMIT e execução pode perder a publicação.
++ */
++export function publishCommittedStaffCall(publisher: StaffCallPublisher, occurrence: StaffCallOccurrence): void {
++  void Promise.resolve().then(() => publisher.publish(Object.freeze(occurrence))).catch(() => {
++    logger.warn("STAFF_CALL_PUBLICATION_FAILED");
++  });
++}
+diff --git a/backend/src/staff-notifications/staff-call-publication.module.ts b/backend/src/staff-notifications/staff-call-publication.module.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ee1f4f4584a0ed1fec208bee81ae7a2de95687b
+--- /dev/null
++++ b/backend/src/staff-notifications/staff-call-publication.module.ts
+@@ -0,0 +1,9 @@
++import { Module } from "@nestjs/common";
++import { NoopStaffCallPublisher, StaffCallPublisher } from "./staff-call-publisher";
++
++/** Único ponto de substituição do adaptador para PARTICIPANTE-02, sem importar módulos Staff. */
++@Module({
++  providers: [{ provide: StaffCallPublisher, useClass: NoopStaffCallPublisher }],
++  exports: [StaffCallPublisher],
++})
++export class StaffCallPublicationModule {}
+diff --git a/backend/test/unit/staff-call-publication.test.ts b/backend/test/unit/staff-call-publication.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ada39b22781b14e620893e3c19fd4c9abcb4fddb
+--- /dev/null
++++ b/backend/test/unit/staff-call-publication.test.ts
+@@ -0,0 +1,101 @@
++import "reflect-metadata";
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { NestFactory } from "@nestjs/core";
++import { Module } from "@nestjs/common";
++import { StaffCallPublicationModule } from "../../src/staff-notifications/staff-call-publication.module";
++import { NoopStaffCallPublisher, StaffCallPublisher, type StaffCallOccurrence } from "../../src/staff-notifications/staff-call-publisher";
++import { CallNextService } from "../../src/events/call-next.service";
++import { StaffEntryCallService } from "../../src/participations/staff-entry-call.service";
++import { EventsModule } from "../../src/events/events.module";
++import { ParticipationsModule } from "../../src/participations/participations.module";
++import { entryFixture, intent, id, at, deferred } from "./helpers/staff-entry-fixture";
++import { useHttpUnitEnvironment } from "./helpers/http-unit-environment";
++
++useHttpUnitEnvironment();
++const drain = () => new Promise<void>(resolve => setImmediate(resolve));
++
++test("PUSH-BRIDGE Entrada só publica depois do commit, com ocorrência e destinatário oficiais", { timeout: 2000 }, async () => {
++  const published: StaffCallOccurrence[] = [], entered = deferred(), release = deferred();
++  const f = entryFixture({ publish: value => { published.push(value); } });
++  f.flags.onCommit = async () => { entered.resolve(); await release.promise; };
++  const operation = f.calls.execute("call", intent());
++  await entered.promise;
++  assert.deepEqual(published, []);
++  release.resolve();
++  const result = await operation;
++  await drain();
++  assert.deepEqual(published, [{ type: "external_entry_called", callId: result.call.id,
++    eventId: id(3), participationId: id(4), recipientUserId: id(104), calledAt: at }]);
++  assert.equal(JSON.stringify(result).includes("recipientUserId"), false);
++  await f.calls.execute("call", intent()); // mesmo resultado histórico, sem publicação
++  await assert.rejects(f.calls.execute("call", intent(21))); // pending anterior, sem nova ocorrência
++  await drain();
++  assert.equal(published.length, 1);
++});
++
++for (const failure of ["rollback", "commit", "denied", "empty"] as const) {
++  test(`PUSH-BRIDGE Entrada não publica em ${failure}`, async () => {
++    const published: StaffCallOccurrence[] = [];
++    const f = entryFixture({ publish: value => { published.push(value); } });
++    if (failure === "rollback") f.flags.fail = true;
++    if (failure === "commit") f.flags.failCommit = true;
++    if (failure === "denied") f.flags.revoked = true;
++    if (failure === "empty") f.state.people.splice(0);
++    await assert.rejects(f.calls.execute("call", intent()));
++    await drain();
++    assert.deepEqual(published, []);
++    assert.equal(f.state.calls.length, 0);
++    assert.equal(f.queries.at(-1)?.text, "rollback");
++  });
++}
++
++test("PUSH-BRIDGE nova chamada legítima da mesma participação tem identidade própria", async () => {
++  const published: StaffCallOccurrence[] = [];
++  const f = entryFixture({ publish: value => { published.push(value); } });
++  f.state.people.splice(1);
++  const first = await f.calls.execute("call", intent());
++  await f.calls.execute("absent", { ...intent(21), callId: first.call.id });
++  const second = await f.calls.execute("call", intent(22));
++  await drain();
++  assert.equal(published.length, 2);
++  assert.notEqual(first.call.id, second.call.id);
++  assert.equal(published[0].participationId, published[1].participationId);
++  assert.equal(published[0].recipientUserId, published[1].recipientUserId);
++});
++
++for (const mode of ["throw", "reject", "pending"] as const) {
++  test(`PUSH-BRIDGE Entrada preserva resultado confirmado com publicador ${mode}`, { timeout: 2000 }, async () => {
++    let attempts = 0;
++    const f = entryFixture({ publish: () => {
++      attempts++;
++      if (mode === "throw") throw new Error("SYNTHETIC_PRIVATE_FAILURE");
++      if (mode === "reject") return Promise.reject(new Error("SYNTHETIC_PRIVATE_FAILURE"));
++      return new Promise<void>(() => {});
++    } });
++    const result = await f.calls.execute("call", intent());
++    await drain();
++    assert.equal(result.call.status, "pending");
++    assert.equal(attempts, 1);
++    assert.equal(f.state.calls.length, 1);
++    assert.equal(f.queries.at(-1)?.text, "commit");
++  });
++}
++
++test("PUSH-BRIDGE default no-op mantém operação sem transporte configurado", async () => {
++  assert.equal((await entryFixture().calls.execute("call", intent())).call.status, "pending");
++});
++
++@Module({ imports: [EventsModule, ParticipationsModule, StaffCallPublicationModule] })
++class PublicationCompositionModule {}
++
++test("PUSH-BRIDGE composição Nest real compartilha o publicador padrão entre módulos", async () => {
++  // Apenas composição: não usar init/listen; lifecycle do DB acessaria PostgreSQL.
++  const app = await NestFactory.create(PublicationCompositionModule, { logger: false, abortOnError: false });
++  try {
++    const publisher = app.get(StaffCallPublisher);
++    assert.ok(publisher instanceof NoopStaffCallPublisher);
++    assert.equal(Reflect.get(app.get(CallNextService), "publisher"), publisher);
++    assert.equal(Reflect.get(app.get(StaffEntryCallService), "publisher"), publisher);
++  } finally { await app.close(); }
++});
+diff --git a/docs/STAFF_PUSH_BRIDGE_IMPLEMENTACAO.md b/docs/STAFF_PUSH_BRIDGE_IMPLEMENTACAO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5eff55db4e805b4fe92fb649b7b71f2012e32fa9
+--- /dev/null
++++ b/docs/STAFF_PUSH_BRIDGE_IMPLEMENTACAO.md
+@@ -0,0 +1,181 @@
++# ArenaGO — STAFF-PUSH-BRIDGE — Interface operacional de notificações
++
++## 1. Estado e escopo — 02/12/2026
++
++Implementação e cobertura preparadas para validação focada com GPT-6 Luna Medium. Nesta rodada, GPT-6.1 Sol realizou implementação e inspeção estática; testes, typechecks, lint e build **não foram executados**. Nenhum acesso a banco, migration, seed, instalação de dependência ou publicação Git foi realizado.
++
++Branch: `feature/staff-05-concorrencia`. Base da evidência: `bb5501d3929a8c072e5fe67b4e8dfeeb259add8c`. Working tree e índice estavam limpos; após fetch, HEAD local/remoto coincidiam. STAFF-05 permanece encerrada com seus resultados históricos (2.800 automatizados e 5 manuais reportados), que não são comprovação de execução desta nova entrega. Seus três patches não são atualizados.
++
++Objetivo: disponibilizar uma porta interna para a futura PARTICIPANTE-02 observar chamadas oficiais novas, sem implementar transporte push, contadores, dispositivos, tokens, workers, outbox, retentativas ou frontend.
++
++## 2. Caminhos investigados e fronteira de commit
++
++| Ocorrência | Caminho atual | Criador e fronteira |
++|---|---|---|
++| Chamada interna | `StaffOperationsController.callNext` → `callNextAuthenticated` → `CallNextService.execute` | Único `INSERT INTO service_sessions` encontrado no código operacional. `mutationTransaction` delega à transação Drizzle e faz revalidação final de sessão antes de retornar o callback. A Promise da transação só resolve depois da confirmação do COMMIT pelo driver. |
++| Chamada externa | `StaffEntryController.callNext` → `StaffEntryCallService.execute('call')` | Único `INSERT INTO external_entry_calls` encontrado no código operacional. Transação Drizzle própria com autorização antes da reserva e ao final. A publicação é agendada somente após resolver essa transação. |
++
++O método interno `CallNextService.callNext` utiliza o mesmo caminho e também passa pela concessão Staff; somente a entrada HTTP exige o contexto de sessão autenticada adicional. As resoluções externas (`confirm`, `absent`, `remove`), confirmação direta e alternância da fila em `StaffEntryService`, consultas e replay não são criadores de novas ocorrências. Nenhum publicador foi instalado nos controllers ou na infraestrutura genérica de idempotência.
++
++Os serviços recebem o banco raiz de `DatabaseModule`. Não oferecem variante `WithTx` para essa publicação. Não os construir com transação já aberta/savepoint: resolver uma transação aninhada não comprova commit da transação externa. Se um futuro fluxo introduzir composição transacional, deverá coordenar o ponto após o commit raiz antes de reutilizar esta porta.
++
++## 3. Contrato interno
++
++Arquivos novos: `backend/src/staff-notifications/staff-call-publisher.ts` e `staff-call-publication.module.ts`.
++
++`StaffCallPublisher` é o token abstrato Nest e define `publish(occurrence: StaffCallOccurrence): void | Promise<void>`. O evento é uma união discriminada, plana e somente leitura:
++
++| Campo | Tipo / origem |
++|---|---|
++| `type` | `external_entry_called` ou `station_called` |
++| `callId` | Apenas externo: ID oficial da chamada persistida |
++| `serviceSessionId` | Apenas interno: ID oficial da sessão persistida |
++| `eventId` | Evento da operação validado pelo backend |
++| `participationId` | Participação selecionada e travada pelo backend |
++| `recipientUserId` | `participations.user_id`, projetado nas leituras existentes; não é o operador Staff nem um campo do cliente |
++| `calledAt` | ISO UTC produzido pelo serializador oficial da operação a partir do horário PostgreSQL; segue a precisão do DTO existente |
++
++Não há ID novo para notificação. A identidade lógica para futura deduplicação é o par `(type, callId)` ou `(type, serviceSessionId)`. Uma chamada posterior legítima, mesmo para a mesma participação, possui outra identidade. Sem nomes, e-mails, tokens push, credenciais, chave idempotente ou conteúdo da notificação.
++
++Exemplo ilustrativo de consumidor (identificadores apenas simbólicos, não valores reais):
++
++```typescript
++class ParticipantCallPublisher extends StaffCallPublisher {
++  publish(occurrence: StaffCallOccurrence): Promise<void> {
++    // Enfileirar de forma rápida; verificar elegibilidade/destino no módulo de notificações.
++    return this.notifications.accept(occurrence);
++  }
++}
++```
++
++## 4. Composição e handoff para Heliom
++
++`StaffCallPublicationModule` registra `{ provide: StaffCallPublisher, useClass: NoopStaffCallPublisher }` e exporta o token. `EventsModule` e `ParticipationsModule` importam o mesmo módulo, compartilhando a instância padrão. A porta não importa nenhum desses módulos nem o banco, evitando novo ciclo. Construtores diretos existentes têm o mesmo no-op como default; a composição Nest injeta explicitamente o token.
++
++Heliom poderá adicionar o adaptador e infraestrutura sob `backend/src/staff-notifications/` e substituir o provider **nesse módulo**. Não basta declarar outro provider homônimo no módulo raiz: o token consumido pelos módulos importadores precisa ser substituído no ponto de registro documentado. Para usar dependências de transporte, importá-las nesse módulo; o módulo de notificações não deve importar de volta `EventsModule`/`ParticipationsModule`. Acrescentar testes específicos sob `backend/test/unit/`.
++
++Sem coordenação, não modificar `call-next.service.ts`, `staff-entry-call.service.ts`, `staff-entry.service.ts`, `mutation-session.ts`, `join-idempotency.ts`, `participations.service.ts` ou migrations/locks para instalar o transporte. Esses arquivos críticos já chamam a porta. Integração de módulos adicionais deve preservar os testes de composição e o grafo sem ciclos.
++
++O consumidor deve revalidar elegibilidade de envio e pertencimento dos dispositivos à conta destinatária, minimizar payloads e tratar ocorrência já resolvida/obsoleta. A porta informa uma criação confirmada, não concede autorização ao dispositivo nem comprova que a chamada ainda esteja pendente ao receber um alerta.
++
++## 5. Garantias e limites
++
++Uma variável por invocação guarda o evento somente na criação nova. Ela não é preenchida nos ramos de replay, conflito, operação em andamento, fila vazia, estação indisponível/ocupada, recusa de autorização ou operação terminal. A publicação ocorre fora do callback, após `await` da transação. Rejeição do callback, revalidação final, COMMIT ou constraints diferidas impede publicação. Os erros operacionais originais continuam propagados, sem captura pelo isolamento do publicador.
++
++Projeções `user_id` foram acrescentadas às leituras já existentes da participação: não há nova query nem lock. FIFO, ordem e modos dos locks, janelas temporais, disponibilidade, chaves/reservas/recibos de idempotência e DTOs HTTP permanecem com as mesmas regras.
++
++`publishCommittedStaffCall` agenda o adaptador em microtask e não aguarda sua Promise. O payload plano é congelado. Um throw síncrono, thenable com falha ou rejeição assíncrona é capturado; emite apenas `STAFF_CALL_PUBLICATION_FAILED`, sem erro privado ou identificadores. Uma Promise que nunca resolve não impede a resolução do serviço Staff. O default não faz I/O.
++
++O adaptador deve retornar prontamente e não executar trabalho síncrono bloqueante: nenhum mecanismo no mesmo processo pode proteger o event loop de um loop infinito do adaptador. Não há timeout/retry operacional, entrega durável, confirmação do provedor, isolamento de processo ou garantia de exatamente uma vez. Uma queda após o commit e antes da publicação pode perder o alerta; falha/expiração da conexão durante COMMIT pode deixar resultado desconhecido sem alerta. Replay não republica para tentar suprir essa lacuna. Decisões futuras sobre transporte, retenção, retries e persistência pertencem à PARTICIPANTE-02 e exigem escopo próprio.
++
++## 6. Referências compartilhadas Staff × Participante
++
++- **Contadores (futuro):** extensão proposta do `GET /events/:eventId/experiences` com `completedCount` por experiência/estação, calculado de `service_sessions.status = 'completed'`. Preservar o snapshot consistente e autorização existentes em `experiences.service.ts`; não introduzir outra fonte de verdade. Não implementado aqui.
++- **Estações:** reutilizar `stations[].id`, `label` e `available`. O booleano atual representa disponibilidade operacional, não ausência de atendimento pendente. A fila permanece por experiência, sem fila por estação.
++- **Chamadas:** projeção oficial do Participante usa `externalEntryCall.callId` e `currentQueueEntry.serviceSession.id`. Correlacionar com `callId` e `serviceSessionId` da porta, respectivamente.
++- **Sincronização:** polling, isolamento de conta/sessão, revalidação de contexto e consultas oficiais continuam determinando o estado. Push é sinal para consultar; não deve criar transições operacionais, confirmar entrada nem concluir atendimento.
++- **Responsabilidade do Heliom:** frontend PARTICIPANTE-02, infraestrutura/contratos adicionais de notificação, tokens/dispositivos, transporte e receipts, navegação e deduplicação visual/sonora, além dos contadores propostos. Nenhuma dessas funcionalidades é iniciada nesta task.
++
++## 7. Cobertura preparada e validação necessária
++
++Testes preparados em `call-next.test.ts` e `staff-call-publication.test.ts`, com enriquecimento mínimo da fixture compartilhada:
++
++- Captura da ocorrência correta e destinatário oficial após liberação controlada do COMMIT; nenhuma publicação durante a espera pelo commit.
++- Replay, reserva em conflito/em andamento, chamada anterior pendente, falta de autorização, fila vazia, indisponibilidade, rollback de auditoria/idempotência e rejeição do COMMIT.
++- Revalidação de sessão posterior à criação interna que força rollback, sem publicação.
++- Novas ocorrências legítimas com identidades distintas e participação recorrente; resoluções externas não publicam chamadas novas.
++- Publicador síncrono que lança, Promise rejeitada e Promise pendente, sem falha/replay da operação confirmada.
++- No-op e composição Nest real com token compartilhado. A composição não chama `init`/`listen`, e o helper unitário proíbe `Pool.connect`.
++
++Preparação sintética usada (valores exclusivamente locais e sem credenciais), executada no processo e restaurada em `finally`:
++
++```powershell
++$names = @('NODE_ENV','DATABASE_URL','DATABASE_DIRECT_URL','EVENTS_TEST_DATABASE_URL',
++  'DOTENV_CONFIG_PATH','DOTENV_CONFIG_OVERRIDE','STAFF_IDEMPOTENCY_TTL_SECONDS',
++  'ADMIN_IDEMPOTENCY_TTL_SECONDS','PARTICIPANT_QUEUE_IDEMPOTENCY_TTL_SECONDS',
++  'EVALUATION_IDEMPOTENCY_TTL_SECONDS')
++$saved = @{}
++foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
++try {
++  $env:NODE_ENV = 'test'
++  $env:DOTENV_CONFIG_PATH = node -p "require('node:os').devNull"
++  $env:DOTENV_CONFIG_OVERRIDE = 'false'
++  $env:DATABASE_URL = 'postgresql://127.0.0.1:55439/arenago_unit_no_connection'
++  $env:DATABASE_DIRECT_URL = $env:DATABASE_URL
++  $env:EVENTS_TEST_DATABASE_URL = $env:DATABASE_URL
++  foreach ($name in $names | Where-Object { $_ -like '*TTL_SECONDS' }) {
++    [Environment]::SetEnvironmentVariable($name, '60', 'Process')
++  }
++  # Executar os comandos focados abaixo e verificar $LASTEXITCODE após cada comando.
++} finally {
++  foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
++}
++```
++
++Comandos das seis suítes (diretório `backend/`):
++
++```powershell
++node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/call-next.test.ts
++node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-call-publication.test.ts
++node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-entry-call.test.ts
++node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-http.test.ts
++node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-entry-http.test.ts
++node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/mutation-session-http.test.ts
++node_modules/.bin/tsc.cmd --project tsconfig.json --noEmit --incremental false
++npm.cmd run typecheck:test
++npm.cmd run lint
++npm.cmd run build
++```
++
++## 8. Campanha focada — 02/12/2026
++
++O responsável confirmou GPT-6 Luna Medium. A campanha foi executada pelo Codex em `backend/`, com `NODE_ENV=test`, dotenv apontado ao dispositivo nulo, quatro TTLs sintéticos de 60 segundos e as três URLs idênticas e sintéticas para `127.0.0.1:55439/arenago_unit_no_connection`. Antes da execução foi confirmada a ausência de listener nessa porta. As variáveis de processo foram restauradas no `finally`. Nenhuma conexão PostgreSQL, Neon, migration ou seed foi executada.
++
++Na primeira passagem, os seis comandos retornaram exit code 0, mas o coletor não capturou contagens porque o runner emitiu o reporter `spec`. Para obter os números exigidos sem inferi-los, as mesmas suítes foram executadas novamente com `--test-reporter=tap`; os resultados abaixo são dessa passagem contabilizada:
++
++| Suíte | Comando (em `backend/`) | Exit | Aprovados | Falhos | Ignorados | Cancelados | Duração |
++|---|---|---:|---:|---:|---:|---:|---:|
++| `call-next.test.ts` | `node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/call-next.test.ts` | 0 | 50 | 0 | 0 | 0 | 1.293,7 ms |
++| `staff-call-publication.test.ts` | `node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-call-publication.test.ts` | 0 | 11 | 0 | 0 | 0 | 2.405,9 ms |
++| `staff-entry-call.test.ts` | `node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-entry-call.test.ts` | 0 | 17 | 0 | 0 | 0 | 1.303,9 ms |
++| `staff-http.test.ts` | `node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-http.test.ts` | 0 | 11 | 0 | 0 | 0 | 2.598,2 ms |
++| `staff-entry-http.test.ts` | `node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/staff-entry-http.test.ts` | 0 | 5 | 0 | 0 | 0 | 2.467,0 ms |
++| `mutation-session-http.test.ts` | `node_modules/.bin/tsx.cmd --test --test-reporter=tap test/unit/mutation-session-http.test.ts` | 0 | 54 | 0 | 0 | 0 | 2.452,3 ms |
++| **Total focado** | | **0** | **148** | **0** | **0** | **0** | — |
++
++As quatro verificações estáticas/qualidade também passaram em `backend/`:
++
++| Verificação | Comando | Exit | Duração | Avisos reportados |
++|---|---|---:|---:|---:|
++| Typecheck de produção | `node_modules/.bin/tsc.cmd --project tsconfig.json --noEmit --incremental false` | 0 | 5.595,5 ms | 0 |
++| Typecheck de testes | `npm.cmd run typecheck:test` | 0 | 9.727,6 ms | 0 |
++| Lint | `npm.cmd run lint` | 0 | 7.210,9 ms | 0 |
++| Build local | `npm.cmd run build` | 0 | 8.643,5 ms | 0 |
++
++Não foi executada a regressão completa Backend, App ou QA, nem `test:integration`. Os resultados históricos da STAFF-05 não foram somados a esta campanha. Não houve falhas ou avisos relevantes reportados pelos comandos; o build foi local e não destinado a distribuição.
++
++### Revalidação PostgreSQL PG1/PG3 — execução manual reportada pelo responsável
++
++O responsável reportou a execução manual do script `STAFF_PUSH_BRIDGE_PG1_PG3.ps1`, usando o runner documentado, `tsconfig.test.json` e concorrência 1. O Codex não executou essa campanha e não acessou o banco. O preflight reportado aprovou PostgreSQL 18.6, `127.0.0.1:55432/arenago_staff_homolog_20261111`, role restrita, oito migrations com hashes correspondentes, checks de catálogo e privilégios; a confirmação `PREFLIGHT-PUSH-BRIDGE-PASS` foi realizada pelo responsável.
++
++Resultado fornecido pelo responsável: PG1 aprovado em 540,0856 ms; PG3 aprovado em 109,9946 ms; 2 testes, 2 aprovados, 0 falhos, 0 cancelados, 0 ignorados e exit code 0; duração total reportada de 1.464,375 ms. O postflight read-only também foi reportado como aprovado. Não foram feitas consultas ou limpeza adicionais pelo Codex.
++
++O comando focado equivalente, para referência e reprodutibilidade futura, seleciona somente os cenários históricos PG1 e PG3 a partir de `backend/`, sem editar a suíte:
++
++```powershell
++node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-concurrency=1 --test-name-pattern='^STAFF-05 PG (?:1:|3 \()' test/integration/staff05-concurrency.integration.test.ts
++```
++
++O filtro seleciona os títulos `STAFF-05 PG 1:` e `STAFF-05 PG 3 (`. A execução física exigiu `STAFF05_POSTGRES_CONCURRENCY_TEST=authorized-local`, `NODE_ENV=test` e as três URLs idênticas para o banco dedicado, além do preflight e das guardas já documentadas. Esses requisitos e resultados são registrados como informação fornecida pelo responsável, não como validação executada pelo Codex. O banco contém resíduos sintéticos conhecidos; não se deve exigir banco vazio nem executar limpeza abrangente.
++
++PG1/PG3 exercitam os caminhos SQL reais com o publicador no-op e, conforme resultado manual informado, executaram com sucesso as consultas modificadas e seus fluxos operacionais após commit. A contagem pós-campanha informada foi `users` 11→15, `events` 3→4, `external_entry_calls` 3→4, `audit_logs` 6→7 e `sessions` 11→15. Essa variação é consistente com a retenção prevista da fixture PG3: ela cria um evento marcado `withExternalCalls`, dois usuários Staff e dois participantes; esses usuários e esse evento não entram nas listas seletivas de limpeza. O cenário deixa uma chamada externa e seu registro de auditoria, cuja remoção não faz parte do cleanup. Assim, os incrementos sintéticos esperados são +4 usuários/sessões, +1 evento/chamada/auditoria. A comparação agregada é consistente com o código da fixture, mas não identifica individualmente cada linha; o postflight foi reportado pelo responsável.
++
++O resultado PostgreSQL comprova os caminhos SQL e a operação com os serviços construídos diretamente usando o publicador no-op. Não comprova o destinatário publicado nem o transporte push. `call-next.test.ts` verifica identidade e destinatário na ocorrência usando fixture sintética; essa fixture fornece `recipientUserId` fixo e não comprova a projeção contra PostgreSQL. `staff-call-publication.test.ts` verifica separadamente a composição Nest, o compartilhamento do provider no-op e as operações sob esse provider. Em conjunto, as suítes unitárias aprovadas comprovam contrato de publicação e composição; PG1/PG3 fornecem a validação real da consulta e dos caminhos operacionais.
++
++## 9. Evidência e parecer
++
++`qa-evidence/STAFF-PUSH-BRIDGE-changes.diff` representa somente o delta da task desde `bb5501d`, incluindo a implementação, os testes preparados e esta documentação, excluindo o próprio patch. A campanha foi executada com Luna Medium confirmado pelo responsável. As validações focadas (148/148), typechecks, lint e build passaram; não constituem aprovação da integração PostgreSQL nem autorização de publicação Git.
++
++As verificações finais de integridade e os hashes das evidências são registrados na entrega desta task. As evidências STAFF-05 original, R1 e R2 permanecem preservadas e não são regeneradas.
++
++**STAFF-PUSH-BRIDGE — CONCLUÍDA no escopo da interface interna de integração.** As validações focadas e de qualidade foram executadas pelo Codex com Luna Medium confirmado; PG1/PG3 e seu postflight foram executados manualmente pelo responsável e reportados acima. A porta permanece um publicador no-op: notificações push não estão operacionais, não existe entrega durável nem garantia de exatamente uma vez, e uma falha/queda depois do commit pode perder o sinal. O trabalho de Heliom poderá iniciar a PARTICIPANTE-02 sobre a `develop` integrada, respeitando o handoff e coordenando alterações nos arquivos críticos. A STAFF-05 permanece encerrada; seus 2.800 testes automatizados históricos e cinco cenários manuais não são somados aos 148 testes da bridge.

@@ -3,15 +3,22 @@ export interface ExperienceStationState {
   id: string;
   label: string;
   available: boolean;
+  /** Sessões `completed` atendidas nesta estação; preserva histórico mesmo indisponível. */
+  completedCount: number;
 }
 
 export interface ExperienceState {
   id: string;
   name: string;
+  iconKey: string | null;
   acceptingNewQueueEntries: boolean;
   /** Somente queue_entries waiting; uma fila compartilhada por todas as estações. */
   waitingCount: number;
+  /** Sessões `completed` da experiência (soma das estações); não são pessoas nem conquistas do titular. */
+  completedCount: number;
   stations: ExperienceStationState[];
+  /** Sessões completed do usuário autenticado nesta experiência e evento. */
+  personalCompletedCount: number;
 }
 
 export interface EventExperiencesState {

@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Inject, Param, Query } from "@nestjs/common";
+import { Controller, Get, Header, HttpCode, HttpStatus, Inject, Param, Query } from "@nestjs/common";
 import { CurrentUserId, RequireSessionAuth } from "../auth/current-user.decorator";
 import { ProblemException } from "../common/errors/problem.exception";
 import { validateOperationParams } from "../common/http/operation-validation";
@@ -45,5 +45,13 @@ export class EvaluationReadController {
   async evaluation(@CurrentUserId() userId: string, @Param() params: unknown) {
     const { participationId } = validateOperationParams(evaluationParams, params);
     return required(await this.reads.getEvaluation(userId, participationId));
+  }
+
+  @Get("participations/:participationId/completed-experiences")
+  @Header("Cache-Control", "no-store")
+  @HttpCode(HttpStatus.OK)
+  async completedExperiences(@CurrentUserId() userId: string, @Param() params: unknown) {
+    const { participationId } = validateOperationParams(evaluationParams, params);
+    return required(await this.reads.getCompletedExperiences(userId, participationId));
   }
 }

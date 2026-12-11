@@ -57,12 +57,40 @@ export function toParticipationCardItem(item) {
   };
 }
 
-export async function fetchParticipationHistory(client, { limit = 20, cursor = null } = {}) {
+export async function fetchParticipationHistory(client, {
+  limit = 20, cursor = null, timeoutMs, deadlineMs, signal, isRequestCurrent, completedOnly = false,
+} = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
     throw new Error('Limite do histórico inválido.');
   }
-  const query = `?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-  return parseHistoryResponse(await client.get(`/participations/history${query}`, { auth: true }));
+  const query = `?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${completedOnly ? '&completedOnly=true' : ''}`;
+  return parseHistoryResponse(await client.get(`/participations/history${query}`, {
+    auth: true, ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
+    ...(signal === undefined ? {} : { signal }),
+    ...(isRequestCurrent === undefined ? {} : { isRequestCurrent }),
+  }));
+}
+
+/** Nome oficial da participação corrente, sem cache entre contas/sessões/eventos. */
+export async function fetchCurrentArenaEventName(client, participationId, eventId, { isCurrent = () => true } = {}) {
+  if (!UUID.test(participationId) || !UUID.test(eventId)) throw new Error('Identidade da participação inválida.');
+  let cursor = null;
+  const seen = new Set();
+  do {
+    if (!isCurrent()) return null;
+    const page = await fetchParticipationHistory(client, { limit: 50, cursor });
+    if (!isCurrent()) return null;
+    const item = page.items.find(value => value.participationId === participationId);
+    if (item) {
+      if (item.event.id !== eventId || item.status !== 'active') throw new Error('Evento da participação não confirmado.');
+      return item.event.name;
+    }
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new Error('Cursor de histórico repetido.');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  throw new Error('Nome do evento indisponível.');
 }
 
 /** Só devolve o item real quando ambas as leituras confirmam avaliação pendente. */
@@ -127,4 +155,37 @@ export async function fetchParticipationEvaluation(client, participationId) {
     throw new Error('O servidor retornou uma avaliação inválida.');
   }
   return evaluation;
+}
+
+export async function fetchCompletedExperiences(client, participationId) {
+  if (!UUID.test(participationId)) throw new Error('Identificador de participação inválido.');
+  const body = await client.get(`/participations/${participationId}/completed-experiences`, { auth: true });
+  const seen = new Set();
+  if (body?.participationId !== participationId || !Array.isArray(body.items)) throw new Error('Atendimentos inválidos.');
+  for (const item of body.items) {
+    if (!UUID.test(item?.id) || seen.has(item.id) || !UUID.test(item.experienceId) || !UUID.test(item.stationId)
+      || typeof item.experienceName !== 'string' || !item.experienceName.trim()
+      || typeof item.stationLabel !== 'string' || !item.stationLabel.trim()
+      || typeof item.calledAt !== 'string' || typeof item.completedAt !== 'string'
+      || !validInstant(item.calledAt) || !validInstant(item.completedAt)) throw new Error('Atendimentos inválidos.');
+    seen.add(item.id);
+  }
+  return body.items;
+}
+
+export async function fetchParticipationHistoryItem(client, participationId, { isCurrent = () => true } = {}) {
+  if (!UUID.test(participationId)) throw new Error('Identificador de participação inválido.');
+  let cursor = null;
+  const seen = new Set();
+  do {
+    if (!isCurrent()) return null;
+    const page = await fetchParticipationHistory(client, { limit: 50, cursor });
+    if (!isCurrent()) return null;
+    const item = page.items.find(value => value.participationId === participationId);
+    if (item) return item;
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new Error('Cursor de histórico repetido.');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  throw new Error('Participação indisponível nesta conta.');
 }

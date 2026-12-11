@@ -79,7 +79,7 @@ test("E08.10 PostgreSQL relógios independentes e updated_at recente não reinic
   const r = await get(p, routes(p.participationId)[2]); assert.equal(r.status, 200); assert.equal(r.body.eligibility.reason, "ALREADY_SUBMITTED"); assert.equal(r.body.eligibility.pending, false);
   assert.deepEqual(r.body.evaluation.permissions, { canEditRating: false, canEditComment: true, canAddFirstComment: true });
   assert.equal(r.body.evaluation.id, eid); assert.equal(r.body.evaluation.rating, 4); assert.equal(r.body.evaluation.comment, null);
-  assert.deepEqual((await get(p, "/participations/history")).body.items[0].evaluation, { eligible: true, submitted: true, pending: false });
+  assert.deepEqual((await get(p, "/participations/history")).body.items[0].evaluation, { eligible: true, submitted: true, pending: false, rating: 4 });
 });
 
 // Fronteiras exatas usam o MESMO fragmento SQL de produção com instantes derivados

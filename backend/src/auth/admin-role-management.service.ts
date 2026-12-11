@@ -7,13 +7,16 @@ import type * as schema from "../database/schema";
 import type { DatabaseTransactionExecutor } from "../database/database-executor";
 import { completeIdempotencyOperationWithTx, createRequestFingerprint, reserveIdempotencyOperationWithTx, type JsonValue } from "../participations/join-idempotency";
 import { assertAdminSessionWithTx, authorizeGlobalAdminWithTx } from "../events/admin-operation-auth";
-import { managedRoleResponse, type GrantAdminRoleBody } from "./admin-role-management.dto";
+import { adminAccountLookupResponse, globalAdminListResponse, managedRoleResponse, type GrantAdminRoleBody } from "./admin-role-management.dto";
 import { failAdminRoleManagement } from "./admin-role-management.problem";
 
 const ROLE_MANAGEMENT_LOCK_CLASS = 0x41524e47;
 const ROLE_MANAGEMENT_LOCK_ID = 0x524f4c45;
 const GRANT_OPERATION = "admin_grant_role";
 const REVOKE_OPERATION = "admin_revoke_role";
+const ADMIN_PAGE_SIZE = 20;
+const accountProjection = sql`u.name, u.email, u.is_active AS active,
+  u.email_verified_at IS NOT NULL AS "emailVerified", coalesce(t.is_verified, false) AS "totpActive"`;
 
 export function shouldBlockLastAdminRevocation(targetIsViable: boolean, otherViableAdmins: number): boolean {
   return targetIsViable && otherViableAdmins === 0;
@@ -37,11 +40,11 @@ function fingerprint(operation: string, value: JsonValue): string {
   return createRequestFingerprint(operation, value);
 }
 
-async function roleMutationMutex(tx: DatabaseTransactionExecutor): Promise<void> {
+export async function roleMutationMutex(tx: DatabaseTransactionExecutor): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${ROLE_MANAGEMENT_LOCK_CLASS}::integer, ${ROLE_MANAGEMENT_LOCK_ID}::integer)`);
 }
 
-async function authorizeActor(tx: DatabaseTransactionExecutor, actor: AdminRoleActor): Promise<void> {
+export async function authorizeActor(tx: DatabaseTransactionExecutor, actor: AdminRoleActor): Promise<void> {
   await authorizeGlobalAdminWithTx(tx, actor, result => failAdminRoleManagement(result.kind));
   const verified = await tx.execute<{ verified: boolean }>(sql`SELECT email_verified_at IS NOT NULL AS verified
     FROM users WHERE id=${actor.userId}::uuid`);
@@ -65,6 +68,44 @@ export class AdminRoleManagementService {
   constructor(
     @Inject(DRIZZLE_DATABASE) private readonly database: NodePgDatabase<typeof schema>,
   ) {}
+
+  async listAdmins(actor: AdminRoleActor, cursor?: string) {
+    return this.database.transaction(async tx => {
+      await authorizeActor(tx, actor);
+      const { rows: [result] } = await tx.execute<{ items: unknown[]; total: number }>(sql`
+        WITH grants AS NOT MATERIALIZED (
+          SELECT id, user_id FROM user_roles WHERE role='admin' AND event_id IS NULL AND revoked_at IS NULL
+        ), page AS (
+          SELECT r.id AS "grantId", r.user_id = ${actor.userId}::uuid AS "isSelf", ${accountProjection}
+          FROM grants r JOIN users u ON u.id=r.user_id
+          LEFT JOIN user_totp_credentials t ON t.user_id=u.id
+          ${cursor ? sql`WHERE r.id > ${cursor}::uuid` : sql``}
+          ORDER BY r.id LIMIT ${ADMIN_PAGE_SIZE + 1}
+        )
+        SELECT (SELECT count(*)::integer FROM grants) AS total,
+          coalesce(jsonb_agg(to_jsonb(page) ORDER BY page."grantId"), '[]'::jsonb) AS items FROM page`);
+      ensure(result && Array.isArray(result.items));
+      const page = globalAdminListResponse.parse({ items: result.items.slice(0, ADMIN_PAGE_SIZE), total: result.total, nextCursor: null });
+      if (result.items.length > ADMIN_PAGE_SIZE) page.nextCursor = page.items[ADMIN_PAGE_SIZE - 1].grantId;
+      await assertAdminSessionWithTx(tx, actor, result => failAdminRoleManagement(result.kind));
+      return page;
+    }, { isolationLevel: "read committed" });
+  }
+
+  async lookupAccount(actor: AdminRoleActor, email: string) {
+    return this.database.transaction(async tx => {
+      await authorizeActor(tx, actor);
+      const { rows } = await tx.execute(sql`
+        SELECT ${accountProjection}, EXISTS (
+          SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin'
+            AND r.event_id IS NULL AND r.revoked_at IS NULL
+        ) AS "isAdmin"
+        FROM users u LEFT JOIN user_totp_credentials t ON t.user_id=u.id
+        WHERE lower(btrim(u.email))=${email}`);
+      await assertAdminSessionWithTx(tx, actor, result => failAdminRoleManagement(result.kind));
+      return adminAccountLookupResponse.parse({ account: rows[0] ?? null });
+    }, { isolationLevel: "read committed" });
+  }
 
   async grant(input: AdminRoleMutationInput) {
     ensure(input.idempotencyKey.trim() && input.idempotencyKey.length <= 128 && Number.isFinite(input.expiresAt.getTime()));

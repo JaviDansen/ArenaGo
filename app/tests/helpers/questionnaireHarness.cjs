@@ -6,6 +6,7 @@ const babel = require('@babel/core');
 const types = require('@babel/types');
 
 const appDirectory = path.resolve(__dirname, '../..');
+const staffRefreshModules = new WeakMap();
 
 function loadModule(relativePath, requireModule, exposeFields = [], sourceOverride) {
   const filename = path.join(appDirectory, relativePath);
@@ -31,11 +32,75 @@ function loadModule(relativePath, requireModule, exposeFields = [], sourceOverri
   });
   const module = { exports: {} };
   const wrappedRequire = (id) => {
+    if (typeof id === 'string' && /(?:^|\/)ReadOnlyRating(?:\.js)?$/.test(id)) {
+      return loadModule('components/ui/ReadOnlyRating.js', dependency => {
+        if (dependency === '../../theme') return {
+          colors: loadModule('theme/colors.js', require).exports.default,
+          spacing: loadModule('theme/spacing.js', require).exports.default,
+        };
+        return requireModule(dependency);
+      }).exports;
+    }
+    if (typeof id === 'string' && /(?:^|\/)StaffRefreshContext(?:\.js)?$/.test(id)) {
+      const react = requireModule('react');
+      if (!staffRefreshModules.has(react)) {
+        staffRefreshModules.set(react, loadModule('screens/staff/components/StaffRefreshContext.js',
+          dependency => dependency === 'react' ? react : require(dependency)).exports);
+      }
+      return staffRefreshModules.get(react);
+    }
+    if (typeof id === 'string' && /(?:^|\/)staffDisabledButton(?:\.js)?$/.test(id)) {
+      return loadModule('screens/staff/components/staffDisabledButton.js', dependency => {
+        if (dependency === 'react-native') return requireModule(dependency);
+        return loadModule('screens/admin/components/AdminLiveUI.js', visual => {
+          if (visual === './adminTheme') return loadModule('screens/admin/components/adminTheme.js', require).exports;
+          return requireModule(visual);
+        }).exports;
+      }).exports;
+    }
+    // Carrega os componentes visuais reais com os mesmos controles/plataforma do consumidor.
+    const participantComponent = typeof id === 'string' && id.match(/(?:^|\/)(ParticipantDialog|StarRating)(?:\.js)?$/);
+    if (participantComponent) {
+      return loadModule(`components/ui/${participantComponent[1]}.js`, dependency => {
+        if (dependency === 'react-native') return { Modal: 'Modal', Pressable: 'Pressable', ...requireModule(dependency) };
+        if (dependency === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
+        if (['./Button', './Card', './LineIcon'].includes(dependency)) {
+          return { __esModule: true, default: requireModule('../../components/ui')[dependency.slice(2)] };
+        }
+        return requireModule(dependency);
+      }).exports;
+    }
+    // Shared catalog modules use the same Babel loader as their screens under Node.
+    if (typeof id === 'string' && /(?:^|\/)catalogIcons(?:\.js)?$/.test(id)) {
+      return loadModule('components/ui/catalogIcons.js', require).exports;
+    }
+    if (typeof id === 'string' && /(?:^|\/)CatalogIcon(?:\.js)?$/.test(id)) {
+      const react = wrappedRequire('react');
+      // React renderers need a React element. The tree walker also accepts the plain UI stub.
+      const LineIcon = typeof react.createElement === 'function'
+        ? props => react.createElement('LineIcon', props)
+        : createParticipantUiStubs().LineIcon;
+      return loadModule('components/ui/CatalogIcon.js', dependency => {
+        if (dependency === 'react-native') return { Text: 'Text' };
+        if (dependency === './LineIcon') return { __esModule: true, default: LineIcon };
+        if (dependency === 'react' || dependency === 'react/jsx-runtime') return wrappedRequire(dependency);
+        return require(dependency);
+      }).exports;
+    }
+    if (typeof id === 'string' && /(?:^|\/)theme\/participantColors(?:\.js)?$/.test(id)) {
+      return loadModule('theme/participantColors.js', require).exports;
+    }
+    // Metro resolve este asset como recurso nativo; Node não deve interpretar PNG como JS.
+    if (['screens/arena/RealArenaScreen.js', 'screens/home/HomeScreen.js', 'screens/participation/ParticipationsRealScreen.js'].includes(relativePath.replace(/\\/g, '/'))
+      && id === '../../assets/images/logo-arenago.png') {
+      readFileSync(path.resolve(path.dirname(filename), id));
+      return { uri: id };
+    }
     try {
       return requireModule ? requireModule(id) : require(id);
     } catch (err) {
       if (id === '@react-navigation/native') {
-        return { useIsFocused: () => true, useFocusEffect: (cb) => cb?.() };
+        return { useIsFocused: () => true, useFocusEffect: (cb) => cb?.(), usePreventRemove() {} };
       }
       if (err?.code === 'MODULE_NOT_FOUND' && typeof id === 'string' && id.startsWith('.')) {
         const resolved = path.resolve(path.dirname(filename), id);
@@ -117,6 +182,7 @@ function createParticipantUiStubs() {
       { type: 'TextInput', props: { ...props, value, onChangeText } },
       error ? text(error, { accessibilityRole: 'alert' }) : null,
     ]),
+    LineIcon: ({ name, color, size, ...props }) => view(null, { ...props, iconName: name, color, size }),
     ScreenHeader: ({ title, subtitle, onBack, showBack = true, ...props }) => view([
       showBack && onBack ? {
         type: 'Pressable',
@@ -268,7 +334,8 @@ function createHarness(relativePath, options = {}) {
       if (contextObj === AuthContextToken) {
         return authContextValue;
       }
-      return contextObj?._defaultValue ?? authContextValue;
+      return contextObj && Object.prototype.hasOwnProperty.call(contextObj, '_defaultValue')
+        ? contextObj._defaultValue : undefined;
     },
     useState(initial) {
       const index = cursor++;
@@ -311,9 +378,16 @@ function createHarness(relativePath, options = {}) {
       }
     },
   };
-  const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'ScrollView',
+  const native = Object.fromEntries(['ActivityIndicator', 'Image', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'RefreshControl', 'ScrollView',
     'Text', 'TextInput', 'View', 'SafeAreaView'].map((name) => [name, name]));
   native.Platform = { OS: options.platform || 'ios' };
+  native.useWindowDimensions = () => ({ width: options.width ?? 390, fontScale: options.fontScale ?? 1 });
+  const appStateListeners = new Set();
+  native.AppState = { currentState: 'active', addEventListener(_event, listener) {
+    appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) };
+  } };
+  native.Alert = { alert: (...args) => options.onAlert?.(...args) };
+  native.Clipboard = { setString: value => options.copyToClipboard?.(value) };
   native.Keyboard = { dismiss() {} };
   native.StyleSheet = {
     create: (value) => value,
@@ -332,6 +406,7 @@ function createHarness(relativePath, options = {}) {
     DateTimePickerAndroid: { open: (value) => nativePickerCalls.push(value) },
   };
   const navigation = {
+    dispatch(action) { navigationCalls.push({ type: 'dispatch', action }); },
     isFocused() { return focused; },
     addListener(event, listener) {
       if (!navigationListeners.has(event)) navigationListeners.set(event, new Set());
@@ -343,21 +418,40 @@ function createHarness(relativePath, options = {}) {
     goBack() { assert.equal(insideUpdater, false); navigationCalls.push({ type: 'back' }); },
     replace(name) { assert.equal(insideUpdater, false); navigationCalls.push({ type: 'replace', name }); },
   };
+  if (options.canGoBack !== undefined) navigation.canGoBack = () => options.canGoBack;
   if (!options.fallbackNavigation) navigation.reset = (payload) => {
     assert.equal(insideUpdater, false);
     navigationCalls.push({ type: 'reset', payload });
   };
 
   const internalModules = new Map();
+  const secureValues = new Map();
+  const secureStore = {
+    getItemAsync: async key => secureValues.get(key) ?? null,
+    setItemAsync: async (key, value) => { secureValues.set(key, value); },
+    deleteItemAsync: async key => { secureValues.delete(key); },
+  };
   function resolveInternalModule(fromRelativePath, name) {
+    if (options.participationActions && name.startsWith('.')
+      && path.resolve(path.dirname(path.join(appDirectory, fromRelativePath)), name)
+        === path.join(appDirectory, 'services', 'participationActionService')) return options.participationActions;
     if (name === 'react') return react;
     if (name === 'react-native') return native;
+    if (name === 'expo-crypto') return { randomUUID: () => '00000000-0000-4000-8000-000000000001' };
+    if (name === '@react-navigation/native') return {
+      useIsFocused: () => focused,
+      useFocusEffect: cb => cb?.(),
+      usePreventRemove: options.preventRemove ?? (() => {}),
+    };
+    if (name === 'expo-secure-store') return secureStore;
     if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0, top: 0, left: 0, right: 0 }) };
     if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
     if (name === '@react-native-community/datetimepicker') return nativePicker;
     if (name === '../components/BirthDateInput' || name === '../../components/BirthDateInput') return { __esModule: true, default: 'BirthDateInput' };
     if (name === '../components/ScreenContainer' || name === '../../components/ScreenContainer') return { __esModule: true, default: 'ScreenContainer' };
-    if (name === '../context/AuthContext' || name === '../../context/AuthContext') {
+    const authModule = path.resolve(path.dirname(path.join(appDirectory, fromRelativePath)), name);
+    if (name.startsWith('.') && (authModule === path.join(appDirectory, 'context', 'AuthContext') ||
+      authModule === path.join(appDirectory, 'context', 'AuthContext.js'))) {
       return {
         AuthContext: AuthContextToken,
         useAuth: () => authContextValue,
@@ -476,6 +570,7 @@ function createHarness(relativePath, options = {}) {
       for (const listener of navigationListeners.get(value ? 'focus' : 'blur') || []) listener();
       flush();
     },
+    setAppState(value) { native.AppState.currentState = value; for (const listener of appStateListeners) listener(value); flush(); },
     inputBirthDate(value) {
       const input = renderedNodes.find((node) => node.type === 'BirthDateInput');
       assert.ok(input);

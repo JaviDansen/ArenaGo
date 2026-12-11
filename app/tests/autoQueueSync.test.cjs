@@ -8,7 +8,7 @@ const { loadModule, createParticipantUiStubs, createParticipantThemeStub, nodes,
 // ============================================================================
 
 test('queueAlertService: dispara vibração única para nova chamada quando aplicativo está ativo', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -41,7 +41,7 @@ test('queueAlertService: dispara vibração única para nova chamada quando apli
 });
 
 test('queueAlertService (Cenário 4): chamada recebida enquanto o aplicativo está em segundo plano NÃO vibra', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -68,7 +68,7 @@ test('queueAlertService (Cenário 4): chamada recebida enquanto o aplicativo est
 });
 
 test('queueAlertService (Cenário 5): retomada sem vibração retroativa para chamada ocorrida no segundo plano', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -112,7 +112,7 @@ test('queueAlertService (Cenário 5): retomada sem vibração retroativa para ch
 });
 
 test('queueAlertService (Cenário 6): nova chamada legítima após retomada dispara vibração', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -140,7 +140,7 @@ test('queueAlertService (Cenário 6): nova chamada legítima após retomada disp
 });
 
 test('queueAlertService (Cenário 7): ausência de vibrações duplicadas em chamadas repetidas', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -170,7 +170,7 @@ test('queueAlertService (Cenário 7): ausência de vibrações duplicadas em cha
 });
 
 test('queueAlertService: NÃO vibra para chamadas preexistentes na carga inicial (reabertura/reconexão)', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -194,7 +194,7 @@ test('queueAlertService: NÃO vibra para chamadas preexistentes na carga inicial
 });
 
 test('queueAlertService: logout ou troca de conta impede alerta de sessão anterior e isola chaves', () => {
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
     if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
     return require(name);
   }).exports;
@@ -512,7 +512,7 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
       };
     }
     if (name === '../../services/participationHistoryService') {
-      return { fetchPendingEvaluationHistoryItem: async () => null };
+      return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
     }
     if (name === '../../services/queueAlertService') {
       return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
@@ -527,11 +527,11 @@ test('RealArenaScreen: exibe nota de atualização automática a cada 5 segundos
 
   const texts = nodes(tree).filter((n) => n.type === 'Text').map(textOf);
   assert.ok(
-    texts.some((t) => t.includes('A posição e a chamada são atualizadas automaticamente a cada 5 segundos.')),
+    texts.some((t) => t.includes('Sua posição e chamada são atualizadas automaticamente.')),
     'deve exibir a nota de atualização automática a cada 5 segundos'
   );
   assert.ok(
-    texts.some((t) => t.includes('Posição 3º')),
+    nodes(tree).some(n => n.props?.testID === 'arena-position-text' && textOf(n) === 'Sua posição 3º'),
     'deve exibir a posição do participante na fila interna'
   );
 });
@@ -600,7 +600,7 @@ test('RealArenaScreen (Cenário 8): useFocusEffect inicializa timer de 5s e limp
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -718,7 +718,7 @@ test('RealArenaScreen (Cenário 1): respostas fora de ordem entre gerações de 
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -772,19 +772,16 @@ test('RealArenaScreen (Cenário 2): atualização manual não sobrepõe com poll
       experiences: [],
       currentQueueEntry: { id: 'e1', status: 'waiting', position: 1, stationLabel: null },
       pendingIntent: null,
+      recentResults: [],
     };
 
-    const screen = loadModule('screens/arena/RealArenaScreen.js', (name) => {
+    const loaded = loadModule('screens/arena/RealArenaScreen.js', (name) => {
       if (name === 'react') {
         return {
           useRef: (val) => ({ current: val }),
           useEffect: (effect) => effect(),
           useMemo: (f) => f(),
-          useCallback: (fn) => {
-            if (!capturedRefresh) capturedRefresh = fn;
-            else if (!capturedSyncSilent) capturedSyncSilent = fn;
-            return fn;
-          },
+          useCallback: (fn) => fn,
           useState: (init) => [init, () => {}],
         };
       }
@@ -824,14 +821,17 @@ test('RealArenaScreen (Cenário 2): atualização manual não sobrepõe com poll
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
       return require(name);
-    }).exports.default;
+    }, ['refresh', 'syncSilent']);
 
-    screen({ participation: { id: 'p1', eventId: 'e1' }, refreshParticipation: async () => {} });
+    loaded.exports.default({ participation: { id: 'p1', eventId: 'e1' }, refreshParticipation: async () => {} });
+    ({ refresh: capturedRefresh, syncSilent: capturedSyncSilent } = loaded.context.__capture);
+    assert.equal(typeof capturedRefresh, 'function');
+    assert.equal(typeof capturedSyncSilent, 'function');
 
     // Ativa o foco da tela (dispara leitura inicial via refresh)
     focusCallback();
@@ -940,7 +940,7 @@ test('RealArenaScreen (Cenário 3): resposta tardia após logout ou troca de par
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -1051,7 +1051,7 @@ test('RealArenaScreen (Cenários 9 e 10): falha temporária no polling preserva 
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -1125,6 +1125,7 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
     };
 
     const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
+      if (name === '../../theme') return createParticipantThemeStub();
       if (name === 'react') {
         return {
           useContext: () => ({
@@ -1160,13 +1161,19 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
-      if (name === '../../services/participationHistoryService') return {
+      if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
+      if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
+    if (name === '../../services/participationHistoryService') return {
         fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
       };
       if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
       if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
       if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
       if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
+      if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
       return require(name);
     });
 
@@ -1197,68 +1204,18 @@ test('HomeFlowScreen: ExternalQueueScreen dispara polling de 5s e suspende em se
   }
 });
 
-test('HomeFlowScreen (Cenário 9): ExternalQueueScreen exibe aviso discreto de conexão instável sem desmontar nem apagar posição', () => {
-  const participation = { source: 'server', status: 'waiting', eventId: 'event-x', externalQueue: { position: 7 } };
-
-  const auth = {
-    isAuthenticated: true, identityStatus: 'verified', isInitializing: false,
-    user: { id: 'participant-home' }, getSessionEpoch: () => 1, isIdentityVerified: () => true,
-    httpClient: { get() { assert.fail('Consulta HTTP inesperada na fila externa.'); } },
-  };
-
-  const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
-    if (name === 'react') {
-      return {
-        useContext: () => ({
-          participation,
-          status: 'ready',
-          syncStale: true, // Conexão instável durante polling
-          refreshParticipation: () => {},
-          syncCurrentParticipation: () => {},
-        }),
-        useEffect: () => {},
-        useRef: (val) => ({ current: val }),
-        useState: (initial) => [initial, () => {}],
-      };
-    }
-    if (name === '@react-navigation/native') return { useIsFocused: () => true };
-    if (name === 'react-native') {
-      return {
-        AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
-        Pressable: 'Pressable',
-        StyleSheet: { create: (s) => s },
-        Text: 'Text',
-        View: 'View',
-      };
-    }
-    if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
-    if (name === '../../components/ui') return createParticipantUiStubs();
-    if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
-    if (name === '../../context/AuthContext') return { useAuth: () => auth };
-    if (name === '../../services/participationHistoryService') return {
-      fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
-    };
-    if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
-    if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
-    if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
-    if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
-    return require(name);
-  });
-
-  const rendered = screen.exports.default({ navigation: {} });
-  assert.equal(rendered.type.name, 'ExternalQueueScreen');
-
-  const externalQueueElement = rendered.type(rendered.props);
-  const texts = nodes(externalQueueElement).filter((n) => n.type === 'Text').map(textOf);
-
-  // Posição deve estar presente e intacta
-  assert.ok(texts.some((t) => t.includes('Sua posição atual é 7º.')), 'posição deve permanecer visível');
-
-  // Aviso discreto de conexão instável deve ser exibido
-  assert.ok(
-    texts.some((t) => t.includes('Conexão instável. Exibindo as últimas informações confirmadas.')),
-    'deve exibir aviso discreto de conexão instável'
-  );
+test('HomeFlowScreen (Scenario 9): real effects preserve position and contextual synchronization recovery', async () => {
+  const { createExternalRig, waiting } = require('./helpers/externalQueueR01Harness.cjs');
+  const h = await createExternalRig({ syncStale: true });
+  try {
+    assert.equal(h.tree.root.findByProps({ accessibilityLabel: 'Posição 7 na fila' }).props.children.join(''), '7º');
+    assert.match(h.text(), /Evento real/);
+    assert.match(h.text(), /Conex\u00e3o inst\u00e1vel/);
+    assert.doesNotMatch(h.text(), new RegExp(waiting.eventId));
+    await h.retry();
+    assert.equal(h.refreshes, 1);
+    assert.equal(h.tree.root.findAllByType('RealArena').length, 0);
+  } finally { await h.dispose(); }
 });
 
 // ============================================================================
@@ -1398,7 +1355,7 @@ test('RealArenaScreen: atualizações sucessivas de posição NÃO recriam o tim
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return {
           createQueueAlertManager: () => ({
@@ -1507,6 +1464,7 @@ test('HomeFlowScreen: ExternalQueueScreen suspende polling ao perder foco e reto
     };
 
     const screen = loadModule('screens/home/HomeFlowScreen.js', (name) => {
+      if (name === '../../theme') return createParticipantThemeStub();
       if (name === 'react') {
         return {
           useContext: () => ({
@@ -1539,13 +1497,19 @@ test('HomeFlowScreen: ExternalQueueScreen suspende polling ao perder foco e reto
       if (name === '../../components/ui') return createParticipantUiStubs();
       if (name === '../../context/ParticipationContext') return { ParticipationContext: {} };
       if (name === '../../context/AuthContext') return { useAuth: () => auth };
-      if (name === '../../services/participationHistoryService') return {
+      if (name === '../../services/participationActionService') return { createParticipationActionCoordinator: () => ({}) };
+      if (name === '../../utils/waitingEventName') return loadModule('utils/waitingEventName.js', dep => {
+      if (dep === '../services/participationHistoryService') return loadModule('services/participationHistoryService.js', require).exports;
+      return require(dep);
+    }).exports;
+    if (name === '../../services/participationHistoryService') return {
         fetchReturnEvaluationHistoryItem() { assert.fail('Consulta de retorno inesperada com participante na fila.'); },
       };
       if (name === '../arena/RealArenaScreen') return { __esModule: true, default: 'RealArenaScreen' };
       if (name === '../arena/ActiveArenaScreen') return { __esModule: true, default: 'ActiveArenaScreen' };
       if (name === '../arena/ArenaQueueScreen') return { __esModule: true, default: 'ArenaQueueScreen' };
       if (name === './HomeScreen') return { __esModule: true, default: 'HomeScreen' };
+      if (name === './useHomeOverview') return { useHomeOverview: () => ({ status: 'loading', retry() {} }) };
       return require(name);
     });
 
@@ -1711,7 +1675,7 @@ test('RealArenaScreen (P1 - Concorrência join vs syncSilent): consulta antiga p
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return { createQueueAlertManager: () => ({ checkAndAlert: () => false, reset: () => {} }) };
       }
@@ -1775,7 +1739,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
   global.clearInterval = () => {};
 
   try {
-    const { createQueueAlertManager } = loadModule('services/queueAlertService.js', (name) => {
+    const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', (name) => {
       if (name === 'react-native') return { Vibration: { vibrate: () => {} } };
       return require(name);
     }).exports;
@@ -1785,6 +1749,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
     let capturedRefresh;
 
     const waitingState = {
+      recentResults: [],
       acceptingNewQueueEntries: true,
       experiences: [],
       currentQueueEntry: {
@@ -1800,6 +1765,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
     };
 
     const calledState = {
+      recentResults: [],
       acceptingNewQueueEntries: true,
       experiences: [],
       currentQueueEntry: {
@@ -1826,7 +1792,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
       getSessionEpoch: () => 1,
     };
 
-    const screen = loadModule('screens/arena/RealArenaScreen.js', (name) => {
+    const loaded = loadModule('screens/arena/RealArenaScreen.js', (name) => {
       if (name === 'react') {
         return {
           useRef(initial) {
@@ -1836,10 +1802,7 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
           },
           useEffect: (effect) => effect(),
           useMemo: (f) => f(),
-          useCallback: (fn) => {
-            if (!capturedRefresh) capturedRefresh = fn;
-            return fn;
-          },
+          useCallback: (fn) => fn,
           useState(initial) {
             const idx = hookCursor.state++;
             if (idx >= states.length) states.push(initial);
@@ -1879,15 +1842,17 @@ test('RealArenaScreen (P2 - Vibração em Atualização Manual): chamada nova id
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
-        return { createQueueAlertManager };
+        return { createQueueAlertManager, sharedCallAlertMemory: createCallAlertMemory() };
       }
       return require(name);
-    }).exports.default;
+    }, ['refresh']);
 
     // 1. Inicia com participante em waiting (primeira consulta da tela)
-    screen({ participation: { id: 'part-manual', eventId: 'ev-manual' }, refreshParticipation: async () => {} });
+    loaded.exports.default({ participation: { id: 'part-manual', eventId: 'ev-manual' }, refreshParticipation: async () => {} });
+    capturedRefresh = loaded.context.__capture.refresh;
+    assert.equal(typeof capturedRefresh, 'function');
     focusCallback();
     await new Promise((r) => setTimeout(r, 10));
 
@@ -2014,7 +1979,7 @@ test('RealArenaScreen (Regressão - Foco com Consulta Pendente): perda e recuper
       if (name === '../../services/participationActionService') {
         return { createParticipationActionCoordinator: () => ({ finish: async () => {} }), describeParticipationActionError: () => 'erro' };
       }
-      if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
+      if (name === '../../services/participationHistoryService') return { fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null };
       if (name === '../../services/queueAlertService') {
         return {
           createQueueAlertManager: () => ({
@@ -2097,12 +2062,13 @@ const auditWaiting = (id = auditIds.entry) => ({ id, experienceId: auditIds.expe
 const auditCalled = (session = auditIds.call, entry = auditIds.entry) => ({ ...auditWaiting(entry),
   status: 'called', position: null, stationLabel: 'Estação 1', serviceSessionId: session });
 
-function createArenaAuditRig({ initialRead } = {}) {
+function createArenaAuditRig({ initialRead, initialState = auditArena() } = {}) {
   const hooks = [], effects = [], listeners = new Set(), timers = new Map(), alerts = [];
   let cursor = 0, tree, focusCallback, focusCleanup, lastFocusCallback, focused = true;
   let destroyed = false, writesAfterUnmount = 0, timerId = 0, epoch = 1;
-  let response = auditArena(), read = initialRead || (() => Promise.resolve(response));
+  let response = initialState, read = initialRead || (() => Promise.resolve(response));
   let join = () => Promise.resolve({ kind: 'confirmed', state: response });
+  let withdraw = () => Promise.resolve({ kind: 'withdrawn', state: response });
   let finish = () => Promise.resolve();
   let vibrations = 0, refreshes = 0, reads = 0;
   const auth = { isAuthenticated: true, user: { id: auditIds.user }, httpClient: {}, getSessionEpoch: () => epoch };
@@ -2116,7 +2082,7 @@ function createArenaAuditRig({ initialRead } = {}) {
     listeners.add(listener);
     return { remove: () => listeners.delete(listener) };
   } };
-  const { createQueueAlertManager } = loadModule('services/queueAlertService.js', require).exports;
+  const { createQueueAlertManager, createCallAlertMemory } = loadModule('services/queueAlertService.js', require).exports;
   const loaded = loadModule('screens/arena/RealArenaScreen.js', name => {
     if (name === 'react') return {
       useRef: initial => {
@@ -2144,7 +2110,7 @@ function createArenaAuditRig({ initialRead } = {}) {
     if (name === '@react-navigation/native') return { useFocusEffect: cb => { focusCallback = cb; } };
     if (name === 'react-native') return {
       AppState: nativeState, Vibration: { vibrate: () => vibrations++ },
-      ActivityIndicator: 'ActivityIndicator', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+      ActivityIndicator: 'ActivityIndicator', Modal: 'Modal', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
       StyleSheet: { create: value => value }, Alert: { alert: (...args) => alerts.push(args) },
     };
     if (name === 'expo-crypto') return { randomUUID: () => auditIds.experience };
@@ -2153,7 +2119,10 @@ function createArenaAuditRig({ initialRead } = {}) {
     if (name === '../../theme') return createParticipantThemeStub();
     if (name === '../../context/AuthContext') return { useAuth: () => auth };
     if (name === '../../services/arenaQueueService') return {
-      createArenaQueueCoordinator: () => ({ read: () => { reads++; return read(); }, join: (...args) => join(...args) }),
+      createArenaQueueCoordinator: () => ({
+        read: () => { reads++; return read(); },
+        join: (...args) => join(...args), withdraw: (...args) => withdraw(...args),
+      }),
       describeArenaError: error => error.message,
     };
     if (name === '../../services/arenaQueueIntentStorage') return { defaultArenaQueueIntentStorage: {} };
@@ -2161,8 +2130,10 @@ function createArenaAuditRig({ initialRead } = {}) {
       createParticipationActionCoordinator: () => ({ finish: (...args) => finish(...args) }),
       describeParticipationActionError: error => error.message,
     };
-    if (name === '../../services/participationHistoryService') return { fetchPendingEvaluationHistoryItem: async () => null };
-    if (name === '../../services/queueAlertService') return { createQueueAlertManager };
+    if (name === '../../services/participationHistoryService') return {
+      fetchCurrentArenaEventName: async () => 'Evento oficial', fetchPendingEvaluationHistoryItem: async () => null,
+    };
+    if (name === '../../services/queueAlertService') return { createQueueAlertManager, sharedCallAlertMemory: createCallAlertMemory() };
     return require(name);
   });
   loaded.context.setInterval = (fn, ms) => {
@@ -2186,20 +2157,21 @@ function createArenaAuditRig({ initialRead } = {}) {
     }
     return tree;
   };
-  const button = title => nodes(tree).find(n => n.props?.title === title);
+  const button = (title, root = tree) => nodes(root).find(n => n.props?.title === title);
   const flush = async () => { await new Promise(resolve => setImmediate(resolve)); render(); };
   render();
   return {
-    render, flush, button,
+    render, flush, button, modal: () => nodes(tree).find(n => n.type === 'Modal'),
     text: () => textOf(tree),
     tick: () => { for (const fn of [...timers.values()]) fn(); },
     response: value => { response = value; },
     read: fn => { read = fn; }, join: fn => { join = fn; }, finish: fn => { finish = fn; },
+    withdraw: fn => { withdraw = fn; },
     blur: () => { focused = false; focusCleanup?.(); focusCleanup = null; },
     focus: () => { focused = true; focusCleanup = focusCallback(); },
     appState: next => { nativeState.currentState = next; for (const fn of [...listeners]) fn(next); },
     session: () => { epoch++; render(); },
-    confirmFinish: () => alerts.at(-1)[2][1].onPress(),
+    confirmFinish: () => { render(); return button('Sair da Arena', nodes(tree).find(n => n.type === 'Modal')).props.onPress(); },
     unmount: () => {
       focusCleanup?.();
       hooks.forEach(hook => hook.cleanup?.());
@@ -2210,6 +2182,122 @@ function createArenaAuditRig({ initialRead } = {}) {
     get listeners() { return listeners.size; }, get timers() { return timers.size; },
   };
 }
+
+const auditResult = (queueEntryId, kind = 'completed', requeuedEntryId = null) => ({
+  queueEntryId, experienceId: auditIds.experience, experienceName: 'VR oficial', kind,
+  stationLabel: kind === 'completed' ? 'Estação oficial 2' : null, requeuedEntryId,
+});
+
+test('REF01 resultados oficiais entre leituras usam cores, fila de avisos e deduplicação sem exibir estação na conclusão', async () => {
+  const old = auditResult(auditIds.history), completed = auditResult(auditIds.entry), removed = auditResult(auditIds.nextEntry, 'staff_removed');
+  const snapshot = { ...auditArena(), recentResults: [old, completed, removed] };
+  const h = createArenaAuditRig({ initialState: { ...auditArena(), recentResults: [old] } });
+  try {
+    await h.flush(); assert.equal(h.modal(), undefined);
+    h.response(snapshot); h.tick(); await h.flush();
+    assert.match(textOf(h.modal()), /Experiência concluída!.*VR oficial.*concluído/);
+    assert.doesNotMatch(textOf(h.modal()), /Estação:|Estação oficial 2/);
+    assert.ok(h.button('Continuar explorando', h.modal()));
+    assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'check' && n.props?.color === '#00E676'));
+    h.blur(); await h.flush(); assert.equal(h.modal(), undefined);
+    h.focus(); await h.flush(); assert.ok(h.modal());
+    h.button('Continuar explorando', h.modal()).props.onPress(); await h.flush();
+    assert.match(textOf(h.modal()), /Você foi removido da fila.*equipe.*VR oficial/);
+    assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'door' && n.props?.color === '#E58A9D'));
+    h.button('Entendi', h.modal()).props.onPress(); h.tick(); await h.flush();
+    assert.equal(h.modal(), undefined);
+    h.tick(); await h.flush(); assert.equal(h.modal(), undefined);
+    h.response({ ...snapshot, recentResults: [...snapshot.recentResults, auditResult(auditIds.nextCall)] });
+    h.tick(); await h.flush(); assert.ok(h.modal(), 'nova ocorrência da mesma experiência continua notificável');
+    h.session(); await h.flush(); assert.equal(h.modal(), undefined);
+  } finally { h.unmount(); }
+  const reopened = createArenaAuditRig({ initialState: snapshot });
+  try { await reopened.flush(); assert.equal(reopened.modal(), undefined, 'reabrir a Arena estabelece nova referência'); }
+  finally { reopened.unmount(); }
+});
+
+test('REF01 ausência amarela só informa reentrada enquanto prova e fila vigente permanecem válidas', async () => {
+  const h = createArenaAuditRig({ initialState: { ...auditArena(), recentResults: [] } });
+  const absent = auditResult(auditIds.entry, 'absent', auditIds.nextEntry);
+  try {
+    await h.flush();
+    h.response({ ...auditArena(auditWaiting(auditIds.nextEntry)), recentResults: [absent] }); h.tick(); await h.flush();
+    assert.match(textOf(h.modal()), /Você perdeu sua vez!.*não compareceu.*VR oficial.*voltou ao fim da fila/);
+    assert.ok(nodes(h.modal()).some(n => n.props?.iconName === 'alert' && n.props?.color === '#FFB800'));
+    h.read(async () => { throw new Error('offline'); }); h.tick(); await h.flush();
+    assert.match(textOf(h.modal()), /Você perdeu sua vez!/); assert.doesNotMatch(textOf(h.modal()), /fim da fila/);
+    h.read(async () => ({ ...auditArena(auditCalled(auditIds.nextCall, auditIds.nextEntry)),
+      recentResults: [{ ...absent, requeuedEntryId: null }] }));
+    h.tick(); await h.flush(); assert.doesNotMatch(textOf(h.modal()), /fim da fila/);
+    h.button('Entendi', h.modal()).props.onPress(); h.tick(); await h.flush(); assert.equal(h.modal(), undefined);
+  } finally { h.unmount(); }
+});
+
+test('REFINAMENTO-01.R1: transições da fila não inventam conclusão, ausência, remoção ou reentrada', async () => {
+  const h = createArenaAuditRig({ initialState: auditArena(auditCalled()) });
+  try {
+    await h.flush();
+    assert.equal(h.modal(), undefined);
+    h.response(auditArena()); h.tick(); await h.flush();
+    assert.equal(h.modal(), undefined);
+    assert.equal(h.button('Entrar na fila').props.disabled, false);
+    assert.doesNotMatch(h.text(), /Experiência concluída!|Você perdeu sua vez!|Você foi removido|voltou ao fim da fila/);
+    h.response(auditArena(auditWaiting(auditIds.nextEntry))); h.tick(); await h.flush();
+    assert.equal(h.modal(), undefined);
+    assert.match(h.text(), /Sua posição 2º/);
+    assert.doesNotMatch(h.text(), /Experiência concluída!|Você perdeu sua vez!|Você foi removido|voltou ao fim da fila/);
+  } finally { h.unmount(); }
+});
+
+test('REFINAMENTO-01: saída da Arena usa modal e invalida confirmação cancelada ou sem foco', async () => {
+  const h = createArenaAuditRig();
+  let finishes = 0;
+  h.finish(async () => { finishes++; });
+  try {
+    await h.flush();
+    h.button('Sair da Arena').props.onPress(); await h.flush();
+    assert.ok(h.modal());
+    assert.equal(finishes, 0);
+    const canceled = h.button('Sair da Arena', h.modal()).props.onPress;
+    h.button('Continuar na Arena', h.modal()).props.onPress(); await h.flush();
+    await canceled();
+    assert.equal(h.modal(), undefined); assert.equal(finishes, 0);
+    h.button('Sair da Arena').props.onPress(); await h.flush();
+    const obsolete = h.button('Sair da Arena', h.modal()).props.onPress;
+    h.blur(); h.focus(); await h.flush();
+    await obsolete();
+    assert.equal(h.modal(), undefined); assert.equal(finishes, 0);
+    h.button('Sair da Arena').props.onPress(); await h.flush();
+    await h.confirmFinish(); await h.flush();
+    assert.equal(finishes, 1);
+  } finally { h.unmount(); }
+});
+
+test('REFINAMENTO-01: saída pede confirmação e descarta a escolha quando chega uma chamada', async () => {
+  const h = createArenaAuditRig({ initialState: auditArena(auditWaiting()) });
+  const targets = [];
+  h.withdraw(async (_context, id) => { targets.push(id); return { kind: 'withdrawn', state: auditArena() }; });
+  try {
+    await h.flush();
+    h.button('Sair desta fila').props.onPress();
+    await h.flush();
+    assert.ok(h.modal());
+    assert.deepEqual(targets, []);
+
+    h.response(auditArena(auditCalled()));
+    h.tick();
+    await h.flush();
+    assert.equal(h.modal(), undefined);
+    h.button('Sair desta fila').props.onPress();
+    await h.flush();
+    assert.match(textOf(h.modal()), /foi chamado para uma estação/);
+    h.button('Desistir da chamada', h.modal()).props.onPress();
+    await h.flush();
+    assert.deepEqual(targets, [auditIds.entry]);
+  } finally {
+    h.unmount();
+  }
+});
 
 for (const outcome of ['resolve', 'reject']) {
   for (const returnBeforeSettlement of [false, true]) {
@@ -2230,12 +2318,16 @@ for (const outcome of ['resolve', 'reject']) {
         await operation;
         await h.flush();
         assert.equal(h.button('Sair da Arena').props.disabled, false);
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
         // Resultado da geração antiga é descartado; uma leitura atual reconcilia a tela.
-        if (outcome === 'resolve') assert.match(h.text(), /Posição 2º/);
+        if (outcome === 'resolve') assert.match(h.text(), /Sua posição 2º/);
         else assert.equal(h.button('Entrar na fila').props.disabled, false);
         assert.equal(h.timers, 1);
+        const readsBeforeTick = h.reads;
+        h.tick(); await h.flush();
+        assert.equal(h.reads, readsBeforeTick + 1, 'polling retoma após a operação antiga');
+        if (outcome === 'resolve') assert.match(h.text(), /Sua posição 2º/);
+        else assert.equal(h.button('Entrar na fila').props.disabled, false);
       } finally { h.unmount(); }
     });
   }
@@ -2295,10 +2387,18 @@ for (const outcome of ['resolve', 'reject']) {
         if (returnBeforeSettlement) h.focus();
         if (outcome === 'resolve') pending.resolve(); else pending.reject(new Error('saída interrompida'));
         await operation; await h.flush();
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
         assert.equal(h.refreshes, outcome === 'resolve' ? 1 : 0);
         if (!returnBeforeSettlement) { h.focus(); await h.flush(); }
-        assert.equal(h.button('Atualizar fila e experiências').props.disabled, false);
+        assert.equal(h.timers, 1, 'um único timer após recuperação do foco');
+        const readsBeforeTick = h.reads;
+        h.tick(); await h.flush();
+        if (outcome === 'resolve') {
+          assert.equal(h.reads, readsBeforeTick, 'participação finalizada não volta a consultar a fila');
+          assert.equal(h.refreshes, 1);
+        } else {
+          assert.equal(h.reads, readsBeforeTick + 1, 'falha libera o polling');
+          assert.equal(h.button('Sair da Arena').props.disabled, false);
+        }
       } finally { h.unmount(); }
     });
   }
@@ -2317,7 +2417,8 @@ test('auditoria P2: leitura anterior à suspensão não consome referência vál
     assert.equal(h.vibrations, 0);
     resumed.resolve(auditArena(auditCalled()));
     await h.flush();
-    assert.match(h.text(), /Dirija-se à estação: Estação 1/);
+    assert.match(h.text(), /Dirija-se à estação/);
+    assert.match(h.text(), /Estação 1/);
     assert.equal(h.vibrations, 0);
     h.read(() => Promise.resolve(auditArena(auditCalled(auditIds.nextCall))));
     h.tick(); await h.flush(); h.tick(); await h.flush();
@@ -2341,7 +2442,7 @@ test('auditoria P2: suspensão em outra aba suprime chamada antiga ao retornar �
     assert.match(h.text(), /Dirija-se à estação/);
     // Ausência pode recolocar em nova entrada waiting; uma chamada posterior deve vibrar.
     h.response(auditArena(auditWaiting(auditIds.nextEntry))); h.tick(); await h.flush();
-    assert.match(h.text(), /Posição 2º/);
+    assert.match(h.text(), /Sua posição 2º/);
     h.response(auditArena(auditCalled(auditIds.nextCall, auditIds.nextEntry))); h.tick(); await h.flush();
     h.tick(); await h.flush();
     assert.equal(h.vibrations, 1);
@@ -2374,7 +2475,7 @@ test('auditoria P2: recuperação automática limpa erro inicial de leitura', as
     assert.equal(h.button('Entrar na fila'), undefined);
     h.read(() => Promise.resolve(auditArena(auditWaiting()))); h.tick(); await h.flush();
     assert.doesNotMatch(h.text(), /consulta indisponível/);
-    assert.match(h.text(), /Posição 2º/);
+    assert.match(h.text(), /Sua posição 2º/);
   } finally { h.unmount(); }
 });
 
@@ -2387,7 +2488,12 @@ test('auditoria P2: leitura bem-sucedida preserva erro de ação pertinente', as
     assert.match(h.text(), /ingresso não confirmado/);
     h.tick(); await h.flush();
     assert.match(h.text(), /ingresso não confirmado/);
-    await h.button('Atualizar fila e experiências').props.onPress(); await h.flush();
+    const retry = h.button('Tentar novamente');
+    assert.ok(retry, 'erro de ação oferece recuperação contextual');
+    assert.equal(retry.props.disabled, false);
+    const readsBeforeRetry = h.reads;
+    retry.props.onPress(); await h.flush();
+    assert.equal(h.reads, readsBeforeRetry + 1, 'recuperação executa nova leitura');
     assert.match(h.text(), /ingresso não confirmado/);
   } finally { h.unmount(); }
 });

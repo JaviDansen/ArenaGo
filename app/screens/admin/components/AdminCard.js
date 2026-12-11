@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { adminColors, adminSpacing } from './adminTheme';
+import { adminColors, adminSpacing } from './AdminAccentTheme';
 
 // Cartão escuro da Área Admin. "accent" desenha a faixa roxa à esquerda; com
 // onPress o cartão vira botão acessível.

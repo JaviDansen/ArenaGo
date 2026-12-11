@@ -1,0 +1,715 @@
+diff --git a/app/screens/staff/StaffEventsNavigator.js b/app/screens/staff/StaffEventsNavigator.js
+index c4ca240..f50365b 100644
+--- a/app/screens/staff/StaffEventsNavigator.js
++++ b/app/screens/staff/StaffEventsNavigator.js
+@@ -4,7 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
+ import { createNativeStackNavigator } from '@react-navigation/native-stack';
+ 
+ import { useAuth } from '../../context/AuthContext';
+-import { createStaffEventsStore } from '../../services/staffEventsService';
++import { createStaffEventsStore, groupStaffEvents, staffEventPhase } from '../../services/staffEventsService';
+ import { createStaffDashboardStore, staffExperienceCatalogSignature } from '../../services/staffDashboardService';
+ import StaffEntryControlRealScreen from './StaffEntryControlRealScreen';
+ import StaffStationOperationalScreen from './StaffStationOperationalScreen';
+@@ -25,8 +25,8 @@ const STATUS_LABELS = {
+ 
+ const phaseLabel = (event) => STATUS_LABELS[event?.effectivePhase] ?? 'Situação indisponível';
+ 
+-function getPhaseMeta(event) {
+-  switch (event?.effectivePhase) {
++function getPhaseMeta(phase) {
++  switch (phase) {
+     case 'open':
+       return { tone: 'success', operationalText: 'Disponível para operar' };
+     case 'scheduled':
+@@ -245,6 +245,7 @@ function StaffEventsProvider({ children }) {
+ 
+   const current = store.isCurrent(snapshot.identity);
+   const value = {
++    identityKey: identity ? JSON.stringify([userId, epoch, revision]) : null,
+     status: current ? snapshot.status : 'loading',
+     events: current ? snapshot.events : [],
+     selected: current ? snapshot.selected : null,
+@@ -301,8 +302,6 @@ function StaffEventsScreen({ navigation }) {
+         </Text>
+       </View>
+ 
+-      <Text style={styles.sectionLabel}>SEUS EVENTOS</Text>
+-
+       {staff.status === 'loading' && (
+         <View accessibilityRole="progressbar" style={styles.stateCard}>
+           <ActivityIndicator color={c.accent} />
+@@ -327,48 +326,14 @@ function StaffEventsScreen({ navigation }) {
+         </View>
+       )}
+ 
+-      {staff.status === 'ready' && staff.events.length === 0 && (
+-        <View style={styles.emptyCard}>
+-          <Text style={styles.cardTitle}>Nenhum evento autorizado</Text>
+-          <Text style={styles.message}>Nenhum evento autorizado para esta conta.</Text>
+-        </View>
+-      )}
+-
+-      {staff.status === 'ready' && staff.events.map((event) => {
+-        const meta = getPhaseMeta(event);
+-        return (
+-          <Pressable
+-            key={event.id}
+-            accessibilityRole="button"
+-            accessibilityLabel={`Selecionar evento ${event.name}`}
+-            style={({ pressed }) => [styles.listCard, live.row, pressed && styles.pressed]}
+-            onPress={() => {
+-              if (staff.select(event.id)) navigation.navigate('StaffEventHome');
+-            }}
+-          >
+-            <AdminIconTile name="calendar" />
+-            <View style={styles.cardBody}>
+-              <Text style={styles.eventName}>{event.name}</Text>
+-              {Number.isSafeInteger(event.stationCount) && (
+-                <Text style={styles.cardSubtitle}>
+-                  {event.stationCount} {event.stationCount === 1 ? 'Estação' : 'Estações'}
+-                </Text>
+-              )}
+-              {typeof event.periodLabel === 'string' && event.periodLabel.trim() ? (
+-                <Text style={styles.cardSubtitle}>{event.periodLabel}</Text>
+-              ) : null}
+-              {typeof event.location === 'string' && event.location.trim() ? (
+-                <Text style={styles.cardSubtitle}>{event.location}</Text>
+-              ) : null}
+-              <View style={styles.eventMetaRow}>
+-                <StatusPill label={phaseLabel(event)} tone={meta.tone} uppercase />
+-                <Text style={styles.eventStatusText}>{meta.operationalText}</Text>
+-              </View>
+-            </View>
+-            <AdminIcon name="chevron" color={c.muted} size={18} />
+-          </Pressable>
+-        );
+-      })}
++      <StaffEventLists
++        key={staff.accessLocked ? null : staff.identityKey}
++        ready={staff.status === 'ready'}
++        events={staff.events}
++        openEvent={(eventId) => {
++          if (staff.select(eventId)) navigation.navigate('StaffEventHome');
++        }}
++      />
+ 
+       <Text style={styles.helperNote}>
+         Aqui aparecem somente eventos em que sua conta possui autorização Staff.
+@@ -386,6 +351,87 @@ function StaffEventsScreen({ navigation }) {
+   );
+ }
+ 
++function StaffEventLists({ ready, events, openEvent }) {
++  const [expanded, setExpanded] = useState(false);
++  if (!ready) return null;
++
++  const { active, closed } = groupStaffEvents(events);
++  const toggleLabel = expanded ? 'Ver menos' : 'Ver mais';
++  const renderEvent = (event) => {
++    const phase = staffEventPhase(event);
++    const meta = getPhaseMeta(phase);
++    return (
++      <Pressable
++        key={event.id}
++        accessibilityRole="button"
++        accessibilityLabel={`Selecionar evento ${event.name}`}
++        style={({ pressed }) => [styles.listCard, live.row, pressed && styles.pressed]}
++        onPress={() => openEvent(event.id)}
++      >
++        <AdminIconTile name="calendar" />
++        <View style={styles.cardBody}>
++          <Text style={styles.eventName}>{event.name}</Text>
++          {Number.isSafeInteger(event.stationCount) && (
++            <Text style={styles.cardSubtitle}>
++              {event.stationCount} {event.stationCount === 1 ? 'Estação' : 'Estações'}
++            </Text>
++          )}
++          {typeof event.periodLabel === 'string' && event.periodLabel.trim() ? (
++            <Text style={styles.cardSubtitle}>{event.periodLabel}</Text>
++          ) : null}
++          {typeof event.location === 'string' && event.location.trim() ? (
++            <Text style={styles.cardSubtitle}>{event.location}</Text>
++          ) : null}
++          <View style={styles.eventMetaRow}>
++            <StatusPill label={STATUS_LABELS[phase]} tone={meta.tone} uppercase />
++            <Text style={styles.eventStatusText}>{meta.operationalText}</Text>
++          </View>
++        </View>
++        <AdminIcon name="chevron" color={c.muted} size={18} />
++      </Pressable>
++    );
++  };
++
++  return (
++    <>
++      <Text style={styles.sectionLabel} accessibilityRole="header">EVENTOS ATIVOS</Text>
++      {active.length ? active.map(renderEvent) : (
++        <View style={styles.emptyCard}>
++          <Text style={styles.message}>Nenhum evento ativo no momento.</Text>
++          {closed.length === 0 && (
++            <>
++              <Text style={styles.cardTitle}>Nenhum evento autorizado</Text>
++              <Text style={styles.message}>Nenhum evento autorizado para esta conta.</Text>
++            </>
++          )}
++        </View>
++      )}
++      {closed.length > 0 && (
++        <>
++          <View style={styles.sectionHeaderRow}>
++            <Text style={styles.sectionLabel} accessibilityRole="header">EVENTOS ENCERRADOS</Text>
++            {closed.length > 1 && (
++              <Pressable
++                accessibilityRole="button"
++                accessibilityLabel={toggleLabel}
++                accessibilityState={{ expanded }}
++                style={({ pressed }) => [styles.historyToggle, pressed && styles.pressed]}
++                onPress={() => setExpanded(value => !value)}
++              >
++                <Text style={styles.sectionCount}>{toggleLabel}</Text>
++                <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
++                  <AdminIcon name="chevron" color={c.muted} size={18} />
++                </View>
++              </Pressable>
++            )}
++          </View>
++          {(expanded ? closed : closed.slice(0, 1)).map(renderEvent)}
++        </>
++      )}
++    </>
++  );
++}
++
+ function StaffEventHomeScreen({ navigation }) {
+   const staff = useContext(StaffEventsContext);
+   const [section, setSection] = useState('panel');
+@@ -722,7 +768,7 @@ function StaffEventDashboard({ event, staff, section, setSection, stationId, set
+     );
+   };
+ 
+-  const eventMeta = getPhaseMeta(event);
++  const eventMeta = getPhaseMeta(event?.effectivePhase);
+   const entrySummary = describeEntrySummary(snapshot);
+   const availableStationsCount = snapshot.stations.filter((item) => item.availability === 'available').length;
+   const pendingStationsCount = snapshot.stations.filter((item) => Boolean(item.pendingServiceSessionId)).length;
+@@ -1090,6 +1136,7 @@ const styles = StyleSheet.create({
+   sectionLabel: { color: c.muted, fontSize: 12, fontWeight: '700', letterSpacing: 1.6, marginTop: 8 },
+   sectionHeaderRow: { ...live.row, flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 4 },
+   sectionCount: { color: c.muted, fontSize: 13, fontWeight: '600' },
++  historyToggle: { ...live.row, gap: 4, minHeight: 44, paddingHorizontal: 4 },
+   listCard: { ...live.card, marginTop: 0, minHeight: 64 },
+   operationCard: { ...live.card, marginTop: 0, minHeight: 64, paddingVertical: 12 },
+   operationRow: { ...live.row, gap: 10 },
+diff --git a/app/services/staffEventsService.js b/app/services/staffEventsService.js
+index 7ff166f..5153673 100644
+--- a/app/services/staffEventsService.js
++++ b/app/services/staffEventsService.js
+@@ -1,6 +1,42 @@
+ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ const STATUSES = new Set(['scheduled', 'open', 'closing', 'closed']);
+ const PHASES = new Set(['scheduled', 'open', 'closing', 'closed', 'not_ready']);
++const UTC_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
++
++function isUtcInstant(value) {
++  if (typeof value !== 'string' || !UTC_INSTANT.test(value)) return false;
++  const date = new Date(value);
++  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
++}
++
++export const staffEventPhase = (event) => event.effectivePhase ?? event.status;
++
++// UTC com fração de largura fixa permite ordenar sem perder os microssegundos do PostgreSQL.
++const instantKey = (value) => `${value.slice(0, 19)}.${value.slice(20, -1).padEnd(6, '0')}`;
++const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
++const compareId = (a, b) => compare(a.id.toLowerCase(), b.id.toLowerCase());
++
++function compareInstants(a, b, direction) {
++  if (a && b) return direction * compare(instantKey(a), instantKey(b));
++  return Number(!a) - Number(!b);
++}
++
++function operationPriority(event) {
++  const phase = staffEventPhase(event);
++  return phase === 'open' || phase === 'closing' ? 0 : 1;
++}
++
++export function groupStaffEvents(events) {
++  const active = [];
++  const closed = [];
++  for (const event of events) {
++    (staffEventPhase(event) === 'closed' ? closed : active).push(event);
++  }
++  active.sort((a, b) => operationPriority(a) - operationPriority(b)
++    || compareInstants(a.startsAt, b.startsAt, 1) || compareId(a, b));
++  closed.sort((a, b) => compareInstants(a.effectiveClosedAt, b.effectiveClosedAt, -1) || compareId(a, b));
++  return { active, closed };
++}
+ 
+ export function parseStaffEvents(body) {
+   if (!body || !Array.isArray(body.events)) throw new Error('Resposta inválida de eventos Staff.');
+@@ -9,13 +45,17 @@ export function parseStaffEvents(body) {
+     if (!event || typeof event.id !== 'string' || !UUID.test(event.id) || ids.has(event.id.toLowerCase()) ||
+         typeof event.name !== 'string' || !event.name.trim() || !STATUSES.has(event.status) ||
+         (event.effectivePhase !== undefined && !PHASES.has(event.effectivePhase)) ||
++        (event.startsAt !== undefined && !isUtcInstant(event.startsAt)) ||
++        (event.effectiveClosedAt != null && !isUtcInstant(event.effectiveClosedAt)) ||
+         (event.timezone !== undefined && (typeof event.timezone !== 'string' || !event.timezone.trim()))) {
+       throw new Error('Resposta inválida de eventos Staff.');
+     }
+     ids.add(event.id.toLowerCase());
+     return { id: event.id, name: event.name, status: event.status,
+       ...(event.timezone === undefined ? {} : { timezone: event.timezone.trim() }),
+-      ...(event.effectivePhase === undefined ? {} : { effectivePhase: event.effectivePhase }) };
++      ...(event.effectivePhase === undefined ? {} : { effectivePhase: event.effectivePhase }),
++      ...(event.startsAt === undefined ? {} : { startsAt: event.startsAt }),
++      ...(event.effectiveClosedAt === undefined ? {} : { effectiveClosedAt: event.effectiveClosedAt }) };
+   });
+ }
+ 
+diff --git a/app/tests/staffEventDiscovery.test.cjs b/app/tests/staffEventDiscovery.test.cjs
+index 4ff171c..12e2d85 100644
+--- a/app/tests/staffEventDiscovery.test.cjs
++++ b/app/tests/staffEventDiscovery.test.cjs
+@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
+ const test = require('node:test');
+ const { loadModule } = require('./helpers/questionnaireHarness.cjs');
+ 
+-const { parseStaffEvents, createStaffEventsStore } = loadModule('services/staffEventsService.js', require).exports;
++const { parseStaffEvents, createStaffEventsStore, groupStaffEvents } = loadModule('services/staffEventsService.js', require).exports;
+ const event = { id: '11111111-1111-4111-8111-111111111111', name: 'Evento real', status: 'open' };
+ const identity = (userId = 'a', epoch = 1, revision = 1) => ({ userId, epoch, revision });
+ const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+@@ -39,6 +39,37 @@ test('AUD06-01/02: parseStaffEvents preserva timezone válido, mantém ausência
+   }
+ });
+ 
++test('STAFF-06 parser preserva os instantes UTC e aceita respostas antigas sem datas', () => {
++  const dates = { startsAt: '2026-11-19T10:00:00.000001Z', effectiveClosedAt: '2026-11-19T15:00:00.000002Z' };
++  const [parsed] = parseStaffEvents({ events: [{ ...event, effectivePhase: 'closed', ...dates }] });
++  assert.equal(parsed.startsAt, dates.startsAt);
++  assert.equal(parsed.effectiveClosedAt, dates.effectiveClosedAt);
++  assert.equal(parseStaffEvents({ events: [{ ...event, effectiveClosedAt: null }] })[0].effectiveClosedAt, null);
++  assert.equal('startsAt' in parseStaffEvents({ events: [event] })[0], false);
++  assert.equal('effectiveClosedAt' in parseStaffEvents({ events: [event] })[0], false);
++  for (const field of ['startsAt', 'effectiveClosedAt']) {
++    for (const value of ['2026-02-30T10:00:00Z', '2026-11-19T10:00:00', '   ', 123]) {
++      assert.throws(() => parseStaffEvents({ events: [{ ...event, [field]: value }] }));
++    }
++  }
++});
++
++test('STAFF-06 agrupa pela fase efetiva, mantém precisão e desempata datas ausentes por ID', () => {
++  const on = (day) => `2026-11-${day}T15:00:00Z`;
++  const older = { id: 'a', name: 'ZZ', status: 'closed', effectiveClosedAt: '2026-11-20T15:00:00.000001Z' };
++  const recent = { id: 'b', name: 'AA', status: 'open', effectivePhase: 'closed', effectiveClosedAt: '2026-11-20T15:00:00.000002Z' };
++  const unknown = { id: 'c', status: 'closed', startsAt: on(22), effectiveClosedAt: null };
++  const noDates = { id: 'd', status: 'closed' };
++  const upcoming = { id: 'e', status: 'scheduled', startsAt: on(21) };
++  const later = { id: 'f', status: 'scheduled', startsAt: on(23) };
++  const notReady = { id: 'g', status: 'open', effectivePhase: 'not_ready', startsAt: on(19) };
++  const residual = { id: 'h', status: 'open', effectivePhase: 'closing', startsAt: on(20) };
++  const operating = { id: 'i', status: 'open', startsAt: on(22) };
++  const result = groupStaffEvents([noDates, older, later, operating, upcoming, recent, unknown, notReady, residual]);
++  assert.equal(result.active.map(item => item.id).join(','), 'h,i,g,e,f');
++  assert.equal(result.closed.map(item => item.id).join(','), 'b,a,c,d');
++});
++
+ test('consulta autenticada, seleção e atualização manual removem seleção anterior', async () => {
+   let current = identity();
+   const calls = [];
+@@ -684,6 +715,62 @@ const PART_CALLED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const PART_WAIT_1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ const PART_WAIT_2 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ 
++test('STAFF-06 histórico expande, mantém a escolha no polling e recolhe na troca de conta', async () => {
++  const active = { id: EV_A, name: 'Arena em operação', status: 'open', effectivePhase: 'open' };
++  const recent = { id: EV_B, name: 'Encerrado recente', status: 'closed', effectiveClosedAt: '2026-11-21T15:00:00Z' };
++  const older = { id: EXP_1, name: 'Encerrado antigo', status: 'closed', effectiveClosedAt: '2026-11-20T15:00:00Z' };
++  let events = [older, active, recent];
++  let revoked = false;
++  const rig = createStaffUiHarness({
++    initialAuth: makeAuthIdentity('u-1', 1, 1),
++    onGet: async (url) => {
++      assert.equal(url, '/staff/events');
++      if (revoked) throw Object.assign(new Error('Acesso revogado'), { status: 403 });
++      return { events };
++    },
++  });
++
++  try {
++    await rig.mount();
++    assert.ok(rig.hasText('EVENTOS ATIVOS'));
++    assert.ok(rig.hasText(active.name));
++    assert.ok(rig.hasText('EVENTOS ENCERRADOS'));
++    assert.ok(rig.hasText(recent.name));
++    assert.ok(!rig.hasText(older.name));
++    await rig.press('Ver mais');
++    assert.ok(rig.hasText(older.name));
++    await rig.press('Ver menos');
++    assert.ok(!rig.hasText(older.name));
++    await rig.press('Ver mais');
++
++    events = [older, recent, { ...active, effectivePhase: 'closed', effectiveClosedAt: '2026-11-22T15:00:00Z' }];
++    await rig.triggerEventsPolling();
++    assert.ok(rig.hasText('Nenhum evento ativo no momento.'));
++    assert.ok(rig.hasText('Ver menos'));
++    const texts = rig.allTexts();
++    assert.ok(texts.indexOf(active.name) > texts.indexOf('EVENTOS ENCERRADOS'));
++    assert.ok(texts.indexOf(active.name) < texts.indexOf(recent.name));
++
++    events = [{ ...recent, name: 'Histórico B recente' }, { ...older, name: 'Histórico B antigo' }];
++    await rig.updateAuth(makeAuthIdentity('u-2', 2, 1));
++    assert.ok(rig.hasText('Histórico B recente'));
++    assert.ok(!rig.hasText('Histórico B antigo'));
++    assert.ok(!rig.hasText(older.name));
++    assert.ok(rig.hasText('Ver mais'));
++    events = events.slice(0, 1);
++    await rig.triggerEventsPolling();
++    assert.ok(!rig.hasText('Ver mais'));
++    assert.ok(!rig.hasText('Ver menos'));
++
++    revoked = true;
++    await rig.triggerEventsPolling();
++    assert.ok(!rig.hasText('Histórico B recente'));
++    assert.ok(!rig.hasText('EVENTOS ENCERRADOS'));
++  } finally {
++    rig.dispose();
++  }
++});
++
+ test('STAFF-01 UI (10.1): Seleção de Eventos cobre carregamento, erro vs vazio, fases reais, resposta atrasada, troca de conta e logout', async () => {
+   const eventsDeferreds = [];
+   let logoutCalls = 0;
+@@ -744,6 +831,8 @@ test('STAFF-01 UI (10.1): Seleção de Eventos cobre carregamento, erro vs vazio
+     scenario = 'empty';
+     await rig.press('Atualizar eventos');
+     assert.ok(rig.hasText('Nenhum evento autorizado para esta conta.'));
++    assert.ok(rig.hasText('Nenhum evento ativo no momento.'));
++    assert.ok(!rig.hasText('EVENTOS ENCERRADOS'));
+ 
+     // 4. Lista autorizada com eventos reais e sem dados inventados de mockup
+     scenario = 'ready';
+diff --git a/backend/src/events/admin-configuration.projection.ts b/backend/src/events/admin-configuration.projection.ts
+index 67fff42..7ec590b 100644
+--- a/backend/src/events/admin-configuration.projection.ts
++++ b/backend/src/events/admin-configuration.projection.ts
+@@ -1,5 +1,5 @@
+ import { sql, type SQL } from "drizzle-orm";
+-import { eventIsEffectivelyClosed } from "./event-closure.projection";
++import { effectiveEventDeadline, eventIsEffectivelyClosed } from "./event-closure.projection";
+ const trimCharacters="\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+ 
+ /** Prontidão e fase em um único snapshot PostgreSQL; não materializa estado ou ocupação. */
+@@ -27,6 +27,9 @@ export function configurationProjection(condition:SQL=sql`true`,clock:SQL=sql`cl
+   SELECT id,name,access_code_normalized AS "accessCode",timezone,status AS "statusStored",phase AS "effectivePhase",external_queue_enabled AS "externalQueueEnabled",
+     closure_mode AS "closureMode",
+     to_char(starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "startsAt",
++    CASE WHEN phase='closed' AND ${effectiveEventDeadline()}<=at
++      THEN to_char(${effectiveEventDeadline()} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
++    END AS "effectiveClosedAt",
+     to_char(official_ends_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "officialEndsAt",
+     to_char(operational_deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "operationalDeadlineAt",
+     to_char(closure_requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "closureRequestedAt",
+@@ -35,7 +38,7 @@ export function configurationProjection(condition:SQL=sql`true`,clock:SQL=sql`cl
+     to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt",
+     to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "observedAt",
+     ready,"nameAndAccessCode","validScheduleAndTimezone","externalQueueConfigured","hasExperienceWithAvailableStation","hasVerifiedActiveStaff",
+-    accepting AS "acceptingNewParticipations" FROM projected`;
++    accepting AS "acceptingNewParticipations" FROM projected e`;
+ }
+ export interface ConfigurationRow extends Record<string,unknown>{id:string;name:string;accessCode:string;timezone:string;statusStored:string;effectivePhase:string;
+   startsAt:string;officialEndsAt:string;operationalDeadlineAt:string;closureMode:string|null;closureRequestedAt:string|null;adminDeadlineAt:string|null;
+diff --git a/backend/src/events/staff-queries.controller.ts b/backend/src/events/staff-queries.controller.ts
+index ae2be70..9636a3e 100644
+--- a/backend/src/events/staff-queries.controller.ts
++++ b/backend/src/events/staff-queries.controller.ts
+@@ -23,8 +23,8 @@ export class StaffQueriesController {
+   async events(@CurrentUserId() userId: string) {
+     const events = await this.queries.listEvents(userId);
+     return {
+-      events: events.map(({ id, name, timezone, status, effectivePhase }) => ({
+-        id, name, timezone, status, effectivePhase,
++      events: events.map(({ id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt }) => ({
++        id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt,
+       })),
+     };
+   }
+diff --git a/backend/src/events/staff-queries.service.ts b/backend/src/events/staff-queries.service.ts
+index 4d555c1..e3466a1 100644
+--- a/backend/src/events/staff-queries.service.ts
++++ b/backend/src/events/staff-queries.service.ts
+@@ -18,6 +18,8 @@ interface StaffEventRow extends Record<string, unknown> {
+   timezone: string;
+   status: "scheduled" | "open" | "closing" | "closed";
+   effectivePhase: "scheduled" | "open" | "closing" | "closed" | "not_ready";
++  startsAt: string;
++  effectiveClosedAt: string | null;
+ }
+ interface StaffExperienceRow extends Record<string, unknown> {
+   id: string;
+@@ -57,7 +59,8 @@ export class StaffQueriesService {
+   /** Lista apenas eventos com concessão Staff vigente para a conta da sessão. */
+   async listEvents(staffUserId: string): Promise<StaffEventRow[]> {
+     const result = await this.database.execute<StaffEventRow>(sql`
+-      SELECT p.id, p.name, p.timezone, p."statusStored" AS status, p."effectivePhase"
++      SELECT p.id, p.name, p.timezone, p."statusStored" AS status, p."effectivePhase",
++        p."startsAt", p."effectiveClosedAt"
+       FROM (${configurationProjection(sql`EXISTS (
+         SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+         WHERE u.id=${staffUserId} AND u.is_active=true AND u.email_verified_at IS NOT NULL
+@@ -65,8 +68,8 @@ export class StaffQueriesService {
+       )`)}) p
+       ORDER BY p.name, p.id
+     `);
+-    return result.rows.map(({ id, name, timezone, status, effectivePhase }) => ({
+-      id, name, timezone, status, effectivePhase,
++    return result.rows.map(({ id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt }) => ({
++      id, name, timezone, status, effectivePhase, startsAt, effectiveClosedAt,
+     }));
+   }
+ 
+diff --git a/backend/test/integration/participations-creation.integration.test.ts b/backend/test/integration/participations-creation.integration.test.ts
+index 62ef8b7..0b736b8 100644
+--- a/backend/test/integration/participations-creation.integration.test.ts
++++ b/backend/test/integration/participations-creation.integration.test.ts
+@@ -147,7 +147,9 @@ async function cleanup(): Promise<void> {
+ 
+ async function rollbackLocker(client: PoolClient, primary: unknown): Promise<never> {
+   try { await client.query('ROLLBACK'); }
+-  catch (rollbackError) { throw new AggregateError([primary, rollbackError], 'Falha primaria e rollback do locker.'); }
++  catch (rollbackError) {
++    throw new AggregateError([primary, rollbackError], 'Falha primaria e rollback do locker.', { cause: rollbackError });
++  }
+   throw primary;
+ }
+ 
+diff --git a/backend/test/integration/staff-queries-http.integration.test.ts b/backend/test/integration/staff-queries-http.integration.test.ts
+index f8a8ca4..87c0ed3 100644
+--- a/backend/test/integration/staff-queries-http.integration.test.ts
++++ b/backend/test/integration/staff-queries-http.integration.test.ts
+@@ -137,7 +137,9 @@ test("descoberta PostgreSQL isola concessões por conta e reflete revogação",
+   assert.equal(first.status, 200); assert.equal(first.headers["cache-control"], "no-store");
+   assert.deepEqual(first.body.events.map((event: { id: string }) => event.id).sort(), [a.eventId, b.eventId].sort());
+   for (const event of first.body.events) {
+-    assert.deepEqual(Object.keys(event).sort(), ["effectivePhase", "id", "name", "status", "timezone"]);
++    assert.deepEqual(Object.keys(event).sort(), ["effectiveClosedAt", "effectivePhase", "id", "name", "startsAt", "status", "timezone"]);
++    assert.match(event.startsAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
++    assert.equal(event.effectiveClosedAt, null);
+     assert.equal(event.timezone, "America/Sao_Paulo");
+     assert.equal(event.status, "open");
+     // context() spans one hour on either side of now, but creates no experience/station.
+diff --git a/backend/test/unit/staff-queries-http.test.ts b/backend/test/unit/staff-queries-http.test.ts
+index 5f94c66..9d388a7 100644
+--- a/backend/test/unit/staff-queries-http.test.ts
++++ b/backend/test/unit/staff-queries-http.test.ts
+@@ -25,7 +25,8 @@ const stations = { eventId, experienceQueues: [{ experienceId, waitingCount: 3 }
+ const queue = { eventId, experienceId, observedAt: at, waitingCount: 3,
+   acceptingNewEntries: false, canCallWaitingEntries: true, firstWaitingQueueEntryId: id(6) };
+ let stationResult: StaffStationsResult, queueResult: StaffQueueResult, experienceResult: StaffExperiencesResult, failure: Error | undefined;
+-let eventResults: Array<{ id: string; name: string; timezone: string; status: "open"; effectivePhase: "not_ready" }> = [];
++let eventResults: Array<{ id: string; name: string; timezone: string; status: string; effectivePhase: string;
++  startsAt: string; effectiveClosedAt: string | null }> = [];
+ const calls: unknown[][] = [];
+ @Module({ controllers: [StaffQueriesController], providers: [SessionAuthGuard,
+   { provide: AuthService, useValue: { authenticateBearerToken: async (token: string) => {
+@@ -69,11 +70,22 @@ test("descoberta HTTP exige sessão e usa somente o usuário autenticado", async
+   problem(await supertest(app.getHttpServer()).get("/api/v1/staff/events"), 401, "MISSING_ACCESS_TOKEN");
+   problem(await get("/api/v1/staff/events").set("Authorization", "Bearer invalid"), 401, "INVALID_ACCESS_TOKEN");
+   assert.equal(calls.length, 0);
+-  eventResults = [{ id: eventId, name: "Arena", timezone: "America/Sao_Paulo", status: "open", effectivePhase: "not_ready" }];
++  const startsAt = "2026-11-03T14:00:00.000001Z", effectiveClosedAt = "2026-11-03T16:00:00.000002Z";
++  eventResults = [
++    { id: eventId, name: "Arena", timezone: "America/Sao_Paulo", status: "open", effectivePhase: "not_ready",
++      startsAt, effectiveClosedAt: null },
++    { id: id(8), name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
++      startsAt, effectiveClosedAt },
++  ];
+   Object.assign(eventResults[0], { userId: id(9), accessCode: "PRIVATE" });
+   const r = await get("/api/v1/staff/events").query({ userId: id(9) });
+   assert.equal(r.status, 200); assert.equal(r.headers["cache-control"], "no-store");
+-  assert.deepEqual(r.body, { events: [{ id: eventId, name: "Arena", timezone: "America/Sao_Paulo", status: "open", effectivePhase: "not_ready" }] });
++  assert.deepEqual(r.body, { events: [
++    { id: eventId, name: "Arena", timezone: "America/Sao_Paulo", status: "open", effectivePhase: "not_ready",
++      startsAt, effectiveClosedAt: null },
++    { id: id(8), name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
++      startsAt, effectiveClosedAt },
++  ] });
+   assert.deepEqual(calls, [["events", userId]]);
+ });
+ test("descoberta HTTP retorna lista vazia sem concessões", async () => {
+diff --git a/backend/test/unit/staff-queries.test.ts b/backend/test/unit/staff-queries.test.ts
+index 76938d8..79f5668 100644
+--- a/backend/test/unit/staff-queries.test.ts
++++ b/backend/test/unit/staff-queries.test.ts
+@@ -42,18 +42,31 @@ test("HOMOL-02 contagens agregadas rejeitam overflow/negativo/decimal e fazem ro
+ });
+ test("descoberta usa SQL parametrizado, concessão ativa e conta apta", async () => {
+   const queries: Array<{ text: string; params: unknown[] }> = [];
++  const startsAt = "2026-11-03T14:00:00.000001Z", effectiveClosedAt = "2026-11-03T16:00:00.000002Z";
+   const database = drizzle({ async query(config: { text: string }, params: unknown[]) {
+     queries.push({ text: config.text, params });
+-    return { rows: [{ id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open", accessCode: "private" }] };
++    return { rows: [
++      { id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open",
++        startsAt, effectiveClosedAt: null, accessCode: "private" },
++      { id: "e2", name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
++        startsAt, effectiveClosedAt, accessCode: "private" },
++    ] };
+   } } as unknown as Client, { schema });
+   const service = new StaffQueriesService(database, new EventsService(database));
+-  assert.deepEqual(await service.listEvents(userId), [{ id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open" }]);
++  assert.deepEqual(await service.listEvents(userId), [
++    { id: "e1", name: "Arena", timezone: "America/Sao_Paulo", status: "scheduled", effectivePhase: "open",
++      startsAt, effectiveClosedAt: null },
++    { id: "e2", name: "Histórico", timezone: "America/Sao_Paulo", status: "closing", effectivePhase: "closed",
++      startsAt, effectiveClosedAt },
++  ]);
+   assert.equal(queries.length, 1); assert.ok(queries[0].params.includes(userId));
+   for (const expression of [/p\.timezone/, /r.role='staff'/, /r.event_id=e.id/, /r.revoked_at IS NULL/,
+     /u.is_active=true/, /u.email_verified_at IS NOT NULL/, /ORDER BY p.name, p.id/, /not_ready/, /effectivePhase/]) {
+     assert.match(queries[0].text, expression);
+   }
+   assert.doesNotMatch(queries[0].text, /\b(insert|update|delete)\b/i);
++  assert.match(queries[0].text, /CASE WHEN phase='closed' AND LEAST\(e\.operational_deadline_at,e\.admin_deadline_at\)<=at/);
++  assert.match(queries[0].text, /THEN to_char\(LEAST\(e\.operational_deadline_at,e\.admin_deadline_at\) AT TIME ZONE 'UTC'/);
+ });
+ function fixture(options: { denied?: boolean; clock?: number; operating?: boolean; accepting?: boolean;
+   stations?: object[]; queue?: object[]; experiences?: object[]; experienceQueues?: object[] } = {}) {
+diff --git a/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md b/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md
+index cb843de..a4b08e0 100644
+--- a/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md
++++ b/docs/STAFF_06_PADRONIZACAO_HOMOLOGACAO_FINAL.md
+@@ -329,3 +329,132 @@ Os comandos e os 13 pré-requisitos completos estão na **Seção 5**. A futura
+ |---|---|---|
+ | **Liberação para campanha de validação focada (`Luna Medium`)** | **`GO` para validação focada** | Fixtures R2 corrigidas (`AUD06-07` a `AUD06-09`), documentação alinhada a D07/D09 (`AUD06-10`) e preparação completa dos comandos App/Backend/PG (`AUD06-11`), sem alterações em produção. |
+ | **Integração `feature/staff-06-homologacao` na `develop` / Apresentação (04/12)** | `NO-GO provisório` | Condicionado à execução com sucesso (0 falhas e 0 skips) das suítes App e Backend preparadas na Seção 10, campanha PostgreSQL autorizada em `arenago_events_test` (2 `HOMOL-02` + 1 `descoberta PostgreSQL`) e homologação física em build instalado com API remota HTTPS. |
++
++## 12. Campanha de Validação Automatizada Final (2026-12-04)
++
++O responsável confirmou manualmente GPT-6 Luna com raciocínio Medium. A campanha executou a validação focada autorizada; o acesso a PostgreSQL permaneceu fora do escopo.
++
++### Estado e preparação
++
++- Branch: `feature/staff-06-homologacao`.
++- HEAD local, `origin/feature/staff-06-homologacao` e `FETCH_HEAD`: `6914ad8e43aef2e838a253497438fcaec0047ae8`.
++- O working tree estava limpo antes da campanha. O fetch confirmou a igualdade do HEAD local e remoto.
++- As dependências `react`, `react-test-renderer`, `@react-navigation/core` e `@react-navigation/routers` resolveram em `qa/regression`; nenhuma dependência foi instalada.
++- A porta sintética `127.0.0.1:55439` estava sem listener. O Backend usou `NODE_ENV=test`, URLs sintéticas idênticas, dotenv apontando para o dispositivo nulo, TTLs de 60 segundos e segredos JWT sintéticos distintos. As variáveis temporárias foram restauradas ao estado anterior em `finally`.
++- O primeiro início do `tsx` falhou antes dos testes porque `os.userInfo()` retornou `ERR_SYSTEM_ERROR/ENOMEM` neste ambiente Windows. A execução focada foi retomada com preload temporário restrito ao processo filho, fornecendo `process.geteuid()` somente para evitar essa chamada usada pelo `tsx` ao nomear seu diretório temporário. O shim foi removido; código de produção e testes não foram alterados.
++
++### Suítes focadas do App
++
++Comando executado em `app/`: `node --test --test-reporter=tap tests/staffEventDiscovery.test.cjs tests/staffEntryControlScreen.test.cjs tests/staffStationOperational.test.cjs tests/roleRoutingIntegration.test.cjs`.
++
++| Suíte | Resultado |
++|---|---|
++| `staffEventDiscovery.test.cjs` | Aprovada; incluída no TAP agregado |
++| `staffEntryControlScreen.test.cjs` | Aprovada; incluída no TAP agregado |
++| `staffStationOperational.test.cjs` | Aprovada; incluída no TAP agregado |
++| `roleRoutingIntegration.test.cjs` | Aprovada; incluída no TAP agregado |
++| **Total TAP focado** | **181 aprovados, 0 falhos, 0 ignorados, 0 cancelados; exit code 0; 75.297 ms** |
++
++O Node TAP executado em um único processo não forneceu subtotais por arquivo; o exit code zero e o total consolidado confirmam a aprovação das quatro suítes. Foram observados avisos de depreciação de `react-test-renderer` e nomes de componente `default` nos stubs de navegação; não causaram falhas.
++
++### Regressão completa adicional do App
++
++Sob autorização explícita posterior, foi executado em `app/` `node --test --test-reporter=tap tests/*.test.cjs`: **1.390 aprovados, 0 falhos, 0 ignorados, 0 cancelados; exit code 0; 107.190 ms**. Esse resultado é registrado separadamente e não somado ao TAP focado, pois as suítes focadas estão contidas na regressão completa.
++
++### Backend focado
++
++Comando executado em `backend/`: `node_modules/.bin/tsx.cmd --tsconfig tsconfig.test.json --test --test-reporter=tap test/unit/staff-queries.test.ts test/unit/staff-queries-http.test.ts`.
++
++Resultado: **29 aprovados, 0 falhos, 0 ignorados, 0 cancelados; exit code 0; 4.382 ms**. Os testes cobriram timezone, `effectivePhase`, autorização, isolamento, campos privados e `Cache-Control: no-store`. As chamadas HTTP usaram servidor local simulado. Nenhum banco PostgreSQL foi consultado.
++
++A regressão unitária completa do Backend não foi executada: uma tentativa de iniciar essa etapa expandida foi recusada pelo controle de execução antes do início do processo de testes. A campanha focada acima foi executada com sucesso.
++
++### Qualidade do Backend
++
++| Verificação | Código | Duração | Resultado |
++|---|---:|---:|---|
++| Typecheck de produção (`tsc --project tsconfig.json --noEmit --incremental false`) | 0 | 5.555 ms | Aprovado |
++| Typecheck de testes (`npm run typecheck:test`) | 0 | 8.061 ms | Aprovado |
++| ESLint (`npm run lint`) | 1 | 9.717 ms | Falhou em `backend/test/integration/participations-creation.integration.test.ts:150:27`, regra `preserve-caught-error` (um erro, zero avisos) |
++| Build local (`npm run build`) | 0 | 8.759 ms | Aprovado; sem distribuição ou deploy |
++
++O erro do lint está fora dos arquivos alterados pela STAFF-06. Não houve correção durante a validação.
++
++### Integridade das evidências
++
++Os três patches históricos não foram modificados. Cada patch passou em `git apply --reverse --check` contra o snapshot do respectivo commit filho (`d206e2c`, `a8f5950` e `6914ad8`). `git diff --check` dos commits correspondentes apontou whitespace final em linhas vazias adicionadas nos patches históricos; esses avisos preexistentes foram preservados.
++
++SHA-256:
++
++- `STAFF-06-changes.diff`: `5D91D3DD687F7CD3EBC2299D2C04C30E9A5D069BF880F5C251AC6A281634AD7D`
++- `STAFF-06-audit-R1.diff`: `0AC93B3E8D3FF0E072BA56E0DF643F3D290FD27A345F144A5E15E41D5D23918A`
++- `STAFF-06-audit-R2.diff`: `E947675B95FAFF1F2B983B7172CB2F1E1DF4F93F34260840BFE964FC610FCD7F`
++
++### Parecer
++
++**NO-GO para executar ou aprovar a campanha PostgreSQL nesta etapa.** Nenhuma conexão foi aberta para PostgreSQL, Neon ou serviço externo. Permanecem necessários autorização específica do responsável e confirmação independente do banco dedicado `127.0.0.1:55432/arenago_events_test`, suas migrations, fixtures e preservação dos dados históricos.
++
++O branch e o HEAD permaneceram inalterados; não houve staging, commit, push, merge, migrations ou alterações em código/testes. O índice Git permaneceu sem staging. Ao final, `backend/.expo/` apareceu como diretório não rastreado, contendo apenas `README.md` e `settings.json` padrão do Expo; foi preservado sem alterações. O lint continua pendente de correção por uma tarefa apropriada.
++
++## 13. Regularização e complemento de usabilidade
++
++### Lint
++
++A base `86d58af` e o R2 `6914ad8` contêm o mesmo blob de `participations-creation.integration.test.ts` (`62ef8b796f7ed38ac92abcb4e21d05e2272a867d`). A `develop` mudou outros cenários do arquivo e trouxe o mesmo `rollbackLocker`. O erro `preserve-caught-error` antecede a STAFF-06.
++
++O `AggregateError` mantém `[primary, rollbackError]` nessa ordem e recebe `{ cause: rollbackError }` como terceiro argumento, conforme a regra ESLint instalada para esse construtor. O caminho de rollback bem-sucedido continua relançando `primary` e a liberação do cliente continua no `finally` do chamador. A correção foi conferida no código da regra. A aprovação do lint depende da execução posterior.
++
++### Histórico do preload da campanha focada
++
++O primeiro processo encerrou antes de executar testes com `SystemError [ERR_SYSTEM_ERROR]: A system error occurred: uv_os_get_passwd returned ENOMEM (not enough memory)`. No Windows daquela execução, `process.geteuid` estava ausente e `os.userInfo()` também falhava em uma chamada isolada. O `tsx` usava esse resultado para montar o nome do diretório temporário.
++
++O arquivo CJS carregado por `NODE_OPTIONS=--require=…` na execução de 29 testes continha exatamente:
++
++```javascript
++Object.defineProperty(process,"geteuid",{value:()=>0,configurable:true});
++```
++
++O preload definiu uma função ausente. Qualquer código no processo que a chamasse veria um UID efetivo sintético igual a zero. Isso simula o valor retornado pela API JavaScript e pode afetar detecção de plataforma, cache e caminhos que inspecionem identidade. A chamada não muda a conta, o token de acesso, as permissões do Windows ou a identidade HTTP. Na inspeção dos fontes e testes do Backend não apareceu uso de `geteuid` ou `userInfo`. O TAP confirma 29 aprovações naquele ambiente modificado, com a limitação de que a alteração era visível a todo o processo.
++
++O comando posterior para regressão unitária completa preparava o mesmo tipo de shim e foi recusado antes de iniciar. É uma tentativa distinta e não gerou resultados. O preload da execução focada foi removido ao final e `NODE_OPTIONS` foi restaurado. Nesta rodada, a verificação encontrou `NODE_OPTIONS` ausente e zero arquivos temporários com o nome do preload.
++
++Na próxima validação focada, usar um ambiente suportado em que `node -e "require('node:os').userInfo()"` termine com sucesso e executar somente as duas suítes Backend focadas com o runner original. Se esse pré-requisito falhar, registrar o bloqueio de ambiente. Isso também permite confirmar o contrato aditivo desta rodada sem o preload.
++
++### Seleção de Eventos Staff
++
++- A lista agrupa por `effectivePhase` e usa `status` em respostas antigas. Aberto e encerramento residual vêm primeiro. Em cada grupo ativo, o início oficial mais cedo vem primeiro. Agendados e não prontos mantêm suas indicações.
++- O HTTP acrescenta `startsAt` e `effectiveClosedAt`, em UTC, preservando os microssegundos da projeção. O último campo usa o primeiro prazo entre `operational_deadline_at` e `admin_deadline_at`, quando esse instante já foi atingido no snapshot que determinou a fase. No fechamento imediato o prazo administrativo coincide com a solicitação. No controlado, vale o prazo residual. No temporal, vale o limite operacional, que pode ser posterior ao fim oficial. A referência representa o fim efetivo segundo a regra, não o momento em que um regularizador gravou o fechamento. Um registro marcado como fechado com prazo ainda futuro recebe `null`, assim como fases ainda ativas.
++- O histórico ordena a referência de encerramento da mais recente à mais antiga. Datas ausentes ficam depois das conhecidas e empates usam o ID. O parser aceita respostas antigas sem os novos campos e recusa valores temporais inválidos.
++- A tela exibe só o primeiro registro do histórico por padrão. `Ver mais` e `Ver menos` controlam a expansão, mantida durante o polling de 60 s. O estado é vinculado à conta e à sessão verificadas. A guarda existente descarta respostas antigas e oculta os dados na revogação. Os cards, botões e navegação para o painel foram reaproveitados.
++
++### Compatibilidade com a develop
++
++Após o fetch, a STAFF-06 está em `6914ad8e43aef2e838a253497438fcaec0047ae8` e `origin/develop` em `643550c792d19917574fb2e6b8ac42da8de38d09`. A base comum é `86d58afa7343de9c43187f8bc1f2f2588f6a323f`. São três commits exclusivos Staff e quatro exclusivos da develop (`7fab1b6`, `e85bd31`, `46eca9e`, `643550c`).
++
++| Área compartilhada | Inspeção e implicação |
++|---|---|
++| `AuthContext`, autenticação e `roleRoutingIntegration` | A develop acrescenta matrícula TOTP e sessão de permissões Admin. A identidade verificada, o epoch e a revisão usados pela lista Staff permanecem no contexto. O harness de rotas e o helper de questionário ganharam suporte para fluxos Admin. Usar as versões da develop e verificar roteamento Staff, perda de sessão e isolamento entre papéis. |
++| `AdminLiveUI` | A develop habilita a ação de catálogo. Os ícones, cards e estilos usados por Staff conservam suas interfaces. |
++| `configurationProjection` e `rollbackLocker` | São os dois arquivos alterados em ambos os lados após a inclusão deste complemento. `git apply --check` do diff desde a base, nos snapshots desses arquivos na develop, passou. Preservar `experience_template_id AS "templateId"` e as mudanças de cenários de participação da develop. O DTO Admin continua selecionando seus campos explicitamente. |
++| Dependências | A develop acrescenta `expo-file-system`, `expo-sharing` e `qrcode-generator`. Manter manifests e lockfiles da develop juntos e conferir a resolução no ambiente de validação do responsável. |
++| Operações Staff e fixtures | A confirmação de entrada da develop trava o perfil antes da decisão temporal e captura a faixa etária no ingresso. O fixture unitário acompanha essa sequência. Validar `staff-entry-call.test.ts` e a tela de entrada com esses itens juntos. |
++| Migrations | A 0009 acrescenta catálogo e vínculo opcional em `experiences`. A 0010 acrescenta propósito e vínculos em tokens TOTP. Nenhuma cria timestamp de fechamento de evento ou altera a consulta Staff selecionada diretamente. Preservar o journal e o schema da develop. |
++
++### Integração manual e validações posteriores
++
++1. Revisar o diff local, a seção 12, a evidência de validação existente e o [patch incremental desta regularização](../qa-evidence/STAFF-06-regularizacao-changes.diff). O patch parte do R2 e inclui as seções 12 e 13 do relatório. Manter `backend/.expo/` e a custódia privada fora da publicação. Conferir os hashes da seção 12 antes de publicar os artefatos.
++2. O responsável publica pelo VSCode os arquivos revisados da Staff e prepara a integração em uma branch a partir do HEAD atualizado da develop. Preservar os três commits históricos e as mudanças Admin. Conferir os dois arquivos em comum e confirmar que lockfiles, fixtures, autenticação e migrations continuam correspondendo à develop. Registrar o HEAD candidato antes da campanha.
++3. Com Luna Medium e ambiente isolado, executar lint, typecheck de produção, typecheck de testes e build local. Executar as quatro suítes App da seção 10.1. Depois da integração, incluir `auth.test.cjs` pela mudança em autenticação e usar a versão integrada de `roleRoutingIntegration.test.cjs`, que já faz parte das quatro suítes.
++4. Executar as duas suítes Backend focadas da seção 10.2 com o runner original e as unitárias `admin-configuration.test.ts` e `staff-entry-call.test.ts` para a projeção e a confirmação de entrada. Na branch integrada, incluir as unitárias `totp-enrollment-http.test.ts` e `totp-enrollment-service.test.ts` para a composição de autenticação. Acompanhar sucesso, falhas, skips e códigos de saída. Os números da seção 12 pertencem ao R2.
++
++### PostgreSQL e parecer
++
++Campanha PostgreSQL pendente de autorização própria. Em `127.0.0.1:55432/arenago_events_test`, executar somente os três casos existentes de `staff-queries-http.integration.test.ts` com o filtro `^(HOMOL-02 PostgreSQL|descoberta PostgreSQL)`:
++
++- `HOMOL-02 PostgreSQL resumo por experiência conta somente waiting e coincide com getQueue`.
++- `HOMOL-02 PostgreSQL resumo e autorização usam o mesmo snapshot`.
++- `descoberta PostgreSQL isola concessões por conta e reflete revogação`.
++
++Aplicam-se os 13 pré-requisitos da seção 5. Para validar sobre a develop integrada, conferir também que o banco dedicado corresponde à linhagem da branch até 0010, inclusive a coluna `experiences.experience_template_id` da 0009 e o esquema de matrícula TOTP da 0010. A suíte carrega `EventsModule` e `AuthModule`, embora os três casos não operem o catálogo ou a matrícula. Se schema, identidade, fixtures por ID ou snapshots de dados históricos não estiverem confirmados, interromper a campanha. A preparação de schema, quando necessária, pertence a uma operação autorizada em separado.
++
++**GO para revisão e publicação manual da proposta como alteração pendente de validação. NO-GO para aprovação final da integração ou campanha PostgreSQL nesta etapa.** A revisão desta rodada foi estática. Não foram executados testes, lint, typechecks, build, migrations ou consultas a banco. A seção 12, sua evidência cumulativa, os três patches históricos e `backend/.expo/` foram preservados.

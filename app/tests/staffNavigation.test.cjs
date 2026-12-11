@@ -8,7 +8,7 @@ function StackScreen() {}
 function ImportedScreen() {}
 
 const appExports = loadModule('App.js', (name) => {
-  if (name === 'react') return require('react');
+  if (name === 'react') return { ...require('react'), useRef: value => ({ current: value }) };
   if (name === 'react/jsx-runtime') return require('react/jsx-runtime');
   if (name === '@react-navigation/native') return { NavigationContainer() {} };
   if (name === '@react-navigation/native-stack') {

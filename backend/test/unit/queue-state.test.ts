@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Client } from "pg";
+import type { RecentParticipationQueueResult } from "../../src/events/queue-state.types";
+import { RECENT_QUEUE_RESULT_LIMIT } from "../../src/events/queue-results.read";
 import * as schema from "../../src/database/schema";
 import { QueueStateIntegrityError, QueueStateService } from "../../src/events/queue-state.service";
 
@@ -23,13 +25,14 @@ const called = { ...waiting, status: "called", position: null,
 const empty = { ...waiting, id: null, experienceId: null, loadedExperienceId: null, experienceName: null,
   currentCount: "0", queueOrder: null, status: null, position: null };
 
-function fixture(access: Record<string, unknown> | false = {}, row: Record<string, unknown> = {}, duplicate = false) {
+function fixture(access: Record<string, unknown> | false = {}, row: Record<string, unknown> = {}, duplicate = false, results: RecentParticipationQueueResult[] = []) {
   const queries: Array<{ text: string; params: unknown[] }> = [];
   const client = {
     async query(config: { text: string }, params: unknown[]) {
       queries.push({ text: config.text, params });
       if (config.text.includes("statement_timestamp()")) return { rows: access === false ? [] : [{ ...owner, ...access }] };
       if (config.text.includes('AS "currentCount"')) return { rows: duplicate ? [{ ...waiting, ...row }, { ...waiting, ...row }] : [{ ...waiting, ...row }] };
+      if (config.text.includes("WITH recent AS MATERIALIZED")) return { rows: results };
       return { rows: [] };
     },
   };
@@ -49,14 +52,14 @@ test("E07.2 acesso ausente/alheio é neutro e não consulta fila", async () => {
 
 test("E07.2 waiting tem contrato exato, posição positiva e ordem bigint sem perda", async () => {
   const result = await query();
-  assert.deepEqual(result, { kind: "ok", participationId: "participation", observedAt: at,
+  assert.deepEqual(result, { kind: "ok", participationId: "participation", observedAt: at, recentResults: [],
     currentQueueEntry: { id: "entry", experienceId: "experience", experienceName: "Just Dance",
       status: "waiting", queueOrder: waiting.queueOrder, position: 3, serviceSession: null } });
   assert.equal(JSON.parse(JSON.stringify(result)).observedAt, at.toISOString());
 });
 
 test("E07.2 called apresenta somente atendimento pending e estação escolhida", async () => {
-  assert.deepEqual(await query({}, called), { kind: "ok", participationId: "participation", observedAt: at,
+  assert.deepEqual(await query({}, called), { kind: "ok", participationId: "participation", observedAt: at, recentResults: [],
     currentQueueEntry: { id: "entry", experienceId: "experience", experienceName: "Just Dance", queueOrder: waiting.queueOrder,
       status: "called", position: null, serviceSession: { id: "session", status: "pending",
         calledAt: new Date(called.calledAtMs), station: { id: "station", label: "Estação 2" } } } });
@@ -65,7 +68,7 @@ test("E07.2 called apresenta somente atendimento pending e estação escolhida",
 test("E07.2 titular ativo, externo ou terminal sem entrada corrente recebe null", async () => {
   for (const participationStatus of ["active", "waiting", "finished", "canceled"]) {
     assert.deepEqual(await query({ participationStatus, currentId: null }, empty),
-      { kind: "ok", participationId: "participation", observedAt: at, currentQueueEntry: null });
+      { kind: "ok", participationId: "participation", observedAt: at, recentResults: [], currentQueueEntry: null });
   }
 });
 
@@ -168,7 +171,7 @@ test("E07.2 lista fechada de campos não expõe dados extras privados", async ()
   const result = await query({ email: "private", userId: "private", profile: "private" },
     { ...called, calledByUserId: "private", passwordHash: "private", games: "private", answers: "private" });
   assert.equal(JSON.stringify(result).includes("private"), false);
-  assert.ok(result.kind === "ok"); assert.deepEqual(Object.keys(result).sort(), ["currentQueueEntry", "kind", "observedAt", "participationId"]);
+  assert.ok(result.kind === "ok"); assert.deepEqual(Object.keys(result).sort(), ["currentQueueEntry", "kind", "observedAt", "participationId", "recentResults"]);
 });
 
 test("E07.2 usa duas leituras na mesma transação READ ONLY; integridade aborta sem escrita", async () => {
@@ -177,8 +180,57 @@ test("E07.2 usa duas leituras na mesma transação READ ONLY; integridade aborta
     if (invalid) await assert.rejects(service.getParticipationQueue("user", "participation"), QueueStateIntegrityError);
     else await service.getParticipationQueue("user", "participation");
     assert.equal(queries[0].text, "begin isolation level repeatable read read only");
-    assert.equal(queries.length, 4); assert.equal(queries.at(-1)?.text, invalid ? "rollback" : "commit");
+    assert.equal(queries.length, invalid ? 4 : 5); assert.equal(queries.at(-1)?.text, invalid ? "rollback" : "commit");
     assert.deepEqual(queries[2].params, ["participation", "user", "event"]);
     assert.equal(queries.some(q => /\b(insert|update|delete|for share|for update)\b/i.test(q.text)), false);
+  }
+});
+
+test("REF01 resultados limitados usam titular, participação, evento e resoluções consistentes no mesmo snapshot", async () => {
+  const items: RecentParticipationQueueResult[] = [
+    { queueEntryId: "past-1", experienceId: "experience", experienceName: "VR", kind: "completed", stationLabel: "Estação A", requeuedEntryId: null },
+    { queueEntryId: "past-2", experienceId: "experience", experienceName: "VR", kind: "absent", stationLabel: null, requeuedEntryId: "entry" },
+    { queueEntryId: "past-3", experienceId: "experience", experienceName: "VR", kind: "staff_removed", stationLabel: null, requeuedEntryId: null },
+  ];
+  const f = fixture({}, {}, false, items);
+  const result = await f.service.getParticipationQueue("user", "participation");
+  assert.ok(result.kind === "ok"); assert.deepEqual(result.recentResults, items);
+  const read = f.queries.find(q => q.text.includes("WITH recent AS MATERIALIZED"));
+  assert.ok(read);
+  assert.deepEqual(read.params, ["participation", "event", RECENT_QUEUE_RESULT_LIMIT, "participation", "user", "event", "entry"]);
+  assert.match(read.text, /q.participation_id=\$1 AND q.event_id=\$2/);
+  assert.match(read.text, /q.status='closed' AND q.close_reason IN \('completed','absent','staff_queue_removed'\)/);
+  assert.match(read.text, /ORDER BY q.closed_at DESC, q.id DESC\s+LIMIT \$3/);
+  assert.ok(read.text.indexOf("LIMIT") < read.text.indexOf("JOIN service_sessions"), "limite antes dos joins de enriquecimento");
+  assert.match(read.text, /x.id=r.experience_id AND x.event_id=p.event_id/);
+  assert.match(read.text, /t.id=s.station_id AND t.experience_id=r.experience_id/);
+  assert.match(read.text, /s.status='completed' AND s.resolved_at=r.closed_at AND t.id IS NOT NULL/);
+  assert.match(read.text, /s.status='absent' AND s.resolved_at=r.closed_at/);
+  assert.match(read.text, /s.status='canceled' AND s.cancel_reason='staff_queue_removed' AND s.resolved_at=r.closed_at/);
+  assert.match(read.text, /CASE WHEN r.close_reason='absent' AND s.status='absent' AND s.resolved_at=r.closed_at\s+AND successor.id IS NOT NULL THEN CASE WHEN EXISTS \(/);
+  assert.match(read.text, /\) THEN successor.id END END AS "requeuedEntryId"/);
+  assert.match(read.text, /op.actor_user_id=s.resolved_by_user_id AND op.operation='absent_service_session'/);
+  assert.match(read.text, /op.status='completed' AND op.http_status=200 AND op.result_reference=s.id/);
+  for (const field of ["serviceSession,id", "previousQueueEntry,id", "newQueueEntry,id", "newQueueEntry,queueOrder"]) {
+    assert.ok(read.text.includes(`'{${field}}'`));
+  }
+  assert.match(read.text, /op.result_payload->'requeued'='true'::jsonb/);
+  assert.match(read.text, /op.result_payload#>>'\{serviceSession,status\}'='absent'/);
+  assert.match(read.text, /op.result_payload#>>'\{previousQueueEntry,closeReason\}'='absent'/);
+  assert.match(read.text, /op.result_payload#>>'\{newQueueEntry,status\}'='waiting'/);
+  assert.match(read.text, /successor.status='waiting'/);
+  assert.match(read.text, /successor.queue_order>r.queue_order AND successor.entered_at>=r.closed_at/);
+  assert.equal(f.queries[0].text, "begin isolation level repeatable read read only");
+  assert.equal(f.queries.at(-1)?.text, "commit");
+});
+
+test("REF01 não consulta resultados alheios, externos, terminais ou após encerramento operacional", async () => {
+  for (const access of [false, { participationStatus: "waiting", currentId: null },
+    { participationStatus: "finished", currentId: null }, { participationStatus: "canceled", currentId: null },
+    { eventStatus: "closed", currentId: null }, { operationalDeadlineMs: at.getTime(), currentId: null }] as const) {
+    const f = fixture(access, empty);
+    const result = await f.service.getParticipationQueue("user", "participation");
+    if (result.kind === "ok") assert.deepEqual(result.recentResults, []);
+    assert.ok(!f.queries.some(q => q.text.includes("WITH recent AS MATERIALIZED")));
   }
 });

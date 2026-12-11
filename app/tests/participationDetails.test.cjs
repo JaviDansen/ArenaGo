@@ -294,6 +294,7 @@ test('mocks cover repeated experiences, no experiences and re-entry in the same 
 test('details open from the root stack with a back button to the list', () => {
   const authState = { isAuthenticated: true, sessionStatus: 'authenticated', postAuthRoute: 'MainTabs' };
   const app = loadModule('App.js', (name) => {
+    if (name === 'react') return { ...require('react'), useRef: value => ({ current: value }) };
     if (name === 'react-native-safe-area-context') return { SafeAreaProvider: 'SafeAreaProvider' };
     if (name === '@react-navigation/native') return { NavigationContainer: 'NavigationContainer' };
     if (name === '@react-navigation/native-stack') {
@@ -316,7 +317,7 @@ test('details open from the root stack with a back button to the list', () => {
   const screens = nodes(app.exports.AppNavigation()).filter((node) => node.type === 'StackScreen');
   const details = screens.find((node) => node.props.name === 'ParticipationDetails');
   assert.equal(details.props.component, './screens/participation/ParticipationRealDetailsScreen');
-  assert.equal(details.props.options.headerShown, true);
+  assert.equal(details.props.options.headerShown, false, 'retorno pertence ao ScreenHeader da tela real');
   assert.notEqual(details.props.options.headerBackVisible, false);
   assert.equal(details.props.options.title, 'Detalhes da participação');
   assert.ok(screens.some((node) => node.props.name === 'MainTabs'));

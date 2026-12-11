@@ -3,15 +3,13 @@
  *
  * Contêiner visual reutilizável para autenticação e telas do participante:
  * - Fundo base dark (#05050A / #0B0B12) com ambientação roxa controlada.
- * - Suporte ao asset compartilhado vertical `app/assets/images/auth/shared-background.png` (941x1672, cover)
+ * - Asset compartilhado vertical com `cover`, fixo atrás do conteúdo.
  *   posicionado atrás do conteúdo com `pointerEvents="none"`.
  * - Fallback dark automático quando `imageSource={null}`, `disableImage={true}` ou caso
  *   o asset local não esteja disponível ou falhe ao carregar.
  * - Proteção de contraste no topo (`topStatusScrim`) para garantir legibilidade da StatusBar
  *   no Android mesmo sobre artes mais claras.
- * - Transição vertical progressiva na metade inferior (`bottomScrimLayer` com faixas graduais
- *   suavizadas por curva Hermite/smoothstep), eliminando cortes horizontais bruscos sem exigir
- *   bibliotecas nativas adicionais.
+ * - Escurecimento uniforme e leve no participante; a transição inferior é mantida na welcome.
  * - Compatível com SafeAreaView, KeyboardAvoidingView e ScrollView sem interceptar toques.
  */
 
@@ -22,32 +20,40 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import colors from '../../theme/colors.js';
 
 export const AUTH_BACKGROUND_ASSET_PATH = 'app/assets/images/auth/shared-background.png';
-export const WELCOME_BACKGROUND_ASSET_PATH = 'app/assets/images/auth/welcome-background.png';
+export const WELCOME_BACKGROUND_ASSET_PATH = 'app/assets/images/auth/welcome-art.png';
 
 export const AUTH_BACKGROUND_PRESETS = {
   welcome: {
-    imageOpacity: 0.94,
-    topOverlayOpacity: 0.16,
-    bottomOverlayOpacity: 0.92,
-    statusScrimOpacity: 0.42,
+    imageOpacity: 1,
+    topOverlayOpacity: 0,
+    bottomOverlayOpacity: 0.55,
+    statusScrimOpacity: 0.2,
+  },
+  loginWelcome: {
+    imageOpacity: 1,
+    topOverlayOpacity: 0.12,
+    formScrimOpacity: 0.38,
+    bottomOverlayOpacity: 0,
+    statusScrimOpacity: 0,
+    overlayColor: '#000000',
   },
   login: {
-    imageOpacity: 0.65,
-    topOverlayOpacity: 0.48,
-    bottomOverlayOpacity: 0.9,
-    statusScrimOpacity: 0.36,
+    imageOpacity: 1,
+    topOverlayOpacity: 0.6,
+    bottomOverlayOpacity: 0,
+    statusScrimOpacity: 0,
   },
   register: {
-    imageOpacity: 0.52,
-    topOverlayOpacity: 0.62,
-    bottomOverlayOpacity: 0.92,
-    statusScrimOpacity: 0.32,
+    imageOpacity: 1,
+    topOverlayOpacity: 0.6,
+    bottomOverlayOpacity: 0,
+    statusScrimOpacity: 0,
   },
   forgotPassword: {
-    imageOpacity: 0.58,
-    topOverlayOpacity: 0.55,
-    bottomOverlayOpacity: 0.9,
-    statusScrimOpacity: 0.36,
+    imageOpacity: 1,
+    topOverlayOpacity: 0.6,
+    bottomOverlayOpacity: 0,
+    statusScrimOpacity: 0,
   },
 };
 
@@ -86,6 +92,12 @@ function createTopStatusScrimWeights(stepCount) {
 export const BOTTOM_SCRIM_WEIGHTS = createBottomScrimWeights(BOTTOM_SCRIM_STEP_COUNT);
 export const TOP_STATUS_SCRIM_WEIGHTS = createTopStatusScrimWeights(TOP_STATUS_SCRIM_STEP_COUNT);
 
+// Login: preserve contrast around the form, then reveal the lower artwork smoothly.
+const LOGIN_SCRIM_WEIGHTS = Array.from({ length: 32 }, (_, index) => {
+  const progress = Math.max(0, Math.min(1, (index / 31 - 0.55) / 0.38));
+  return 1 - progress * progress * (3 - 2 * progress);
+});
+
 function loadDefaultAuthBackground() {
   try {
     // eslint-disable-next-line global-require
@@ -98,7 +110,7 @@ function loadDefaultAuthBackground() {
 function loadDefaultWelcomeBackground() {
   try {
     // eslint-disable-next-line global-require
-    return require('../../assets/images/auth/welcome-background.png');
+    return require('../../assets/images/auth/welcome-art.png');
   } catch {
     return null;
   }
@@ -109,7 +121,7 @@ const DEFAULT_WELCOME_BACKGROUND_SOURCE = loadDefaultWelcomeBackground() || DEFA
 const DEFAULT_BACKGROUND_SOURCE = DEFAULT_AUTH_BACKGROUND_SOURCE;
 
 export function resolveDefaultBackgroundForVariant(variant = 'login') {
-  if (variant === 'welcome') {
+  if (variant === 'welcome' || variant === 'loginWelcome') {
     return DEFAULT_WELCOME_BACKGROUND_SOURCE;
   }
   return DEFAULT_AUTH_BACKGROUND_SOURCE;
@@ -119,6 +131,9 @@ export function resolveAuthBackgroundPreset(variant = 'login', customOverlayOpac
   const base = AUTH_BACKGROUND_PRESETS[variant] || AUTH_BACKGROUND_PRESETS.login;
   if (typeof customOverlayOpacity === 'number' && !Number.isNaN(customOverlayOpacity)) {
     const clamped = Math.max(0, Math.min(1, customOverlayOpacity));
+    if (variant !== 'welcome') {
+      return { ...base, topOverlayOpacity: 0.6, bottomOverlayOpacity: 0 };
+    }
     return {
       ...base,
       topOverlayOpacity: clamped,
@@ -135,6 +150,8 @@ export function AuthBackground({
   disableImage = false,
   showAmbientGlow = true,
   overlayOpacity,
+  solid = false,
+  logoTopScrim = false,
   useSafeArea = true,
   style,
   contentStyle,
@@ -152,11 +169,21 @@ export function AuthBackground({
       : defaultSource;
 
   const ContentWrapper = useSafeArea ? SafeAreaView : View;
+  const artwork = resolvedSource ? (
+    <Image
+      source={resolvedSource}
+      resizeMode="cover"
+      style={[styles.backgroundImage, { opacity: preset.imageOpacity }]}
+      onError={() => setImageLoadFailed(true)}
+      accessible={false}
+      testID={`${testID}-image`}
+    />
+  ) : null;
 
   return (
-    <View style={[styles.root, style]} testID={testID}>
+    <View style={[styles.root, solid && styles.solid, style]} testID={testID}>
       {/* Camada de fundo e contraste (nunca intercepta toques nem leitura de tela) */}
-      <View
+      {!solid ? <View
         style={styles.backdropContainer}
         pointerEvents="none"
         accessibilityElementsHidden
@@ -171,26 +198,46 @@ export function AuthBackground({
           </>
         ) : null}
 
-        {resolvedSource ? (
-          <Image
-            source={resolvedSource}
-            resizeMode="cover"
-            style={[styles.backgroundImage, { opacity: preset.imageOpacity }]}
-            onError={() => setImageLoadFailed(true)}
-            accessible={false}
-            testID={`${testID}-image`}
-          />
-        ) : null}
+        {variant === 'loginWelcome' && artwork ? (
+          <View style={styles.loginArtworkFrame} pointerEvents="none" testID={`${testID}-artwork-frame`}>
+            {artwork}
+          </View>
+        ) : artwork}
 
         {/* Camada global de proteção de contraste */}
         <View
           style={[
             styles.overlayLayer,
-            { backgroundColor: colors.background.canvas, opacity: preset.topOverlayOpacity },
+            { backgroundColor: preset.overlayColor ?? colors.background.canvas, opacity: preset.topOverlayOpacity },
           ]}
           pointerEvents="none"
           testID={`${testID}-overlay-top`}
         />
+
+        {variant === 'loginWelcome' ? (
+          <View style={styles.overlayLayer} pointerEvents="none" testID={`${testID}-form-scrim`}>
+            {LOGIN_SCRIM_WEIGHTS.map((weight, index) => (
+              <View
+                // eslint-disable-next-line react/no-array-index-key
+                key={`login-scrim-${index}`} style={[styles.scrimBand, {
+                  backgroundColor: '#000000', opacity: Number((weight * preset.formScrimOpacity).toFixed(4)),
+                }]} pointerEvents="none" />
+            ))}
+          </View>
+        ) : null}
+
+        {logoTopScrim && variant !== 'welcome' ? (
+          <View style={styles.logoTopScrim} pointerEvents="none" testID={`${testID}-logo-scrim`}>
+            {Array.from({ length: 24 }, (_, index) => {
+              const progress = 1 - Math.max(0, (index - 11) / 12);
+              const intensity = logoTopScrim === 'strong' ? 0.96 : 0.88;
+              return <View key={index} style={[styles.scrimBand, {
+                backgroundColor: colors.background.canvas,
+                opacity: intensity * progress * progress * (3 - 2 * progress),
+              }]} />;
+            })}
+          </View>
+        ) : null}
 
         {/* Proteção suave no topo para garantir contraste consistente da StatusBar (V03) */}
         <View
@@ -242,7 +289,7 @@ export function AuthBackground({
             />
           ))}
         </View>
-      </View>
+      </View> : null}
 
       {/* Conteúdo interativo respeitando Safe Areas */}
       <ContentWrapper style={[styles.safeArea, contentStyle]}>
@@ -257,6 +304,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.base,
   },
+  solid: { backgroundColor: colors.background.base },
   backdropContainer: {
     ...StyleSheet.absoluteFill,
     backgroundColor: colors.background.canvas,
@@ -285,8 +333,19 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  loginArtworkFrame: {
+    position: 'absolute',
+    top: '34%',
+    right: 0,
+    width: '100%',
+    maxWidth: 560,
+    height: '100%',
+  },
   overlayLayer: {
     ...StyleSheet.absoluteFill,
+  },
+  logoTopScrim: {
+    position: 'absolute', top: 0, left: 0, right: 0, height: 216,
   },
   topStatusScrimLayer: {
     position: 'absolute',

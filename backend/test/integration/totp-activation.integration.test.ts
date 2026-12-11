@@ -14,6 +14,7 @@ import { LoginRateLimiterService } from "../../src/auth/login-rate-limiter.servi
 import { RegistrationRateLimiterService } from "../../src/auth/registration-rate-limiter.service";
 import { SessionAuthGuard } from "../../src/auth/session-auth.guard";
 import { signAccessToken, signTempTwoFactorToken } from "../../src/auth/token.util";
+import { verifyTotpChallengeSignature } from "../../src/auth/totp-challenge";
 import { TotpActivationController } from "../../src/auth/totp-activation.controller";
 import { TotpActivationService } from "../../src/auth/totp-activation.service";
 import { hashActivationToken, readTotpKeys, recoveryCodeHash, totpCode } from "../../src/auth/totp-activation.crypto";
@@ -102,6 +103,7 @@ beforeEach(async () => {
   assert.equal(login.status, 200);
   assert.equal(login.body.requires2FA, true);
   assert.equal(login.body.isTotpConfigured, false);
+  assert.equal(login.body.twoFactorFlow, "bootstrap");
   assert.equal(typeof login.body.tempToken, "string");
   current = { ...user, tempToken: login.body.tempToken as string };
 });
@@ -148,6 +150,7 @@ test("B2 PostgreSQL fluxo HTTP real ativa uma vez, cifra segredo e conserva aus�
   for (const sensitive of [secret, input.activationToken, input.tempToken, ...codes]) assert.equal(audit.includes(sensitive), false);
   const login = await post("/auth/login", { email: current.email, password });
   assert.equal(login.body.isTotpConfigured, true);
+  assert.equal(login.body.twoFactorFlow, "verify");
   assert.equal(login.body.requires2FA, true);
   assert.equal("accessToken" in login.body, false);
   assert.equal("refreshToken" in login.body, false);
@@ -313,12 +316,28 @@ test("B2 PostgreSQL emissões concorrentes deixam uma única autorização vigen
 
 test("B2 PostgreSQL desafio que expira aguardando conta não confirma", async () => {
   const f = await prepare();
+  const tempToken = signTempTwoFactorToken(current.id, { ttlSeconds: 3 });
+  const claims = verifyTotpChallengeSignature(tempToken);
+  assert.ok(claims && claims.sub === current.id);
+  // O desafio curto precisa existir e corresponder ao token ANTES da espera.
+  // Caso contrário, TOTP_CHALLENGE_INVALID provaria somente ausência da fixture.
+  const inserted = await pool.query<{ jti: string; user_id: string; issued_at: Date; expires_at: Date;
+    consumed_at: Date | null; invalidated_at: Date | null; valid: boolean }>(`INSERT INTO admin_2fa_challenges
+    (jti,user_id,issued_at,expires_at,consumed_at,invalidated_at,created_at)
+    VALUES($1,$2,to_timestamp($3),to_timestamp($4),NULL,NULL,clock_timestamp())
+    RETURNING jti,user_id,issued_at,expires_at,consumed_at,invalidated_at,
+      issued_at<=clock_timestamp() AND expires_at>clock_timestamp() AS valid`,
+  [claims.jti, claims.sub, claims.iat, claims.exp]);
+  assert.equal(inserted.rowCount, 1);
+  const initial = inserted.rows[0];
+  assert.equal(initial.jti, claims.jti); assert.equal(initial.user_id, claims.sub);
+  assert.equal(initial.issued_at.getTime(), claims.iat * 1000); assert.equal(initial.expires_at.getTime(), claims.exp * 1000);
+  assert.equal(initial.consumed_at, null); assert.equal(initial.invalidated_at, null); assert.equal(initial.valid, true);
   const blocker = await pool.connect();
   let attempt: Promise<unknown> | undefined;
   try {
     await blocker.query("BEGIN");
     await blocker.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [current.id]);
-    const tempToken = signTempTwoFactorToken(current.id, { ttlSeconds: 3 });
     attempt = activation.confirm({ ...f.input, tempToken, code: await codeNow(f.secret) });
     const result = Promise.allSettled([attempt]);
     await waitForLocks(1);
@@ -326,6 +345,12 @@ test("B2 PostgreSQL desafio que expira aguardando conta não confirma", async ()
     await blocker.query("COMMIT");
     const [outcome] = await result;
     assert.ok(outcome.status === "rejected" && outcome.reason instanceof ProblemException && outcome.reason.problem.code === "TOTP_CHALLENGE_INVALID");
+    const after = await pool.query<{ expired: boolean; consumed_at: Date | null; invalidated_at: Date | null }>(
+      `SELECT expires_at<=clock_timestamp() AS expired,consumed_at,invalidated_at
+       FROM admin_2fa_challenges WHERE jti=$1 AND user_id=$2 AND issued_at=to_timestamp($3) AND expires_at=to_timestamp($4)`,
+      [claims.jti, claims.sub, claims.iat, claims.exp]);
+    assert.equal(after.rowCount, 1, "O desafio correspondente continua persistido; ausência não explica a rejeição.");
+    assert.equal(after.rows[0].expired, true); assert.equal(after.rows[0].consumed_at, null); assert.equal(after.rows[0].invalidated_at, null);
     await pendingState();
   } finally {
     await blocker.query("ROLLBACK").catch(() => undefined);
